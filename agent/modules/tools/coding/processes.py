@@ -36,6 +36,12 @@ from agent.shared.infrastructure.subprocess_utils import hidden_subprocess_kwarg
 
 logger = logging.getLogger(__name__)
 
+_GITHUB_CREDENTIAL_HELPER = (
+    "!f() { if [ \"$1\" = get ]; then "
+    "printf '%s\\n' 'username=x-access-token' \"password=${GH_TOKEN:-$GITHUB_TOKEN}\"; "
+    "fi; }; f"
+)
+
 _ANSI_ESCAPE_RE = re.compile(
     r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b(?![\[\]])[@-_]"
 )
@@ -243,6 +249,15 @@ class ProcessManager:
                                                "PYTHONDONTWRITEBYTECODE": "1", "K41_WORKSPACE_ROOT": context.workspace,
                                                **dict(context.skill_environment)})
         environment.update(execution_secrets)
+        if execution_secrets.keys() & {"GH_TOKEN", "GITHUB_TOKEN"} and "GIT_CONFIG_COUNT" not in environment:
+            # Reset existing GitHub helpers so they cannot store the process token on disk.
+            environment.update(
+                GIT_CONFIG_COUNT="2",
+                GIT_CONFIG_KEY_0="credential.https://github.com.helper",
+                GIT_CONFIG_VALUE_0="",
+                GIT_CONFIG_KEY_1="credential.https://github.com.helper",
+                GIT_CONFIG_VALUE_1=_GITHUB_CREDENTIAL_HELPER,
+            )
         lease_root = Path(context.workspace) / ".k41-agent" / "skills"
         if os.name == "nt" and not str(lease_root).startswith("\\\\?\\"):
             lease_root = Path("\\\\?\\" + str(lease_root.resolve()))

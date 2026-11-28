@@ -417,7 +417,10 @@ async def test_github_resolution_ignores_registered_default_local_path(monkeypat
     find_binding = AsyncMock(return_value=unrelated)
     find_repository = AsyncMock(return_value=binding if known_repository else None)
     ensure = AsyncMock(return_value=binding)
-    github = SimpleNamespace(resolve_repository_workspace=AsyncMock(return_value={"workspace": selected.model_dump()}))
+    github = SimpleNamespace(
+        resolve_repository_workspace=AsyncMock(return_value={"workspace": selected.model_dump()}),
+        link_chat_workspace=AsyncMock(),
+    )
     monkeypatch.setattr(projects, "find_binding", find_binding)
     monkeypatch.setattr(projects, "find_repository_binding", find_repository)
     monkeypatch.setattr(projects, "ensure", ensure)
@@ -427,6 +430,7 @@ async def test_github_resolution_ignores_registered_default_local_path(monkeypat
     ))
     find_binding.assert_not_awaited()
     find_repository.assert_awaited_once_with(123)
+    github.link_chat_workspace.assert_awaited_once_with(selected, 123)
     assert result["workspace"]["execution"]["locator"] == selected.locator
     if known_repository:
         assert result["reused_project"] is True

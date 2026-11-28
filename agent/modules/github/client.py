@@ -31,6 +31,7 @@ class GitHubAppClient:
     def __init__(self, settings: GitHubSettings | None = None) -> None:
         self._settings = settings
         self._tokens: dict[int, InstallationToken] = {}
+        self._repository_read_tokens: dict[tuple[int, int], InstallationToken] = {}
 
     @property
     def settings(self) -> GitHubSettings:
@@ -56,19 +57,43 @@ class GitHubAppClient:
         if cached and cached.is_valid():
             return cached.token
 
+        token = await self._create_installation_token(installation_id)
+        self._tokens[installation_id] = token
+        return token.token
+
+    async def get_repository_read_token(self, installation_id: int, repository_id: int) -> str:
+        if installation_id <= 0 or repository_id <= 0:
+            raise ValueError("GitHub installation and repository IDs are required.")
+        key = (installation_id, repository_id)
+        cached = self._repository_read_tokens.get(key)
+        if cached and cached.is_valid():
+            return cached.token
+
+        token = await self._create_installation_token(
+            installation_id,
+            scope={
+                "repository_ids": [repository_id],
+                "permissions": {"contents": "read", "issues": "read", "pull_requests": "read"},
+            },
+        )
+        self._repository_read_tokens[key] = token
+        return token.token
+
+    async def _create_installation_token(
+        self, installation_id: int, *, scope: dict[str, Any] | None = None,
+    ) -> InstallationToken:
         headers = self._headers(self.app_jwt())
         async with httpx.AsyncClient(timeout=20.0) as client:
             response = await client.post(
                 f"{GITHUB_API_URL}/app/installations/{installation_id}/access_tokens",
                 headers=headers,
+                json=scope,
             )
             response.raise_for_status()
             data = response.json()
 
         expires_at = _parse_github_datetime(data["expires_at"])
-        token = InstallationToken(token=str(data["token"]), expires_at=expires_at)
-        self._tokens[installation_id] = token
-        return token.token
+        return InstallationToken(token=str(data["token"]), expires_at=expires_at)
 
     async def list_installations(self) -> list[dict[str, Any]]:
         return await self._get_all_pages(

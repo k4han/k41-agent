@@ -454,6 +454,8 @@ async def resolve_dashboard_workspace(request: Request, body: WorkspaceResolveBo
                     declared = binding.scope.metadata.get("repository_id")
                 if repository_id is not None and declared is not None and str(declared) != str(repository_id):
                     raise ProjectWorkspaceError("Repository reference conflicts with the project.", "workspace_conflict")
+                if kind == "github" and repository_id is not None:
+                    await get_github_automation_service(request).link_chat_workspace(binding.execution, repository_id)
                 if body.thread_id:
                     await remember_thread_workspace_ref(body.thread_id, binding)
                 return {"kind": binding.execution.backend, "label": binding.scope.label,
@@ -462,40 +464,31 @@ async def resolve_dashboard_workspace(request: Request, body: WorkspaceResolveBo
             if repository_id is None:
                 raise ValueError("Repository ID is required.")
             backend = _resolve_backend(body, kind)
-            if backend == "daytona":
+            github = get_github_automation_service(request)
+            if backend in {"daytona", "modal"} or _is_generic_sandbox_backend(backend):
                 workspace = await _resolve_github_in_sandbox(
                     body,
                     backend=backend,
                     repository_id=repository_id,
                 )
+                if projects.container._persistence_ready:
+                    await github.link_chat_workspace(workspace, repository_id)
                 return await _remember_and_respond(
                     body=body,
                     workspace=workspace,
                     kind=backend,
                 )
-            if backend == "modal" or _is_generic_sandbox_backend(backend):
-                workspace = await _resolve_github_in_sandbox(
-                    body,
-                    backend=backend,
-                    repository_id=repository_id,
-                )
-                return await _remember_and_respond(
-                    body=body,
-                    workspace=workspace,
-                    kind=backend,
-                )
-            result = await get_github_automation_service(request).resolve_repository_workspace(
-                repository_id,
-            )
+            result = await github.resolve_repository_workspace(repository_id)
             payload = result.get("workspace")
             if payload:
+                workspace = resolve_workspace_ref(payload)
+                if projects.container._persistence_ready:
+                    await github.link_chat_workspace(workspace, repository_id)
                 if body.thread_id and body.thread_id.strip():
                     workspace = await remember_thread_workspace_ref(
                         body.thread_id,
                         payload,
                     )
-                else:
-                    workspace = resolve_workspace_ref(payload)
                 binding = bind_workspace_ref(workspace)
                 result["workspace"] = binding.model_dump()
                 result["label"] = binding.scope.label

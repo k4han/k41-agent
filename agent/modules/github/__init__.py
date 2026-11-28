@@ -17,6 +17,7 @@ from agent.modules.github.models import (
     GitHubIssueTaskClaim,
     GitHubRepositoryBinding,
     GitHubWebhookDelivery,
+    GitHubWorkspaceConnection,
 )
 from agent.modules.github.migrations import migrate_github_tables
 from agent.modules.github.repository import (
@@ -42,6 +43,7 @@ __all__ = [
     "GitHubSettings",
     "GitHubWebhookDelivery",
     "GitHubWorkspaceManager",
+    "GitHubWorkspaceConnection",
     "PreparedWorkspace",
     "get_github_automation_service",
     "get_github_workspace_root",

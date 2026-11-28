@@ -321,8 +321,10 @@ async def test_background_task_generated_title_does_not_overwrite_manual_rename(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("repository_field", ["github_webhook_repository_id", "github_manual_repository_id"])
 async def test_background_task_restore_marks_running_records_interrupted(
     background_task_db,
+    repository_field,
 ) -> None:
     repository = BackgroundTaskRepository()
     now = time.time()
@@ -341,6 +343,7 @@ async def test_background_task_restore_marks_running_records_interrupted(
         created_at=now - 20,
         started_at=now - 10,
         completed_at=None,
+        **{repository_field: 100},
     )
 
     manager = BackgroundTaskManager()
@@ -353,6 +356,8 @@ async def test_background_task_restore_marks_running_records_interrupted(
     assert task["error"] == "Interrupted by server restart"
     assert records[0]["status"] == "failed"
     assert records[0]["error"] == "Interrupted by server restart"
+    assert records[0][repository_field] == 100
+    assert manager.get_active_github_repository(task["thread_id"]) is None
 
 
 @pytest.mark.asyncio

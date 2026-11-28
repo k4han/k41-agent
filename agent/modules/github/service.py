@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from agent.modules.agent_runtime import BackgroundTask, NotifyChannel, get_background_task_manager
 from agent.modules.agents import resolve_catalog_agent_name
@@ -35,6 +35,9 @@ from agent.modules.github.workspace_helpers import (
     remote_publish_branch,
 )
 from agent.modules.workspaces import WorkspaceRef, resolve_workspace_ref, workspace_ref_from_local_path
+
+if TYPE_CHECKING:
+    from agent.modules.tools import InvocationContext
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +137,41 @@ class GitHubAutomationService:
     @property
     def settings(self) -> GitHubSettings:
         return get_github_settings()
+
+    async def resolve_task_cli_token(self, repository_id: int, *, webhook: bool) -> str:
+        binding = await self.store.get_binding_by_repository_id(repository_id)
+        if not self.settings.enabled or binding is None or (webhook and not binding.enabled):
+            raise ValueError("GitHub CLI access is unavailable for this repository task.")
+        return await self.client.get_repository_read_token(int(binding.installation_id), repository_id)
+
+    async def link_chat_workspace(self, workspace: WorkspaceRef, repository_id: int) -> None:
+        """Record a repository selection resolved by the dashboard."""
+        from agent.modules.projects import source_key
+
+        if not self.settings.enabled or workspace.metadata.get("source") != "github":
+            return
+        declared_id = workspace.metadata.get("repository_id")
+        if declared_id is not None and str(declared_id) != str(repository_id):
+            return
+        binding = await self.store.get_binding_by_repository_id(repository_id)
+        full_name = str(workspace.metadata.get("repository_full_name") or "")
+        if binding is None or full_name.casefold() != binding.full_name.casefold():
+            return
+        await self.store.link_workspace(source_key(workspace), repository_id)
+
+    async def resolve_chat_cli_token(self, context: InvocationContext) -> str | None:
+        if not self.settings.enabled:
+            return None
+        from agent.modules.projects import get_project_workspace_service
+
+        keys = await get_project_workspace_service().chat_workspace_source_keys(context)
+        repository_id = await self.store.workspace_repository_id(keys)
+        if repository_id is None:
+            return None
+        binding = await self.store.get_binding_by_repository_id(repository_id)
+        if binding is None:
+            return None
+        return await self.client.get_repository_read_token(int(binding.installation_id), repository_id)
 
     async def prune_orphaned_worktrees(self, *, candidate_paths: set[Path] | None = None) -> int:
         """Remove leftover task worktrees from interrupted runs."""
@@ -310,6 +348,7 @@ class GitHubAutomationService:
             ),
             agent_name=agent_name,
             workspace=workspace,
+            github_manual_repository_id=int(binding.repository_id),
             notify_channel=self._notify_channel(
                 notify_platform or getattr(binding, "notify_platform", ""),
                 notify_external_id or getattr(binding, "notify_external_id", ""),
@@ -583,6 +622,7 @@ class GitHubAutomationService:
                 request=prompt,
                 agent_name=agent_name,
                 workspace=_github_workspace_ref(context, backend=workspace_backend),
+                github_webhook_repository_id=int(binding.repository_id),
                 notify_channel=self._notify_channel_for_binding(binding),
                 completion_hook=lambda task: self.publish_task_result(task, context, workspace_backend=workspace_backend),
                 cleanup_hook=self._workspace_cleanup_hook(context, workspace_backend),
@@ -671,6 +711,7 @@ class GitHubAutomationService:
                 request=prompt,
                 agent_name=agent_name,
                 workspace=_github_workspace_ref(context, backend=workspace_backend),
+                github_webhook_repository_id=int(binding.repository_id),
                 notify_channel=self._notify_channel_for_binding(binding),
                 completion_hook=lambda task: self.publish_task_result(task, context, workspace_backend=workspace_backend),
                 cleanup_hook=self._workspace_cleanup_hook(context, workspace_backend),

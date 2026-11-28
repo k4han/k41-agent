@@ -61,6 +61,15 @@ class GitHubWebhookDelivery(BaseModel):
     )
 
 
+class GitHubWorkspaceConnection(BaseModel):
+    """A workspace linked to a GitHub App repository by the workspace resolver."""
+
+    __tablename__ = "github_workspace_connections"
+
+    workspace_key = Column(String(64), nullable=False, unique=True)
+    repository_id = Column(BigInteger, nullable=False)
+
+
 class GitHubIssueTaskClaim(BaseModel):
     __tablename__ = "github_issue_task_claims"
 
@@ -84,4 +93,5 @@ __all__ = [
     "GitHubIssueTaskClaim",
     "GitHubRepositoryBinding",
     "GitHubWebhookDelivery",
+    "GitHubWorkspaceConnection",
 ]

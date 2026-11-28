@@ -18,6 +18,7 @@ def load_orm_models() -> tuple[type[object], ...]:
         GitHubIssueTaskClaim,
         GitHubRepositoryBinding,
         GitHubWebhookDelivery,
+        GitHubWorkspaceConnection,
     )
     from agent.modules.mcp import (
         AgentMCPInstall,
@@ -58,6 +59,7 @@ def load_orm_models() -> tuple[type[object], ...]:
         GitHubIssueTaskClaim,
         GitHubRepositoryBinding,
         GitHubWebhookDelivery,
+        GitHubWorkspaceConnection,
         MCPCredential,
         MCPServerInstall,
         AgentMCPInstall,

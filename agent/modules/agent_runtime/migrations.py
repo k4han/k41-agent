@@ -9,6 +9,8 @@ BACKGROUND_TASK_COLUMNS: dict[str, str] = {
     "task_timeout": "FLOAT",
     "max_retries": "INTEGER NOT NULL DEFAULT 0",
     "retry_count": "INTEGER NOT NULL DEFAULT 0",
+    "github_webhook_repository_id": "BIGINT",
+    "github_manual_repository_id": "BIGINT",
 }
 
 
@@ -21,7 +23,7 @@ def _column_names(inspector, table_name: str) -> set[str]:
 
 
 def migrate_agent_runtime_tables(database_url: str) -> None:
-    """Add timeout and retry columns to background_tasks table."""
+    """Add missing columns to the background tasks table."""
     engine = create_engine(database_url, echo=False)
     try:
         with engine.begin() as conn:

@@ -88,6 +88,8 @@ class BackgroundTask:
     context_compact_threshold: int | None = None
     allowed_tool_names: list[str] | None = None
     allowed_skill_names: list[str] | None = None
+    github_webhook_repository_id: int | None = field(default=None, repr=False, kw_only=True)
+    github_manual_repository_id: int | None = field(default=None, repr=False, kw_only=True)
     provider: str | None = None
     model: str | None = None
     notify_channel: NotifyChannel | None = None
@@ -292,6 +294,8 @@ class BackgroundTaskManager:
                 if record.get("allowed_skill_names") is not None
                 else None
             ),
+            github_webhook_repository_id=record.get("github_webhook_repository_id"),
+            github_manual_repository_id=record.get("github_manual_repository_id"),
             created_at=_parse_timestamp(record.get("created_at")),
             started_at=_parse_timestamp(record.get("started_at")) or None,
             completed_at=_parse_timestamp(record.get("completed_at")) or None,
@@ -323,6 +327,8 @@ class BackgroundTaskManager:
             completed_at=task.completed_at,
             allowed_tool_names=task.allowed_tool_names,
             allowed_skill_names=task.allowed_skill_names,
+            github_webhook_repository_id=task.github_webhook_repository_id,
+            github_manual_repository_id=task.github_manual_repository_id,
             task_timeout=task.task_timeout,
             max_retries=task.max_retries,
             retry_count=task.retry_count,
@@ -344,6 +350,8 @@ class BackgroundTaskManager:
         model: str | None = None,
         task_timeout: float | None = None,
         max_retries: int = 0,
+        github_webhook_repository_id: int | None = None,
+        github_manual_repository_id: int | None = None,
     ) -> str:
         """Submit a new background task and start it.
 
@@ -378,6 +386,8 @@ class BackgroundTaskManager:
             cleanup_hook=cleanup_hook,
             task_timeout=task_timeout,
             max_retries=max(0, max_retries),
+            github_webhook_repository_id=github_webhook_repository_id,
+            github_manual_repository_id=github_manual_repository_id,
         )
         from agent.shared.thread_ids import SessionManager
 
@@ -765,6 +775,18 @@ class BackgroundTaskManager:
                 None,
             )
         return task.to_dict() if task else None
+
+    def get_active_github_repository(self, thread_id: str) -> tuple[int, bool] | None:
+        """Return the repository ID and whether the active task came from a webhook."""
+        with self._lock:
+            for task in self._tasks.values():
+                if task.thread_id != thread_id or task.status not in (TaskStatus.RUNNING, TaskStatus.WAITING):
+                    continue
+                if task.github_webhook_repository_id is not None:
+                    return task.github_webhook_repository_id, True
+                if task.github_manual_repository_id is not None:
+                    return task.github_manual_repository_id, False
+        return None
 
     def subscribe(self, thread_id: str) -> asyncio.Queue[dict[str, Any]]:
         """Subscribe to live events for a background task thread."""

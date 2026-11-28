@@ -307,6 +307,12 @@ App cần quyền Metadata read, Issues read/write, Contents read/write, Pull re
 
 Repo được clone vào `<workspace.github.root>/{owner}/{repo}`. Khi issue/comment được trigger, backend chuẩn bị branch local, chạy agent trong working directory của repo, rồi commit/push/create PR bằng installation token. Khi có `pull_request_review_comment`, backend checkout branch đang mở PR, chạy agent với ngữ cảnh review comment, rồi commit/push lại cùng PR.
 
+Webhook tasks and manual tasks started from the GitHub dashboard receive a short-lived, read-only `GH_TOKEN` scoped to the task repository. Make `gh` available on the execution host or sandbox image and include `bash` when using a custom tool allowlist. If `gh` is unavailable, the agent can use the GitHub REST API with that token.
+
+Chats opened from a connected repository in the GitHub workspace picker also receive a read-only `GH_TOKEN` for that repository. The dashboard records the workspace connection when you select the repository. For an existing workspace, select the repository in the picker once to record the connection. An explicit project `GH_TOKEN` or `GITHUB_TOKEN` takes precedence in chats.
+
+Git commands launched through `bash` can use these credentials for HTTPS reads from `github.com`, including `git fetch` and `git pull`. The credential helper runs in the process environment and does not save the token in the checkout or a credential store.
+
 #### GitHub repo trong sandbox (Daytona / Modal)
 
 Dashboard Workspace selector là UI 2 cấp:

@@ -1055,11 +1055,14 @@ def test_daytona_clone_repository_uses_repo_only_relative_path():
 
         assert relative == "widgets"
         clone_commands = [
-            cmd for cmd, _, _ in sandbox.process.commands if cmd.startswith("git clone")
+            cmd for cmd, _, _ in sandbox.process.commands if " clone " in cmd
         ]
         assert clone_commands, sandbox.process.commands
         for cmd in clone_commands:
             assert cmd.rstrip().endswith("/workspace/widgets")
+            assert "https://github.com/acme/widgets.git" in cmd
+            assert "http.https://github.com/.extraHeader=" in cmd
+            assert "install-token" not in cmd
 
     asyncio.run(_run())
 
@@ -1087,11 +1090,14 @@ def test_modal_clone_repository_uses_repo_only_relative_path():
 
         assert relative == "widgets"
         clone_commands = [
-            cmd for cmd, _, _ in sandbox.commands if cmd.startswith("git clone")
+            cmd for cmd, _, _ in sandbox.commands if " clone " in cmd
         ]
         assert clone_commands, sandbox.commands
         for cmd in clone_commands:
             assert cmd.rstrip().endswith("/workspace/widgets")
+            assert "https://github.com/acme/widgets.git" in cmd
+            assert "http.https://github.com/.extraHeader=" in cmd
+            assert "install-token" not in cmd
 
     asyncio.run(_run())
 

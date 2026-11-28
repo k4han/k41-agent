@@ -29,9 +29,6 @@ Capabilities never imply safety; contradictory safe/mutating registrations are r
 | edit | mutating | CodingService.prepare_batch | False |
 | generate_image | mutating | Shared descriptor authorization | False |
 | get_current_time | safe | Shared descriptor authorization | False |
-| github_get_pull_request | safe | Shared descriptor authorization | False |
-| github_get_pull_request_diff | safe | Shared descriptor authorization | False |
-| github_list_issue_pull_requests | safe | Shared descriptor authorization | False |
 | glob | safe | CodingService.prepare_batch | False |
 | grep | safe | CodingService.prepare_batch | False |
 | html_preview | mutating | Shared descriptor authorization | False |

@@ -31,7 +31,7 @@ from agent.modules.workspaces.computer import (
     xdotool_input,
 )
 from agent.modules.workspaces.constants import GIT_TIMEOUT_SECONDS, MAX_LIST_FILES_ENTRIES
-from agent.modules.workspaces.git_utils import WORKSPACE_STORAGE_EXCLUDE_COMMAND
+from agent.modules.workspaces.git_utils import WORKSPACE_STORAGE_EXCLUDE_COMMAND, github_git_auth_args
 from agent.modules.workspaces.posix_utils import normalize_posix_path, resolve_remote_path
 from agent.modules.workspaces.refs import WorkspaceRef
 from agent.modules.workspaces.sandbox_backend import SandboxBackendBase
@@ -413,11 +413,8 @@ class InstaboxWorkspaceBackend(SandboxBackendBase):
         destination = resolve_remote_path(self.root, relative)
         branch = (default_branch or "main").strip() or "main"
         depth_flag = f"--depth={int(depth)}" if depth and int(depth) > 0 else ""
-        url = (
-            f"https://x-access-token:{token}@github.com/{owner}/{repo}.git"
-            if token
-            else f"https://github.com/{owner}/{repo}.git"
-        )
+        url = f"https://github.com/{owner}/{repo}.git"
+        git = shlex.join(["git", *github_git_auth_args(token)])
         await self._make_directory(posixpath.dirname(destination))
         check = await self._exec(f"test -e {shlex.quote(destination)}", cwd="/")
         if check.exit_code == 0:
@@ -430,14 +427,14 @@ class InstaboxWorkspaceBackend(SandboxBackendBase):
                 return relative
             await self._exec(f"rm -rf {shlex.quote(destination)}", cwd="/")
         command = (
-            f"git clone {depth_flag} --branch {shlex.quote(branch)} "
+            f"{git} clone {depth_flag} --branch {shlex.quote(branch)} "
             f"--single-branch {shlex.quote(url)} {shlex.quote(destination)}"
         )
         result = await self._exec(command, cwd="/", timeout=300)
         if result.exit_code not in (0, None):
             detail = (result.output or "").lower()
             if "could not find" in detail or "not found" in detail:
-                fallback = f"git clone {depth_flag} --single-branch {shlex.quote(url)} {shlex.quote(destination)}"
+                fallback = f"{git} clone {depth_flag} --single-branch {shlex.quote(url)} {shlex.quote(destination)}"
                 result = await self._exec(fallback, cwd="/", timeout=300)
         if result.exit_code not in (0, None):
             output = result.output.replace(token, "[REDACTED]") if token else result.output

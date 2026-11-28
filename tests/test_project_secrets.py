@@ -5,8 +5,9 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -24,9 +25,10 @@ from agent.modules.projects.storage import LocalProjectStorage
 from agent.modules.projects.workspaces import ProjectWorkspaceError, ProjectWorkspaceService
 from agent.modules.agent_runtime.models import BackgroundTaskRecord
 from agent.modules.conversations.models import ConversationThread
+from agent.modules.github.models import GitHubRepositoryBinding, GitHubWorkspaceConnection
 from agent.modules.tools.coding.contracts import CodingError, InvocationContext
 from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
-from agent.modules.tools.coding.remote_worker import SandboxWorker
+from agent.modules.tools.coding.remote_worker import SandboxWorker, permission_identity
 from agent.modules.tools.coding.storage import OutputStore
 from agent.modules.tools.runtime.secret_policy import validate_secret_name
 from agent.modules.tools.runtime.secret_redaction import SecretRedactor
@@ -39,7 +41,8 @@ from agent.shared.infrastructure.secret_cipher import SecretCipher
 async def secret_projects(tmp_path, isolated_container, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'projects.db').as_posix()}")
     async with engine.begin() as connection:
-        for model in (Project, ProjectSecret, ProjectWorkspace, WorkspaceRuntime, ThreadWorkspace, ConversationThread, BackgroundTaskRecord):
+        for model in (Project, ProjectSecret, ProjectWorkspace, WorkspaceRuntime, ThreadWorkspace,
+                      ConversationThread, BackgroundTaskRecord, GitHubRepositoryBinding, GitHubWorkspaceConnection):
             await connection.run_sync(model.__table__.create)
     maker = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -269,6 +272,141 @@ def python_command(source):
 
 
 @pytest.mark.asyncio
+async def test_chat_shell_uses_only_the_github_connection_from_workspace_selection(
+    secret_projects, isolated_container, tmp_path, monkeypatch,
+):
+    from types import SimpleNamespace
+
+    from agent.delivery.http.api.router import _apply_workspace_to_run_params
+    from agent.delivery.http.api.schemas import ChatRequest
+    from agent.delivery.http.dashboard.routes.workspace import WorkspaceResolveBody, resolve_dashboard_workspace
+    from agent.modules.github import repository as github_repository, service as github_module
+    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.workspaces import repository as thread_repository
+
+    (connected, folder), maker, _, _ = secret_projects
+    monkeypatch.setattr(github_repository, "get_async_session", catalog.get_async_session)
+    monkeypatch.setattr(thread_repository, "get_async_session", catalog.get_async_session)
+    monkeypatch.setattr(github_module, "get_github_settings", lambda: SimpleNamespace(enabled=True))
+    metadata = {"source": "github", "repository_id": 123, "repository_full_name": "octo/example"}
+    ref = WorkspaceRef(locator=connected.locator, metadata=metadata)
+    github = isolated_container.github_service
+    monkeypatch.setattr(github, "resolve_repository_workspace", AsyncMock(return_value={"workspace": ref.model_dump()}))
+    read_token = AsyncMock(return_value="read-token-for-connected-repo")
+    monkeypatch.setattr(github.client, "get_repository_read_token", read_token)
+    async with maker.begin() as session:
+        session.add(GitHubRepositoryBinding(repository_id=123, installation_id=10, full_name="octo/example",
+                                            account_login="octo", enabled=False))
+
+    selection = await resolve_dashboard_workspace(
+        None, WorkspaceResolveBody(kind="github", backend="local", repository_id=123),
+    )
+    request = ChatRequest(user_id="dashboard", message="Read the PR", workspace=selection["workspace"])
+    await _apply_workspace_to_run_params(request, {"thread_id": connected.thread_id})
+    async with maker.begin() as session:
+        session.add(ConversationThread(thread_id=connected.thread_id, kind="user"))
+        session.add(ConversationThread(thread_id=folder.thread_id, kind="user"))
+        session.add(ThreadWorkspace(thread_id=folder.thread_id, project_id=folder.project_id,
+                                    project_workspace_id=folder.project_workspace_id))
+        unlinked = await session.get(ProjectWorkspace, folder.project_workspace_id)
+        unlinked.source_json = WorkspaceRef(locator=folder.locator, metadata=metadata).model_dump_json()
+
+    coding = CodingService(tmp_path / "outputs")
+    try:
+        assert await coding.resolve_process_secrets(folder) == {}
+        assert await coding.resolve_project_secrets(connected) == {}
+        result = await coding.execute(
+            "bash",
+            {
+                "command": python_command("import os; print(os.environ['GH_TOKEN'])"),
+                "workdir": ".",
+                "timeout_seconds": 30,
+                "yield_time_ms": 30000,
+            },
+            connected,
+        )
+        assert result.status == "success"
+        assert "[REDACTED]" in result.content and "read-token-for-connected-repo" not in result.content
+        read_token.assert_awaited_once_with(10, 123)
+
+        await secrets.create_project_secret(connected.project_id, "GITHUB_TOKEN", "explicit-project-token")
+        assert await coding.resolve_process_secrets(connected) == {"GITHUB_TOKEN": "explicit-project-token"}
+        read_token.assert_awaited_once()
+
+        await secrets.delete_project_secret(connected.project_id, "GITHUB_TOKEN")
+        switched = WorkspaceRef(backend="modal", locator="sandbox", metadata={"root": "/workspace"})
+        async with maker.begin() as session:
+            runtime = await session.scalar(select(WorkspaceRuntime).where(
+                WorkspaceRuntime.project_workspace_id == connected.project_workspace_id,
+            ))
+            runtime.execution_json = switched.model_dump_json()
+            runtime.generation = 2
+        switched_context = replace(
+            connected, backend="modal", locator="sandbox", workspace="/workspace", runtime_generation=2,
+        )
+        assert await coding.resolve_process_secrets(switched_context) == {"GH_TOKEN": "read-token-for-connected-repo"}
+        assert read_token.await_count == 2
+    finally:
+        await coding.processes.close()
+        await coding.storage.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("webhook", [True, False], ids=["webhook", "manual"])
+async def test_repository_task_credential_is_scoped_to_the_active_shell_thread(
+    secret_projects, isolated_container, tmp_path, monkeypatch, webhook,
+):
+    from types import SimpleNamespace
+
+    from agent.modules.agent_runtime.background_tasks import TaskStatus
+    from agent.modules.github import repository as github_repository, service as github_module
+    from agent.modules.tools.coding.service import CodingService
+
+    (active, other), maker, _, _ = secret_projects
+    monkeypatch.setattr(github_repository, "get_async_session", catalog.get_async_session)
+    monkeypatch.setattr(github_module, "get_github_settings", lambda: SimpleNamespace(enabled=True))
+    async with maker.begin() as session:
+        session.add(GitHubRepositoryBinding(repository_id=123, installation_id=10, full_name="octo/example",
+                                            account_login="octo", enabled=webhook))
+
+    task_manager = isolated_container.task_manager
+    repository_field = "github_webhook_repository_id" if webhook else "github_manual_repository_id"
+    task = task_manager._task_from_record({
+        "task_id": "github-task", "thread_id": active.thread_id, "status": "waiting",
+        repository_field: 123,
+    })
+    task_manager._tasks[task.task_id] = task
+    read_token = "scoped-github-token"
+    resolve_token = AsyncMock(return_value=read_token)
+    monkeypatch.setattr(isolated_container.github_service.client, "get_repository_read_token", resolve_token)
+    await secrets.create_project_secret(active.project_id, "PROJECT_TOKEN", "project-token")
+    service = CodingService(tmp_path / "outputs")
+    try:
+        assert await service.resolve_process_secrets(other) == {}
+        auxiliary = replace(active, auxiliary=True, project_id=None, project_workspace_id=None, runtime_generation=None)
+        assert await service.resolve_process_secrets(auxiliary) == {}
+        assert await service.resolve_project_secrets(active) == {"PROJECT_TOKEN": "project-token"}
+        result = await service.execute(
+            "bash",
+            {
+                "command": python_command("import os; assert os.environ['PROJECT_TOKEN']; print(os.environ['GH_TOKEN'])"),
+                "workdir": ".",
+                "timeout_seconds": 30,
+                "yield_time_ms": 30000,
+            },
+            active,
+        )
+        assert result.status == "success"
+        assert "[REDACTED]" in result.content and read_token not in result.content
+        resolve_token.assert_awaited_once_with(10, 123)
+        task.status = TaskStatus.COMPLETED
+        assert await service.resolve_process_secrets(active) == {"PROJECT_TOKEN": "project-token"}
+    finally:
+        await service.processes.close()
+        await service.storage.close()
+
+
+@pytest.mark.asyncio
 async def test_process_isolation_and_redaction_before_retention(secret_projects, tmp_path, monkeypatch):
     contexts, _, _, _ = secret_projects
     monkeypatch.setenv("SERVER_API_KEY", "operator-only-key")
@@ -326,13 +464,11 @@ async def test_sandbox_worker_receives_private_execution_environment(backend, tm
     root.mkdir()
     worker = SandboxWorker(tmp_path / "outputs", str(root))
     context = InvocationContext("default", str(root), "thread", backend=backend, locator="sandbox")
-    from dataclasses import asdict
     request = {"operation": "prepare", "name": "bash", "context": asdict(context), "values": {
         "command": python_command("import os; print('present' if os.environ.get('TOKEN') else 'absent'); print(os.environ['TOKEN'])"),
         "timeout_seconds": 30, "yield_time_ms": 0, "workdir": "."}}
     try:
         prepared = await worker.dispatch(request)
-        from agent.modules.tools.coding.remote_worker import permission_identity
         request.update(operation="execute", execution_secrets={"TOKEN": "sandbox-private-token"},
                        authorized=[permission_identity(item["action"], item["resource"], item["metadata"])
                                    for item in prepared["permissions"]])
@@ -342,6 +478,58 @@ async def test_sandbox_worker_receives_private_execution_environment(backend, tm
         assert job.process.returncode == 0
         assert "present" in job.retained_plain() and "[REDACTED]" in job.retained_plain()
         assert "sandbox-private-token" not in job.retained_plain()
+    finally:
+        await worker.processes.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("secret_name", ["GH_TOKEN", "GITHUB_TOKEN"])
+async def test_sandbox_git_uses_the_shell_token_without_saving_it(tmp_path, secret_name):
+    if shutil.which("git") is None:
+        pytest.skip("Git is required for the credential helper test.")
+    root = tmp_path / "workspace"
+    root.mkdir()
+    worker = SandboxWorker(tmp_path / "outputs", str(root))
+    context = InvocationContext("default", str(root), "thread", backend="modal", locator="sandbox")
+    source = r"""
+import os
+import shlex
+import subprocess
+from pathlib import Path
+
+env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
+subprocess.run(["git", "init", "--quiet"], env=env, check=True)
+store = Path.cwd() / ".git" / "test-credentials"
+helper = "store --file=" + shlex.quote(store.as_posix())
+subprocess.run(["git", "config", "--local", "credential.helper", helper], env=env, check=True)
+
+identity = "protocol=https\nhost=github.com\npath=octo/example.git\n\n"
+result = subprocess.run(["git", "credential", "fill"], input=identity, env=env, capture_output=True, text=True)
+assert result.returncode == 0, result.stderr
+token = os.environ.get("GH_TOKEN") or os.environ["GITHUB_TOKEN"]
+assert set(result.stdout.splitlines()) >= {"username=x-access-token", "password=" + token}
+
+subprocess.run(["git", "credential", "approve"], input=result.stdout, env=env, text=True, check=True)
+assert not store.exists()
+assert token not in Path(".git/config").read_text()
+other = subprocess.run(["git", "credential", "fill"], input=identity.replace("github.com", "example.invalid"),
+                       env=env, capture_output=True, text=True)
+assert other.returncode and token not in other.stdout
+print("credential verified")
+"""
+    request = {"operation": "prepare", "name": "bash", "context": asdict(context), "values": {
+        "command": python_command(source), "timeout_seconds": 30, "yield_time_ms": 0, "workdir": ".",
+    }}
+    try:
+        prepared = await worker.dispatch(request)
+        request.update(operation="execute", execution_secrets={secret_name: "scoped-read-token"},
+                       authorized=[permission_identity(item["action"], item["resource"], item["metadata"])
+                                   for item in prepared["permissions"]])
+        result = await worker.dispatch(request)
+        job = worker.processes.jobs[result["data"]["process_id"]]
+        await job.finished.wait()
+        assert job.process.returncode == 0, job.retained_plain()
+        assert "credential verified" in job.retained_plain()
     finally:
         await worker.processes.close()
 

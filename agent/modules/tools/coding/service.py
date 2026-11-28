@@ -25,12 +25,33 @@ logger = logging.getLogger(__name__)
 
 class CodingService(CodingEngine):
     async def resolve_process_secrets(self, context: InvocationContext) -> dict[str, str]:
+        from agent.bootstrap.container import get_active_container
         from agent.modules.projects import resolve_execution_secrets
-        return await resolve_execution_secrets(context)
+
+        secrets = await resolve_execution_secrets(context)
+        container = get_active_container()
+        if container is None or not container._persistence_ready or context.auxiliary or not context.thread_id:
+            return secrets
+        repository_id, webhook = container.task_manager.get_active_github_repository(context.thread_id) or (None, False)
+        try:
+            if repository_id is not None:
+                secrets["GH_TOKEN"] = await container.github_service.resolve_task_cli_token(repository_id, webhook=webhook)
+            elif context.project_workspace_id and "GH_TOKEN" not in secrets and "GITHUB_TOKEN" not in secrets:
+                token = await container.github_service.resolve_chat_cli_token(context)
+                if token:
+                    secrets["GH_TOKEN"] = token
+        except Exception as exc:
+            logger.warning("Could not resolve GitHub CLI credentials (%s).", type(exc).__name__)
+            if webhook:
+                raise CodingError(
+                    "secret_unavailable", "GitHub CLI credentials are unavailable for this webhook task."
+                ) from None
+        return secrets
 
     async def resolve_project_secrets(self, context: InvocationContext) -> dict[str, str]:
         """Project secrets of the main workspace, for tools that are not processes."""
-        return await self.resolve_process_secrets(await self._resolve_context("bash", context))
+        from agent.modules.projects import resolve_execution_secrets
+        return await resolve_execution_secrets(await self._resolve_context("bash", context))
 
     def __init__(self, root: Path, *, shell: str | None = None) -> None:
         self.storage = OutputStore(root, result_loader=ToolResult.model_validate)

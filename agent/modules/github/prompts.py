@@ -38,7 +38,7 @@ def build_agent_prompt(
 
     lines = [
         f"You are working on GitHub repository {context.repository_full_name}.",
-        f"The local checkout is already on branch {context.branch}.",
+        f"The backend will publish changes from this checkout to branch {context.branch}.",
         _automation_policy(),
         "",
         f"Issue: #{context.issue_number} {context.issue_title}",
@@ -101,7 +101,7 @@ def build_review_comment_prompt(
 
     lines = [
         f"You are working on GitHub repository {context.repository_full_name}.",
-        f"The local checkout is already on pull request branch {context.branch}.",
+        f"The backend will publish changes from this checkout to pull request branch {context.branch}.",
         _automation_policy(),
         "",
         f"Pull request: #{context.issue_number} {context.issue_title}",
@@ -135,6 +135,8 @@ def build_manual_task_prompt(
 ) -> str:
     lines = [
         f"You are working on GitHub repository {repository_full_name}.",
+        "Use the shell's read-only GH_TOKEN for GitHub CLI or REST API requests to this repository.",
+        "Keep the token out of command arguments, output, and files.",
         "",
         "Request:",
         request,

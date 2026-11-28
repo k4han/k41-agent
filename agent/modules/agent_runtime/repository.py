@@ -57,6 +57,8 @@ def serialize_background_task(record: BackgroundTaskRecord) -> dict[str, Any]:
         "notify_channel_id": record.notify_channel_id,
         "allowed_tool_names": _parse_json_list(record.allowed_tool_names_json),
         "allowed_skill_names": _parse_json_list(record.allowed_skill_names_json),
+        "github_webhook_repository_id": record.github_webhook_repository_id,
+        "github_manual_repository_id": record.github_manual_repository_id,
         "status": record.status,
         "result": record.result,
         "error": record.error,
@@ -126,6 +128,8 @@ class BackgroundTaskRepository:
         completed_at: float | None,
         allowed_tool_names: list[str] | None = None,
         allowed_skill_names: list[str] | None = None,
+        github_webhook_repository_id: int | None = None,
+        github_manual_repository_id: int | None = None,
         workspace: WorkspaceRef | dict[str, Any] | str | None = None,
         task_timeout: float | None = None,
         max_retries: int = 0,
@@ -188,6 +192,8 @@ class BackgroundTaskRepository:
             record.notify_channel_id = _trim(notify_channel_id, 255)
             record.allowed_tool_names_json = _dump_json_list(allowed_tool_names)
             record.allowed_skill_names_json = _dump_json_list(allowed_skill_names)
+            record.github_webhook_repository_id = github_webhook_repository_id
+            record.github_manual_repository_id = github_manual_repository_id
             record.status = _trim(status or "pending", 50) or "pending"
             record.result = str(result or "")
             record.error = str(error or "")

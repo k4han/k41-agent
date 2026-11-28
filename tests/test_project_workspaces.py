@@ -2121,6 +2121,31 @@ async def test_cloud_only_project_uses_saved_files_without_touching_provider(swi
 
 
 @pytest.mark.asyncio
+async def test_github_connection_follows_cloud_project_chat_into_a_session_workspace(switch_service):
+    fixture, service = switch_service, switch_service.service
+    _, cloud = await finish_switch(fixture, "daytona")
+    async with fixture.maker.begin() as session:
+        workspace = await session.get(ProjectWorkspace, cloud.project_workspace_id)
+        workspace.source_json = cloud.execution.model_dump_json()
+        session.add(ConversationThread(thread_id="connected", kind="user"))
+
+    linked_key = source_key(cloud.execution)
+    local = await service.prepare_chat(cloud.project_id)
+    await bind_session(fixture, "connected", local)
+
+    def context(binding):
+        return SimpleNamespace(thread_id="connected", project_id=binding.project_id,
+                               project_workspace_id=binding.project_workspace_id,
+                               runtime_generation=binding.runtime_generation)
+
+    assert linked_key in await service.chat_workspace_source_keys(context(local))
+    switched = await switch_session(fixture, "connected", "modal")
+    assert switched.project_workspace_id != local.project_workspace_id
+    assert linked_key in await service.chat_workspace_source_keys(context(switched))
+    assert await service.chat_workspace_source_keys(context(local)) == ()
+
+
+@pytest.mark.asyncio
 async def test_session_first_message_prepares_selected_backend(switch_service, monkeypatch):
     from agent.delivery.http.api.router import _apply_workspace_to_run_params
     from agent.delivery.http.api.schemas import ChatRequest
@@ -3115,8 +3140,6 @@ async def test_runtime_switch_preserves_shared_identity_and_all_files(switch_ser
     assert after.execution.metadata.get("status") != "source-status"
     if target != "local":
         assert after.execution.metadata["root"] == "/workspace"
-    from agent.modules.tools.builtin.github.tools import _github_repo_context
-    assert _github_repo_context(SimpleNamespace(context={"workspace": after.model_dump()})) == ("owner/repo", 456)
     assert (destination / "binary.dat").read_bytes() == (root / "binary.dat").read_bytes()
     assert (destination / ".git" / "HEAD").read_bytes() == (root / ".git" / "HEAD").read_bytes()
     assert (destination / ".k41-agent" / "uploads" / "input.dat").read_bytes() == b"attachment"

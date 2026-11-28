@@ -310,6 +310,52 @@ class ProjectWorkspaceService:
             project_id, workspace_id = row.project_id, row.project_workspace_id
         return await self.binding(project_id, workspace_id)
 
+    async def chat_workspace_source_keys(self, context) -> tuple[str, ...]:
+        """Return the durable sources of the current chat workspace."""
+        if not context.project_id or not context.project_workspace_id:
+            return ()
+        from agent.modules.conversations import ConversationThread, THREAD_KIND_USER
+        from agent.modules.workspaces import ThreadWorkspace
+        from agent.shared.thread_ids import resolve_thread_id
+
+        thread_id = resolve_thread_id(context.thread_id).split(":sub:", 1)[0]
+        async with await _session() as session:
+            row = (await session.execute(
+                select(ProjectWorkspace, WorkspaceRuntime.execution_json)
+                .join(WorkspaceRuntime, WorkspaceRuntime.project_workspace_id == ProjectWorkspace.id)
+                .join(ThreadWorkspace, ThreadWorkspace.project_workspace_id == ProjectWorkspace.id)
+                .join(ConversationThread, ConversationThread.thread_id == ThreadWorkspace.thread_id)
+                .where(
+                    ThreadWorkspace.thread_id == thread_id,
+                    ConversationThread.kind == THREAD_KIND_USER,
+                    ConversationThread.deleted_at.is_(None),
+                    ProjectWorkspace.project_id == context.project_id,
+                    ProjectWorkspace.id == context.project_workspace_id,
+                    WorkspaceRuntime.generation == context.runtime_generation,
+                )
+            )).one_or_none()
+            if row is None:
+                return ()
+            workspace, execution = row
+            sources = [workspace.source_json, execution]
+            aliases = json.loads(workspace.runtime_aliases_json)
+            if workspace.identity_key == "local" or workspace.kind == "session":
+                # The local home and its session forks inherit the shared checkout's connection.
+                original = (await session.execute(
+                    select(ProjectWorkspace, WorkspaceRuntime.execution_json)
+                    .join(WorkspaceRuntime, WorkspaceRuntime.project_workspace_id == ProjectWorkspace.id)
+                    .where(
+                        ProjectWorkspace.project_id == workspace.project_id,
+                        ProjectWorkspace.identity_key == "shared",
+                    )
+                )).one_or_none()
+                if original:
+                    shared, shared_execution = original
+                    sources.extend((shared.source_json, shared_execution))
+                    aliases.extend(json.loads(shared.runtime_aliases_json))
+        keys = [source_key(WorkspaceRef.model_validate_json(source)) for source in sources]
+        return tuple(dict.fromkeys([*keys, *aliases]))
+
     async def find_binding(self, workspace=None, *, thread_id: str | None = None,
                            project_id: int | None = None, workspace_id: int | None = None):
         from agent.modules.workspaces import resolve_workspace_ref

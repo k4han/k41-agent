@@ -26,6 +26,7 @@ from agent.modules.workspaces.file_info_utils import (
     file_info_size,
 )
 from agent.modules.workspaces.git_utils import (
+    github_git_auth_args,
     WORKSPACE_STORAGE_EXCLUDE_COMMAND,
     git_relative_path,
     git_status_args,
@@ -646,10 +647,8 @@ class ModalWorkspaceBackend(SandboxBackendBase):
         destination = resolve_modal_path(self.root, relative)
         branch = (default_branch or "main").strip() or "main"
         depth_flag = f"--depth={int(depth)}" if depth and int(depth) > 0 else ""
-        if token:
-            url = f"https://x-access-token:{token}@github.com/{owner}/{repo}.git"
-        else:
-            url = f"https://github.com/{owner}/{repo}.git"
+        url = f"https://github.com/{owner}/{repo}.git"
+        git = shlex.join(["git", *github_git_auth_args(token)])
         parent = posixpath.dirname(destination)
         await self._make_directory(parent)
         check = await self._exec(f"test -e {shlex.quote(destination)}", cwd="/")
@@ -663,7 +662,7 @@ class ModalWorkspaceBackend(SandboxBackendBase):
                 return relative
             await self._exec(f"rm -rf {shlex.quote(destination)}", cwd="/")
         command = (
-            f"git clone {depth_flag} --branch {shlex.quote(branch)} "
+            f"{git} clone {depth_flag} --branch {shlex.quote(branch)} "
             f"--single-branch {shlex.quote(url)} {shlex.quote(destination)}"
         )
         result = await self._exec(command, cwd="/", timeout=120)
@@ -671,7 +670,7 @@ class ModalWorkspaceBackend(SandboxBackendBase):
             detail = (result.output or "").strip()
             if "could not find" in detail.lower() or "not found" in detail.lower():
                 fallback = (
-                    f"git clone {depth_flag} --single-branch "
+                    f"{git} clone {depth_flag} --single-branch "
                     f"{shlex.quote(url)} {shlex.quote(destination)}"
                 )
                 result = await self._exec(fallback, cwd="/", timeout=120)

@@ -509,6 +509,8 @@ async def test_issue_label_trigger_submits_agent_task(
     assert submission["workspace"].metadata["source"] == "github"
     assert submission["workspace"].metadata["repository_full_name"] == "octo/example"
     assert submission["workspace"].metadata["branch"] == "k41/default/issue-7-abcdef12"
+    assert submission["github_webhook_repository_id"] == 100
+    assert "`gh pr view`" in submission["request"]
     assert "Fix failing test" in submission["request"]
 
 
@@ -621,6 +623,8 @@ async def test_review_comment_submits_agent_task_on_pr_branch(
     assert submission["workspace"].label == "octo/example"
     assert submission["workspace"].metadata["repository_full_name"] == "octo/example"
     assert submission["workspace"].metadata["branch"] == "k41/default/issue-7-delivery"
+    assert submission["github_webhook_repository_id"] == 100
+    assert "`gh pr diff`" in submission["request"]
     assert "Review comment:" in submission["request"]
     assert "Please handle the None case here." in submission["request"]
     assert "agent/example.py" in submission["request"]
@@ -764,6 +768,8 @@ async def test_submit_repository_task_uses_repository_settings(
     assert submission["allowed_skill_names"] == ["repo-skill"]
     assert submission["notify_channel"].platform == "telegram"
     assert submission["workspace"].metadata["repository_full_name"] == "octo/example"
+    assert submission["github_manual_repository_id"] == 100
+    assert "github_webhook_repository_id" not in submission
 
 
 def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> None:
@@ -801,6 +807,36 @@ def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> Non
     assert "allowed_tools_json" in columns
     assert "allowed_skills_json" in columns
     assert "branch_prefix" in columns
+
+
+@pytest.mark.asyncio
+async def test_push_branch_creates_remote_branch_from_detached_worktree(tmp_path: Path) -> None:
+    import shutil
+
+    from agent.modules.github.workspace import _run_git
+
+    if shutil.which("git") is None:
+        pytest.skip("Git is required for the worktree push regression test.")
+
+    origin = tmp_path / "origin.git"
+    checkout = tmp_path / "checkout"
+    worktree = tmp_path / "detached-worktree"
+    branch = "k41/github-issue-fixer/issue-76"
+    await _run_git(["init", "--bare", str(origin)], cwd=tmp_path)
+    await _run_git(["init", str(checkout)], cwd=tmp_path)
+    await _run_git(["remote", "add", "origin", str(origin)], cwd=checkout)
+    (checkout / "app.py").write_text("print('base')\n", encoding="utf-8")
+    manager = GitHubWorkspaceManager(root=tmp_path)
+    await manager.commit_all(path=checkout, message="Base")
+    await _run_git(["worktree", "add", "--detach", str(worktree), "HEAD"], cwd=checkout)
+    (worktree / "app.py").write_text("print('fixed')\n", encoding="utf-8")
+    await manager.commit_all(path=worktree, message="Fix issue")
+
+    await manager.push_branch(path=worktree, branch=branch, token="")
+
+    head = await _run_git(["rev-parse", "HEAD"], cwd=worktree, capture=True)
+    published = await _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, capture=True)
+    assert published.strip() == head.strip()
 
 
 @pytest.mark.asyncio
@@ -980,6 +1016,31 @@ async def test_publish_task_result_opens_pr_when_diff_exists(tmp_path: Path) -> 
     assert workspace.pushes
     assert client.pull_requests[0]["head"] == "k41/default/issue-7-delivery"
     assert "Pull request:" in task.result
+
+
+@pytest.mark.asyncio
+async def test_remote_publish_persists_only_the_public_origin_url(monkeypatch):
+    import shlex
+    from unittest.mock import AsyncMock
+
+    from agent.modules import workspaces
+    from agent.modules.github.workspace_helpers import remote_publish_branch
+
+    executor = SimpleNamespace(execute=AsyncMock(return_value=workspaces.CommandResult(exit_code=0, output="")))
+    monkeypatch.setattr(workspaces, "get_workspace_command_executor", AsyncMock(return_value=executor))
+    ref = workspaces.WorkspaceRef(
+        backend="modal", locator="sandbox", metadata={"repository_full_name": "octo/example"},
+    )
+    await remote_publish_branch(ref, "Update files", "topic", "backend-write-token")
+
+    command = executor.execute.call_args.args[0]
+    origin, push = command.split(" && ")[-2:]
+    assert shlex.split(origin) == ["git", "remote", "set-url", "origin", "https://github.com/octo/example.git"]
+    push_args = shlex.split(push)
+    assert push_args[:2] == ["git", "-c"]
+    assert push_args[2].startswith("http.https://github.com/.extraHeader=Authorization: Basic ")
+    assert push_args[3:] == ["push", "origin", "HEAD:refs/heads/topic", "--force-with-lease"]
+    assert "backend-write-token" not in command
 
 
 @pytest.mark.asyncio

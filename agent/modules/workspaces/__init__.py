@@ -67,7 +67,7 @@ from agent.modules.workspaces.search_utils import (
     match_include_pattern,
 )
 from agent.modules.workspaces.posix_utils import resolve_remote_path
-from agent.modules.workspaces.git_utils import WORKSPACE_STORAGE_EXCLUDE_COMMAND
+from agent.modules.workspaces.git_utils import WORKSPACE_STORAGE_EXCLUDE_COMMAND, github_git_auth_args
 from agent.modules.workspaces.prompt_context import build_workspace_context
 from agent.modules.workspaces.migrations import migrate_workspace_tables
 from agent.modules.workspaces.metadata_cache import invalidate_workspace_metadata_cache
@@ -308,6 +308,7 @@ __all__ = [
     "get_workspace_browser",
     "get_workspace_change_inspector",
     "get_workspace_command_executor",
+    "github_git_auth_args",
     "get_workspace_entry_mutator",
     "get_workspace_file",
     "get_workspace_file_io",

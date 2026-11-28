@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import difflib
 import logging
 from typing import Any
@@ -38,6 +39,14 @@ def git_status_args() -> list[str]:
         "--",
         ".",
     ]
+
+
+def github_git_auth_args(token: str | None) -> list[str]:
+    """Authenticate a single Git command without storing credentials in the repository."""
+    if not token:
+        return []
+    credentials = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    return ["-c", f"http.https://github.com/.extraHeader=Authorization: Basic {credentials}"]
 
 
 def parse_git_status(

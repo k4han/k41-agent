@@ -10,6 +10,7 @@ import pytest
 class _CapturedRequest:
     method: str
     url: str
+    body: dict[str, Any] | None = None
 
 
 class _FakeAsyncClient:
@@ -31,8 +32,10 @@ class _FakeAsyncClient:
         return _FakeResponse([], url)
 
     async def post(self, url: str, **kwargs: Any) -> Any:
-        self.requests.append(_CapturedRequest(method="POST", url=url))
-        return _FakeResponse({"token": "stub", "expires_at": "2099-01-01T00:00:00Z"}, "https://api.github.com")
+        self.requests.append(_CapturedRequest(method="POST", url=url, body=kwargs.get("json")))
+        return _FakeResponse(
+            {"token": f"stub-{len(self.requests)}", "expires_at": "2099-01-01T00:00:00Z"}, url
+        )
 
 
 class _FakeResponse:
@@ -94,3 +97,27 @@ async def test_list_pull_requests_for_issue_uses_search_api(
         "GitHub endpoint must use /search/issues; "
         f"got: {requested_urls}"
     )
+
+
+@pytest.mark.asyncio
+async def test_repository_read_tokens_are_scoped_and_cached_separately(monkeypatch):
+    from agent.modules.github import client as client_module
+
+    fake = _FakeAsyncClient()
+    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda *args, **kwargs: fake)
+    client = client_module.GitHubAppClient()
+    monkeypatch.setattr(client, "app_jwt", lambda: "app-jwt")
+
+    assert await client.get_installation_token(10) == "stub-1"
+    assert await client.get_repository_read_token(10, 100) == "stub-2"
+    assert await client.get_repository_read_token(10, 100) == "stub-2"
+    assert await client.get_repository_read_token(10, 101) == "stub-3"
+    assert await client.get_installation_token(10) == "stub-1"
+    assert len(fake.requests) == 3
+    assert all(request.url.endswith("/app/installations/10/access_tokens") for request in fake.requests)
+    assert fake.requests[0].body is None
+    for request, repository_id in zip(fake.requests[1:], (100, 101), strict=True):
+        assert request.body == {
+            "repository_ids": [repository_id],
+            "permissions": {"contents": "read", "issues": "read", "pull_requests": "read"},
+        }

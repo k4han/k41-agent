@@ -6,6 +6,8 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
 from agent.modules.github.config import DEFAULT_MENTION_TRIGGERS, DEFAULT_TRIGGER_LABEL
@@ -14,6 +16,7 @@ from agent.modules.github.models import (
     GitHubIssueTaskClaim,
     GitHubRepositoryBinding,
     GitHubWebhookDelivery,
+    GitHubWorkspaceConnection,
 )
 from agent.shared.infrastructure.db.base import utcnow
 from agent.shared.infrastructure.db.session import get_async_session
@@ -106,6 +109,36 @@ def _serialize_binding(binding: GitHubRepositoryBinding) -> dict[str, Any]:
 
 
 class GitHubRepositoryStore:
+    async def link_workspace(self, workspace_key: str, repository_id: int) -> None:
+        session = await get_async_session()
+        async with session:
+            insert = pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
+            await session.execute(
+                insert(GitHubWorkspaceConnection)
+                .values(workspace_key=workspace_key, repository_id=repository_id)
+                .on_conflict_do_nothing(index_elements=["workspace_key"])
+            )
+            linked_id = await session.scalar(
+                select(GitHubWorkspaceConnection.repository_id).where(
+                    GitHubWorkspaceConnection.workspace_key == workspace_key,
+                )
+            )
+            if linked_id != repository_id:
+                raise ValueError("This workspace is already connected to a different GitHub repository.")
+            await session.commit()
+
+    async def workspace_repository_id(self, workspace_keys: tuple[str, ...]) -> int | None:
+        if not workspace_keys:
+            return None
+        session = await get_async_session()
+        async with session:
+            repository_ids = (await session.scalars(
+                select(GitHubWorkspaceConnection.repository_id)
+                .where(GitHubWorkspaceConnection.workspace_key.in_(workspace_keys))
+                .distinct()
+            )).all()
+        return repository_ids[0] if len(repository_ids) == 1 else None
+
     async def list_bindings(self) -> list[dict[str, Any]]:
         session = await get_async_session()
         async with session:

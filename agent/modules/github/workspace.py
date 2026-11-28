@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import re
 import shutil
@@ -11,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent.modules.github.config import get_github_workspace_root
+from agent.modules.workspaces import github_git_auth_args
 from agent.shared.infrastructure.subprocess_utils import hidden_subprocess_kwargs
 
 logger = logging.getLogger(__name__)
@@ -294,7 +294,7 @@ class GitHubWorkspaceManager:
 
     async def push_branch(self, *, path: Path, branch: str, token: str) -> None:
         await _run_git(
-            ["push", "origin", f"HEAD:{branch}", "--force-with-lease"],
+            ["push", "origin", f"HEAD:refs/heads/{branch}", "--force-with-lease"],
             cwd=path,
             token=token,
         )
@@ -344,13 +344,7 @@ async def _run_git(
     capture: bool = False,
 ) -> str:
     def run() -> str:
-        command = ["git"]
-        if token:
-            command.extend([
-                "-c",
-                f"http.https://github.com/.extraHeader={_github_auth_header(token)}",
-            ])
-        command.extend(args)
+        command = ["git", *github_git_auth_args(token), *args]
 
         result = subprocess.run(
             command,
@@ -368,13 +362,6 @@ async def _run_git(
         return ""
 
     return await asyncio.to_thread(run)
-
-
-def _github_auth_header(token: str) -> str:
-    credentials = base64.b64encode(
-        f"x-access-token:{token}".encode("utf-8")
-    ).decode("ascii")
-    return f"Authorization: Basic {credentials}"
 
 
 __all__ = [

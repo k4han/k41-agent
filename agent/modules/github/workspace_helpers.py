@@ -12,7 +12,7 @@ import logging
 import shlex
 from typing import TYPE_CHECKING
 
-from agent.modules.workspaces import WorkspaceRef, workspace_ref_from_local_path
+from agent.modules.workspaces import WorkspaceRef, github_git_auth_args, workspace_ref_from_local_path
 
 if TYPE_CHECKING:
     from agent.modules.github.client import GitHubAppClient
@@ -223,11 +223,7 @@ async def remote_push_branch(
     from agent.modules.workspaces import get_workspace_command_executor
 
     executor = await get_workspace_command_executor(ref)
-    repo_url = _build_push_url(ref, token)
-    await executor.execute(f"git remote set-url origin {repo_url}")
-    result = await executor.execute(
-        f"git push origin HEAD:{branch} --force-with-lease"
-    )
+    result = await executor.execute(" && ".join(_remote_push_commands(ref, branch, token)))
     if result.exit_code != 0:
         logger.warning("Git push returned non-zero: %s", result.output)
 
@@ -242,8 +238,7 @@ async def remote_publish_branch(ref: WorkspaceRef, message: str, branch: str, to
         "git config user.name 'Kai Agent'",
         "git add -A",
         "(git diff --cached --quiet || git commit -m " + shlex.quote(message) + ")",
-        "git remote set-url origin " + shlex.quote(_build_push_url(ref, token)),
-        "git push origin " + shlex.quote("HEAD:" + branch) + " --force-with-lease",
+        *_remote_push_commands(ref, branch, token),
     ]
     result = await executor.execute(" && ".join(commands), timeout=180)
     if result.exit_code != 0:
@@ -252,14 +247,19 @@ async def remote_publish_branch(ref: WorkspaceRef, message: str, branch: str, to
         logger.warning("Published branch has unsaved project changes: %s", result.persistence.get("message", ""))
 
 
-def _build_push_url(ref: WorkspaceRef, token: str) -> str:
-    """Build a GitHub push URL with embedded token."""
+def _remote_push_commands(ref: WorkspaceRef, branch: str, token: str) -> list[str]:
     repo_full_name = str(
         ref.metadata.get("repository_full_name") or ""
     ).strip()
     if not repo_full_name:
         raise ValueError("Repository full name not found in workspace metadata")
-    return f"https://x-access-token:{token}@github.com/{repo_full_name}.git"
+    return [
+        shlex.join(["git", "remote", "set-url", "origin", f"https://github.com/{repo_full_name}.git"]),
+        shlex.join([
+            "git", *github_git_auth_args(token), "push", "origin",
+            f"HEAD:refs/heads/{branch}", "--force-with-lease",
+        ]),
+    ]
 
 
 def _escape_shell(value: str) -> str:

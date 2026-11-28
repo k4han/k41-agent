@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Column, DateTime, Float, Integer, String, Text, UniqueConstraint
 
 from agent.shared.infrastructure.db import BaseModel, utcnow
 
@@ -30,6 +30,8 @@ class BackgroundTaskRecord(BaseModel):
     notify_channel_id = Column(String(255), nullable=False, default="")
     allowed_tool_names_json = Column(Text, nullable=False, default="null")
     allowed_skill_names_json = Column(Text, nullable=False, default="null")
+    github_webhook_repository_id = Column(BigInteger, nullable=True)
+    github_manual_repository_id = Column(BigInteger, nullable=True)
     status = Column(String(50), nullable=False, default="pending", index=True)
     result = Column(Text, nullable=False, default="")
     error = Column(Text, nullable=False, default="")
