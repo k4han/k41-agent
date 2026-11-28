@@ -937,3 +937,107 @@ async def test_active_session_registry_reuses_session_per_thread() -> None:
         "session_stopped",
         "session_stopped",
     ]
+
+
+@pytest.mark.asyncio
+async def test_background_task_reconnect_replays_and_streams_while_running(
+    background_task_db,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    from contextlib import aclosing
+
+    from fastapi import Request
+
+    from agent.delivery.http.api.events_v2 import reconnect
+    from agent.delivery.http.api.schemas import ReconnectRequest
+    from agent.modules.agent_runtime.active_sessions import get_active_session_registry
+    from agent.modules.agent_runtime.protocol import application_event
+
+    first_chunk_sent = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_stream(**kwargs):
+        yield {"type": "thinking", "content": "Checking issue"}
+        yield {"type": "message", "content": "First chunk ", "message_id": "reply-1"}
+        first_chunk_sent.set()
+        await release.wait()
+        yield {"type": "message", "content": "second chunk", "message_id": "reply-1"}
+        yield {"type": "final", "content": "First chunk second chunk", "message_id": "reply-1"}
+
+    monkeypatch.setattr("agent.modules.agent_runtime.runner.run_agent_stream", slow_stream)
+    manager = BackgroundTaskManager()
+    task_id = await manager.submit("Fix GitHub issue", github_webhook_repository_id=100)
+
+    async def receive():
+        await asyncio.Future()
+
+    try:
+        async with asyncio.timeout(5):
+            await first_chunk_sent.wait()
+            [active] = get_active_session_registry().list_active()
+            response = await reconnect(
+                ReconnectRequest(thread_id=active["thread_id"]),
+                Request({"type": "http"}, receive),
+            )
+            seen_messages = []
+            async with aclosing(response.body_iterator) as chunks:
+                async for line in chunks:
+                    if not line.strip():
+                        continue
+                    event = application_event(json.loads(line))
+                    if not event:
+                        continue
+                    if event["type"] == "message":
+                        seen_messages.append(event["content"])
+                        if event["content"] == "First chunk ":
+                            assert manager.get(task_id)["status"] == "running"
+                            release.set()
+                    elif event["type"] == "final":
+                        break
+            assert seen_messages == ["First chunk ", "second chunk"]
+    finally:
+        release.set()
+
+    task = await _wait_for_task_status(manager, task_id, "completed")
+    assert task["result"] == "First chunk second chunk"
+
+
+@pytest.mark.asyncio
+async def test_background_task_stop_session_cancels_task_and_runs_cleanup(
+    background_task_db,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent.delivery.http.dashboard.routes.dashboard import stop_dashboard_session
+    from agent.modules.agent_runtime.active_sessions import get_active_session_registry
+    from agent.modules.agent_runtime.chat_stream_manager import get_chat_stream_manager
+
+    started = asyncio.Event()
+    cleaned = asyncio.Event()
+
+    async def hanging_stream(**kwargs):
+        started.set()
+        await asyncio.Future()
+        yield {"type": "final", "content": "unreachable"}
+
+    async def cleanup_hook(task: BackgroundTask) -> None:
+        cleaned.set()
+
+    monkeypatch.setattr("agent.modules.agent_runtime.runner.run_agent_stream", hanging_stream)
+    manager = BackgroundTaskManager()
+    task_id = await manager.submit(
+        "Fix GitHub issue",
+        github_webhook_repository_id=100,
+        cleanup_hook=cleanup_hook,
+    )
+
+    await asyncio.wait_for(started.wait(), timeout=5)
+    [active] = get_active_session_registry().list_active()
+    result = await stop_dashboard_session({"thread_id": active["thread_id"]})
+    assert result == {"success": True}
+
+    task = await _wait_for_task_status(manager, task_id, "cancelled")
+    assert cleaned.is_set()
+    assert get_active_session_registry().list_active() == []
+    session = await get_chat_stream_manager().get_session(task["thread_id"])
+    assert session is not None and session.done

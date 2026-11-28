@@ -482,6 +482,7 @@ class BackgroundTaskManager:
         self, task: BackgroundTask, run_fn: Any, admission: AsyncExitStack, *, remember_workspace: bool = False,
     ) -> None:
         """Execute the task in the background with timeout and retry support."""
+        from agent.modules.agent_runtime.chat_stream_manager import get_chat_stream_manager
         from agent.modules.agent_runtime.runner import track_active_session
         from agent.modules.agent_runtime.workspace_admission import workspace_run
         from agent.modules.conversations import THREAD_KIND_BACKGROUND, upsert_conversation_thread
@@ -496,179 +497,258 @@ class BackgroundTaskManager:
             logger.warning("Failed to persist background task %s start: %s", task.task_id, exc)
         self._publish_task_event(task)
 
-        # Track one active session for the whole task lifecycle so the
-        # dashboard running state stays stable through the agent run, the
-        # completion hook (e.g. GitHub push/PR publishing), and cleanup.
         retrying = False
-        failure = None
-        with track_active_session(task.thread_id, task.agent_name, usage_context=_task_usage_context(task)), background_scope(
-            task.task_id, "Background worker", task.thread_id,
-        ):
-            try:
-                if remember_workspace:
-                    await self._remember_task_workspace(task)
-                await admission.enter_async_context(workspace_run({"workspace": task.workspace, "thread_id": task.thread_id}))
-                if task.retry_count and task.retry_hook is not None:
-                    await task.retry_hook(task)
-                if task.task_timeout and task.task_timeout > 0:
-                    result = await asyncio.wait_for(
-                        self._run_streamed_task(task, run_fn),
-                        timeout=task.task_timeout,
-                    )
-                else:
-                    result = await self._run_streamed_task(task, run_fn)
-                task.result = _truncate_stored_text(result)
-                from agent.modules.notifications import active_manager
+        failure: BaseException | None = None
+        cleanup_ran = False
+        terminal_persisted = False
 
-                manager = active_manager()
-                if manager and await manager.has_paused_run(task.thread_id):
-                    task.status = TaskStatus.WAITING
-                    return
-                if task.completion_hook is not None:
-                    session_id = current_session_id_var.get()
-                    if session_id:
-                        get_active_session_registry().update_step(
-                            session_id,
-                            SESSION_STEP_FINALIZING,
-                        )
-                    await task.completion_hook(task)
-                task.status = TaskStatus.COMPLETED
-                logger.info("Background task %s completed successfully.", task.task_id)
-            except asyncio.TimeoutError as exc:
-                task.retry_count += 1
-                if task.retry_count <= task.max_retries:
-                    logger.warning(
-                        "Background task %s timed out (attempt %d/%d), retrying...",
-                        task.task_id,
-                        task.retry_count,
-                        task.max_retries,
-                    )
-                    task.status = TaskStatus.PENDING
-                    task.started_at = None
-                    task.error = ""
-                    retrying = True
-                    return
+        async def stream(**stream_params):
+            nonlocal retrying, failure, cleanup_ran, terminal_persisted
+            task._event_sequence = EventSequence(stream_params.get("_run_id"))
+            # Track one active session for the whole task lifecycle so the
+            # dashboard running state stays stable through the agent run, the
+            # completion hook (e.g. GitHub push/PR publishing), and cleanup.
+            with track_active_session(task.thread_id, task.agent_name, usage_context=_task_usage_context(task)), background_scope(
+                task.task_id, "Background worker", task.thread_id,
+            ):
+                try:
+                    if remember_workspace:
+                        await self._remember_task_workspace(task)
+                    await admission.enter_async_context(workspace_run({"workspace": task.workspace, "thread_id": task.thread_id}))
+                    if task.retry_count and task.retry_hook is not None:
+                        await task.retry_hook(task)
 
-                task.status = TaskStatus.FAILED
-                failure = exc
-                task.error = f"Task timed out after {task.task_timeout}s"
-                self._publish_error_event(task, {"type": "error", "content": task.error})
-                logger.error(
-                    "Background task %s timed out after %d retries.",
-                    task.task_id,
-                    task.max_retries,
-                )
-            except asyncio.CancelledError:
-                task.status = TaskStatus.CANCELLED
-                task.error = "Task was cancelled."
-                self._publish_error_event(task, {"type": "error", "content": task.error})
-                logger.info("Background task %s was cancelled.", task.task_id)
-            except BaseException as exc:
-                from agent.shared.infrastructure.errors import classify_agent_error
+                    message_chunks: list[str] = []
+                    final_content = ""
+                    timeout = task.task_timeout if task.task_timeout and task.task_timeout > 0 else None
+                    async with asyncio.timeout(timeout):
+                        async for event in self._iter_streamed_task(
+                            task, run_fn, stream_run_id=task._event_sequence.run_id,
+                        ):
+                            self._publish_protocol_event(task, event)
+                            projected = application_event(event)
+                            if projected is not None:
+                                event_type = str(projected.get("type") or "")
+                                content = projected.get("content")
+                                if event_type == "message" and isinstance(content, str):
+                                    message_chunks.append(content)
+                                elif event_type == "final" and isinstance(content, str):
+                                    final_content = content
+                            yield event
 
-                completion_failed = isinstance(exc, BackgroundTaskCompletionError)
-                if completion_failed:
-                    error_code = "completion_failed"
-                    error_message = str(exc)
-                elif isinstance(exc, ProjectWorkspaceError):
-                    error_code = exc.code
-                    error_message = str(exc)
-                else:
-                    agent_error = classify_agent_error(exc)
-                    error_code = agent_error.code
-                    error_message = agent_error.message
-                if not completion_failed:
+                    result = final_content or "".join(message_chunks)
+                    task.result = _truncate_stored_text(result)
+                    from agent.modules.notifications import active_manager
+
+                    manager = active_manager()
+                    if manager and await manager.has_paused_run(task.thread_id):
+                        task.status = TaskStatus.WAITING
+                        return
+                    if task.completion_hook is not None:
+                        session_id = current_session_id_var.get()
+                        if session_id:
+                            get_active_session_registry().update_step(
+                                session_id,
+                                SESSION_STEP_FINALIZING,
+                            )
+                        await task.completion_hook(task)
+                    task.status = TaskStatus.COMPLETED
+                    logger.info("Background task %s completed successfully.", task.task_id)
+                except asyncio.TimeoutError as exc:
                     task.retry_count += 1
-                if not completion_failed and task.retry_count <= task.max_retries:
-                    logger.warning(
-                        "Background task %s failed (attempt %d/%d), retrying: %s",
-                        task.task_id,
-                        task.retry_count,
-                        task.max_retries,
-                        exc,
-                    )
-                    task.status = TaskStatus.PENDING
-                    task.started_at = None
-                    task.error = ""
-                    retrying = True
-                    return
+                    if task.retry_count <= task.max_retries:
+                        logger.warning(
+                            "Background task %s timed out (attempt %d/%d), retrying...",
+                            task.task_id,
+                            task.retry_count,
+                            task.max_retries,
+                        )
+                        task.status = TaskStatus.PENDING
+                        task.started_at = None
+                        task.error = ""
+                        retrying = True
+                        return
 
-                task.status = TaskStatus.FAILED
-                failure = exc
-                task.error = _truncate_stored_text(error_message)
-                self._publish_error_event(
-                    task,
-                    {
+                    task.status = TaskStatus.FAILED
+                    failure = exc
+                    task.error = f"Task timed out after {task.task_timeout}s"
+                    error_payload = {"type": "error", "content": task.error}
+                    self._publish_error_event(task, error_payload)
+                    yield protocol_event("custom:k41", {**error_payload, "projection": "ui"})
+                    logger.error(
+                        "Background task %s timed out after %d retries.",
+                        task.task_id,
+                        task.max_retries,
+                    )
+                except asyncio.CancelledError:
+                    task.status = TaskStatus.CANCELLED
+                    task.error = "Task was cancelled."
+                    self._publish_error_event(task, {"type": "error", "content": task.error})
+                    logger.info("Background task %s was cancelled.", task.task_id)
+                    raise
+                except BaseException as exc:
+                    from agent.shared.infrastructure.errors import classify_agent_error
+
+                    completion_failed = isinstance(exc, BackgroundTaskCompletionError)
+                    if completion_failed:
+                        error_code = "completion_failed"
+                        error_message = str(exc)
+                    elif isinstance(exc, ProjectWorkspaceError):
+                        error_code = exc.code
+                        error_message = str(exc)
+                    else:
+                        agent_error = classify_agent_error(exc)
+                        error_code = agent_error.code
+                        error_message = agent_error.message
+                    if not completion_failed:
+                        task.retry_count += 1
+                    if not completion_failed and task.retry_count <= task.max_retries:
+                        logger.warning(
+                            "Background task %s failed (attempt %d/%d), retrying: %s",
+                            task.task_id,
+                            task.retry_count,
+                            task.max_retries,
+                            exc,
+                        )
+                        task.status = TaskStatus.PENDING
+                        task.started_at = None
+                        task.error = ""
+                        retrying = True
+                        return
+
+                    task.status = TaskStatus.FAILED
+                    failure = exc
+                    task.error = _truncate_stored_text(error_message)
+                    error_payload = {
                         "type": "error",
                         "code": error_code,
                         "content": error_message,
-                    },
-                )
-                logger.error(
-                    "Background task %s failed: %s",
-                    task.task_id,
-                    exc,
-                    exc_info=True,
-                )
-                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-                    raise
-            finally:
-                if retrying:
-                    try:
+                    }
+                    self._publish_error_event(task, error_payload)
+                    yield protocol_event("custom:k41", {**error_payload, "projection": "ui"})
+                    logger.error(
+                        "Background task %s failed: %s",
+                        task.task_id,
+                        exc,
+                        exc_info=True,
+                    )
+                    if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                        raise
+                finally:
+                    if retrying:
+                        try:
+                            await self._persist_task(task)
+                        except Exception:
+                            pass
+                    elif task.status == TaskStatus.WAITING:
                         await self._persist_task(task)
-                    except Exception:
-                        pass
-                elif task.status == TaskStatus.WAITING:
-                    await self._persist_task(task)
-                    self._publish_done_event(task)
-                else:
-                    task.completed_at = time.time()
-                    try:
-                        await self._persist_task(task)
-                        await upsert_conversation_thread(
-                            thread_id=task.thread_id,
-                            agent_name=task.agent_name,
-                            provider=task.provider,
-                            model=task.model,
-                            title=task.request,
-                            kind=THREAD_KIND_BACKGROUND,
-                        )
-                    except Exception as exc:
-                        logger.warning("Failed to persist background task %s completion: %s", task.task_id, exc)
-                    self._publish_done_event(task)
-                    try:
-                        covered = False
-                        if failure is not None:
-                            destination = task.notify_channel
-                            covered = await report_failure(
-                                task.task_id, "Background worker", task.thread_id, error=failure,
-                                destination=(destination.platform, destination.external_id) if destination else None,
+                        self._publish_done_event(task)
+                    else:
+                        task.completed_at = time.time()
+                        try:
+                            await self._persist_task(task)
+                            await upsert_conversation_thread(
+                                thread_id=task.thread_id,
+                                agent_name=task.agent_name,
+                                provider=task.provider,
+                                model=task.model,
+                                title=task.request,
+                                kind=THREAD_KIND_BACKGROUND,
                             )
-                        if not covered:
-                            await self._notify_completion(task)
-                    except Exception:
-                        logger.warning("Failed to notify completion for background task %s.", task.task_id, exc_info=True)
-                    finally:
-                        if task.cleanup_hook is not None:
-                            try:
-                                await task.cleanup_hook(task)
-                            except Exception as exc:
-                                logger.warning(
-                                    "Cleanup hook for background task %s failed: %s",
-                                    task.task_id,
-                                    exc,
+                        except Exception as exc:
+                            logger.warning("Failed to persist background task %s completion: %s", task.task_id, exc)
+                        terminal_persisted = True
+                        self._publish_done_event(task)
+                        try:
+                            covered = False
+                            if failure is not None:
+                                destination = task.notify_channel
+                                covered = await report_failure(
+                                    task.task_id, "Background worker", task.thread_id, error=failure,
+                                    destination=(destination.platform, destination.external_id) if destination else None,
                                 )
-                with self._lock:
-                    self._trim_completed()
-                    if retrying and task.status == TaskStatus.PENDING:
-                        # Start the next attempt only after this attempt has settled.
-                        task._async_task = asyncio.create_task(
-                            self._execute(task, run_fn),
-                            name=f"bg-task-{task.task_id}-retry-{task.retry_count}",
-                        )
-                    elif task._async_task is asyncio.current_task():
-                        task._async_task = None
-                self._publish_task_event(task)
+                            if not covered:
+                                await self._notify_completion(task)
+                        except Exception:
+                            logger.warning("Failed to notify completion for background task %s.", task.task_id, exc_info=True)
+                        finally:
+                            if task.cleanup_hook is not None:
+                                cleanup_ran = True
+                                try:
+                                    await task.cleanup_hook(task)
+                                except Exception as exc:
+                                    logger.warning(
+                                        "Cleanup hook for background task %s failed: %s",
+                                        task.task_id,
+                                        exc,
+                                    )
+
+        session = None
+        try:
+            session = await get_chat_stream_manager().start_if_idle(
+                task.thread_id,
+                {
+                    "thread_id": task.thread_id,
+                    "agent_name": task.agent_name,
+                    "usage_context": _task_usage_context(task),
+                },
+                run_fn=stream,
+            )
+            if session is None:
+                raise RuntimeError(f"Background task thread '{task.thread_id}' is already running.")
+            await asyncio.shield(session.task)
+        except asyncio.CancelledError:
+            if session is not None and not session.done:
+                session.cancel(force=True)
+                await asyncio.gather(session.task, return_exceptions=True)
+            if not terminal_persisted and task.status not in (
+                TaskStatus.COMPLETED,
+                TaskStatus.FAILED,
+                TaskStatus.WAITING,
+            ):
+                task.status = TaskStatus.CANCELLED
+                task.error = task.error or "Task was cancelled."
+                task.completed_at = task.completed_at or time.time()
+                try:
+                    await self._persist_task(task)
+                except Exception:
+                    pass
+                self._publish_done_event(task)
+            if not cleanup_ran and task.cleanup_hook is not None:
+                try:
+                    await task.cleanup_hook(task)
+                except Exception as exc:
+                    logger.warning("Cleanup hook for background task %s failed: %s", task.task_id, exc)
+        except BaseException as exc:
+            task.status = TaskStatus.FAILED
+            task.error = _truncate_stored_text(str(exc))
+            task.completed_at = time.time()
+            try:
+                await self._persist_task(task)
+            except Exception:
+                pass
+            self._publish_done_event(task)
+            if not cleanup_ran and task.cleanup_hook is not None:
+                try:
+                    await task.cleanup_hook(task)
+                except Exception as hook_exc:
+                    logger.warning("Cleanup hook for background task %s failed: %s", task.task_id, hook_exc)
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+        finally:
+            if retrying and task.status == TaskStatus.PENDING:
+                await admission.aclose()
+            with self._lock:
+                self._trim_completed()
+                if retrying and task.status == TaskStatus.PENDING:
+                    # Start the next attempt only after this attempt has settled.
+                    task._async_task = asyncio.create_task(
+                        self._execute(task, run_fn, remember_workspace=remember_workspace),
+                        name=f"bg-task-{task.task_id}-retry-{task.retry_count}",
+                    )
+                elif task._async_task is asyncio.current_task():
+                    task._async_task = None
+            self._publish_task_event(task)
 
     async def settle_paused(self, thread_id, status, *, result="", error="", failure=None) -> bool:
         with self._lock:
@@ -721,40 +801,35 @@ class BackgroundTaskManager:
         self._publish_done_event(task)
         self._publish_task_event(task)
 
-    async def _run_streamed_task(self, task: BackgroundTask, run_fn: Any) -> str:
-        message_chunks: list[str] = []
-        final_content = ""
+    async def _iter_streamed_task(
+        self, task: BackgroundTask, run_fn: Any, *, stream_run_id: str | None = None,
+    ):
+        from contextlib import aclosing
+
         from agent.modules.projects import get_project_workspace_service
+
         projects = get_project_workspace_service()
         binding = await projects.find_binding(task.workspace, thread_id=task.thread_id)
         if binding:
             task.workspace = binding.execution
 
-        async for event in run_fn(
-            _run_id=task._event_sequence.run_id,
-            user_input=task.request,
-            thread_id=task.thread_id,
-            agent_name=task.agent_name,
-            workspace=task.workspace,
-            context_compact_threshold=task.context_compact_threshold,
-            allowed_tool_names=task.allowed_tool_names,
-            allowed_skill_names=task.allowed_skill_names,
-            provider=task.provider,
-            model=task.model,
-            usage_context=_task_usage_context(task),
-        ):
-            self._publish_protocol_event(task, event)
-            event = application_event(event)
-            if event is None:
-                continue
-            event_type = str(event.get("type") or "")
-            content = event.get("content")
-            if event_type == "message" and isinstance(content, str):
-                message_chunks.append(content)
-            elif event_type == "final" and isinstance(content, str):
-                final_content = content
-
-        return final_content or "".join(message_chunks)
+        async with aclosing(
+            run_fn(
+                _run_id=stream_run_id or task._event_sequence.run_id,
+                user_input=task.request,
+                thread_id=task.thread_id,
+                agent_name=task.agent_name,
+                workspace=task.workspace,
+                context_compact_threshold=task.context_compact_threshold,
+                allowed_tool_names=task.allowed_tool_names,
+                allowed_skill_names=task.allowed_skill_names,
+                provider=task.provider,
+                model=task.model,
+                usage_context=_task_usage_context(task),
+            )
+        ) as events:
+            async for event in events:
+                yield event
 
     async def _notify_completion(self, task: BackgroundTask) -> None:
         """Inject results into the user's thread and send a push notification."""

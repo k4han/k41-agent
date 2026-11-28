@@ -165,7 +165,7 @@ const server = http.createServer(async (req, res) => {
     res.flushHeaders();
     protocolFixture(res, payload.thread_id);
     responses.set(payload.thread_id || 'pending', res);
-    if (payload.thread_id && payload.thread_id !== 'scheduled') {
+    if (payload.thread_id && payload.thread_id !== 'scheduled' && payload.thread_id !== 'github-live') {
       res.write(JSON.stringify({ type: 'message', content: `${payload.thread_id} live response` }) + '\n');
     }
     return;
@@ -926,8 +926,34 @@ try {
   assert.equal(await scheduledTranscript('Scheduled result continues'), true);
   assert.equal(reconnects.filter(request => request.thread_id === 'scheduled').length, 1);
 
+  history['github-live'] = { ...history.first, thread_id: 'github-live', kind: 'background', platform: 'task',
+    title: 'Fix GitHub issue #42', messages: [{ id: 'github-task', role: 'user', content: 'Fix issue #42' }] };
+  scheduledSession = { thread_id: 'github-live', session_id: 'github-live-session', platform: 'task',
+    agent_name: 'github-issue-fixer', started_at: Date.now() / 1000, current_step: 'thinking', tools_called: [], elapsed_display: '2s' };
+  sessionEvents.write(`event: session_started\ndata: ${JSON.stringify(scheduledSession)}\n\n`);
+  await navigate('/c/github-live');
+  const githubTranscript = text => js(`document.querySelector('.transcript')?.textContent.includes(${JSON.stringify(text)})`);
+  await until(() => responses.has('github-live'), 'opening an active GitHub background thread reconnects to its stream');
+  assert.equal(backgroundSnapshots.includes('github-live'), false, 'active background stream uses chat reconnect instead of SSE snapshot');
+  await until(() => js('document.querySelector(".chat-thread-badges .badge-warning")?.textContent === "running"'), 'active background run shows running badge');
+  const githubResponse = responses.get('github-live');
+  githubResponse.write(JSON.stringify({ type: 'message', content: 'Inspecting repo' }) + '\n');
+  await until(() => githubTranscript('Inspecting repo'), 'background stream replays buffered output immediately');
+  githubResponse.write(JSON.stringify({ type: 'message', content: ' and opening PR' }) + '\n');
+  await until(() => githubTranscript('Inspecting repo and opening PR'), 'background stream continues delivering live chunks');
+  assert.equal(githubResponse.writableEnded, false);
+  const stoppedGithubSession = scheduledSession;
+  scheduledSession = undefined;
+  history['github-live'].messages.push({ id: 'github-answer', role: 'assistant', content: 'Inspecting repo and opening PR' });
+  githubResponse.end();
+  responses.delete('github-live');
+  sessionEvents.write(`event: session_stopped\ndata: ${JSON.stringify(stoppedGithubSession)}\n\n`);
+  await until(() => js('!document.querySelector(".chat-composer-stop")'), 'background run stops after completing');
+  assert.equal(await githubTranscript('Inspecting repo and opening PR'), true);
+  assert.equal(reconnects.filter(request => request.thread_id === 'github-live').length, 1);
+
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: chat switching, model preferences, branching, OpenCode options, message queue actions through a reload, and live scheduler output.');
+  console.log('PASS: chat switching, model preferences, branching, OpenCode options, message queue actions through a reload, live scheduler output, and live background task output.');
 } finally {
   pendingQueueResponse?.end();
   for (const response of responses.values()) response.end();

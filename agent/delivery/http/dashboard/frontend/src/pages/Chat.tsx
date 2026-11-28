@@ -1062,12 +1062,6 @@ export function ChatPage() {
           : "";
         navigate(`${chatThreadHref(payload.thread_id)}${checkpointQuery}`, { replace: true });
       }
-      if (payload.kind === "background") {
-        openBackgroundStream(payload.thread_id);
-      } else {
-        closeBackgroundStream();
-        setBackgroundTask(null);
-      }
     } catch (err) {
       if (isUnmounting || requestId !== threadLoadRequestId) {
         return;
@@ -1568,6 +1562,7 @@ export function ChatPage() {
     if (streaming()) {
       return null;
     }
+    closeBackgroundStream();
 
     const currentItems = items();
     const supportsQueue = supportsMessageQueue();
@@ -2081,12 +2076,17 @@ export function ChatPage() {
   // an empty stream; retrying them on every session update would loop until the run ends.
   const streamlessSessionIds = new Set<string>();
   const reconnectToSession = async (session: ActiveSession) => {
-    if (streaming() || threadData()?.thread_id !== session.thread_id || isBackgroundThread()
+    if (streaming() || threadData()?.thread_id !== session.thread_id
       || searchParams.checkpoint_id || streamlessSessionIds.has(session.session_id)) {
       return;
     }
     const eventCount = await reconnectStream(session.thread_id);
-    if (eventCount === 0) streamlessSessionIds.add(session.session_id);
+    if (eventCount === 0) {
+      streamlessSessionIds.add(session.session_id);
+      if (isBackgroundThread() && threadData()?.thread_id === session.thread_id && !isUnmounting) {
+        openBackgroundStream(session.thread_id);
+      }
+    }
   };
 
   const handleSessionStartedOrUpdated = (event: Event) => {
@@ -2181,9 +2181,16 @@ export function ChatPage() {
             if (!cancelled && !isUnmounting && revision === sessionEventRevision && threadId === currentThreadId()) {
               setActiveSession(found || null);
               if (found) void reconnectToSession(found);
+              else if (threadData()?.kind === "background") openBackgroundStream(threadId);
             }
           } catch (err) {
-            if (!requestController.signal.aborted) console.error("Failed to fetch initial session details", err);
+            if (!requestController.signal.aborted) {
+              console.error("Failed to fetch initial session details", err);
+              if (!cancelled && !isUnmounting && revision === sessionEventRevision
+                && threadId === currentThreadId() && threadData()?.kind === "background") {
+                openBackgroundStream(threadId);
+              }
+            }
           }
         };
         void fetchInitialSession();
