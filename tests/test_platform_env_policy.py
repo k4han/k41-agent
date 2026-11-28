@@ -131,6 +131,8 @@ async def test_github_sync_error_names_missing_env(monkeypatch, tmp_path) -> Non
     import pytest
 
     from agent.modules.github.service import GitHubAutomationService
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.modules.github.workspace import GitHubWorkspaceManager
 
     for var in (
         "GITHUB_APP_ID",
@@ -141,7 +143,7 @@ async def test_github_sync_error_names_missing_env(monkeypatch, tmp_path) -> Non
     ):
         monkeypatch.delenv(var, raising=False)
 
-    service = GitHubAutomationService.__new__(GitHubAutomationService)
+    service = GitHubAutomationService(store=GitHubRepositoryStore(), workspace_manager=GitHubWorkspaceManager(tmp_path))
     with pytest.raises(ValueError, match="GITHUB_APP_ID"):
         await service.sync_installations()
 

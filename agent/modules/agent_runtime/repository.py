@@ -135,6 +135,7 @@ class BackgroundTaskRepository:
         max_retries: int = 0,
         retry_count: int = 0,
         github_delivery_id: str | None = None,
+        github_delivery_token: str = "",
     ) -> dict[str, Any]:
         now = utcnow()
         normalized_task_id = _trim(task_id, 64)
@@ -156,7 +157,7 @@ class BackgroundTaskRepository:
             if github_delivery_id:
                 from agent.modules.github.repository import consume_webhook_delivery
 
-                await consume_webhook_delivery(session, github_delivery_id)
+                await consume_webhook_delivery(session, github_delivery_id, github_delivery_token, normalized_task_id)
             stmt = select(BackgroundTaskRecord).where(
                 BackgroundTaskRecord.task_id == normalized_task_id
             )

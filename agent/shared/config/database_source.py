@@ -87,6 +87,19 @@ class DatabaseConfigSource:
         data = self._load()
         return data.get(key)
 
+    def get_fresh(self, key: str) -> Any | None:
+        if not self.can_update_key(key):
+            return None
+        with self._session_maker() as session:
+            row = session.scalar(select(RuntimeSetting).where(RuntimeSetting.key == key))
+            if not row:
+                return None
+            try:
+                return self._decode_value(row.value_json, encrypted=bool(row.encrypted))
+            except (InvalidToken, json.JSONDecodeError, UnicodeDecodeError):
+                logger.warning("Skipping unreadable runtime setting: %s", key)
+                return None
+
     def get_all(self) -> dict[str, Any]:
         return self._load()
 

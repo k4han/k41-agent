@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from agent.modules.agents import get_catalog_service
 from agent.modules.agent_runtime import get_background_task_manager
@@ -117,6 +117,20 @@ async def sync_dashboard_github() -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"status": "synced", **result}
+
+
+@router.get("/dashboard-api/github/webhooks/failed")
+async def list_failed_github_webhooks(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+    service = get_github_automation_service()
+    return {"deliveries": await service.store.list_failed_deliveries(limit=limit)}
+
+
+@router.post("/dashboard-api/github/webhooks/{delivery_id}/retry", status_code=202)
+async def retry_failed_github_webhook(delivery_id: str = Path(max_length=255)) -> dict[str, str]:
+    service = get_github_automation_service()
+    if not await service.webhook_queue.retry_failed(delivery_id):
+        raise HTTPException(status_code=409, detail="This delivery is no longer available for retry.")
+    return {"status": "queued", "delivery_id": delivery_id}
 
 
 class GitHubRepositoryBindingBody(BaseModel):

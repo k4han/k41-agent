@@ -303,9 +303,11 @@ GOOGLE_CALENDAR_REDIRECT_URI=http://localhost:4141/integrations/google/callback
 
 Trong dashboard Settings > Connections > GitHub, end user chỉ bật `channels.github.enabled`, chỉnh `default_agent`, `trigger_label`, `mention_triggers`, rồi bấm `Install App -> Sync` và cấu hình từng repository binding.
 
-App cần quyền Metadata read, Issues read/write, Contents read/write, Pull requests read/write. Bật events `issues`, `issue_comment`, `pull_request_review_comment`, `installation`, `installation_repositories`, `ping`. Endpoint nhận webhook là `/channels/github/webhook`.
+App cần quyền Metadata read, Issues read/write, Contents read/write, Pull requests read/write. Thêm quyền tổ chức **Members: Read** nếu cấu hình dùng `OWNER` hoặc `MEMBER` mà không cho phép `COLLABORATOR` để xác minh người gắn nhãn hoặc mở lại issue của người khác. Bật events `issues`, `issue_comment`, `pull_request_review_comment`, `installation`, `installation_repositories`, `ping`. Endpoint nhận webhook là `/channels/github/webhook`.
 
 Repo được clone vào `<workspace.github.root>/{owner}/{repo}`. Khi issue/comment được trigger, backend chuẩn bị branch local, chạy agent trong working directory của repo, rồi commit/push/create PR bằng installation token. Khi có `pull_request_review_comment`, backend checkout branch đang mở PR, chạy agent với ngữ cảnh review comment, rồi commit/push lại cùng PR.
+
+Tắt tích hợp GitHub sẽ tạm dừng hàng đợi webhook và chặn các bước ghi GitHub tiếp theo của tác vụ đang chạy. Khi bật lại, worker tiếp tục xử lý các sự kiện đang chờ. Sự kiện lỗi hoặc tác vụ bị gián đoạn được giữ trong 30 ngày. Vào **Settings → Connections → GitHub → Failed webhook deliveries** để xem lỗi và chạy lại. Nếu sự kiện đã tới bước xuất bản, hãy kiểm tra nhánh hoặc PR trên GitHub trước khi chạy lại.
 
 Webhook tasks and manual tasks started from the GitHub dashboard receive a short-lived, read-only `GH_TOKEN` scoped to the task repository. Make `gh` available on the execution host or sandbox image and include `bash` when using a custom tool allowlist. If `gh` is unavailable, the agent can use the GitHub REST API with that token.
 

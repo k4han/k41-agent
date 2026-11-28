@@ -226,13 +226,25 @@ class BackgroundTaskManager:
             repository = get_background_task_repository()
             notifications = active_manager()
             records = await repository.list(limit=MAX_COMPLETED_TASKS, offset=0)
+            github_task_ids = [
+                record["task_id"] for record in records
+                if record.get("github_webhook_repository_id") is not None
+                and record.get("status") in {"pending", "running", "waiting"}
+            ]
+            owned_github_tasks = set()
+            if github_task_ids:
+                from agent.modules.github.repository import get_github_repository_store
+
+                owned_github_tasks = await get_github_repository_store().owned_delivery_task_ids(github_task_ids)
             new_tasks: dict[str, BackgroundTask] = {}
             for record in records:
                 task = self._task_from_record(record)
                 if task.task_id in self._tasks:
                     continue
 
-                if task.status in (TaskStatus.PENDING, TaskStatus.RUNNING, TaskStatus.WAITING):
+                if task.task_id not in owned_github_tasks and task.status in (
+                    TaskStatus.PENDING, TaskStatus.RUNNING, TaskStatus.WAITING,
+                ):
                     if notifications and await notifications.has_paused_run(task.thread_id):
                         if task.status != TaskStatus.WAITING:
                             task.status = TaskStatus.WAITING
@@ -311,6 +323,7 @@ class BackgroundTaskManager:
 
     async def _persist_task(
         self, task: BackgroundTask, repository: Any | None = None, *, github_delivery_id: str | None = None,
+        github_delivery_token: str = "",
     ) -> None:
         from agent.modules.agent_runtime.repository import get_background_task_repository
 
@@ -339,7 +352,9 @@ class BackgroundTaskManager:
             task_timeout=task.task_timeout,
             max_retries=task.max_retries,
             retry_count=task.retry_count,
-            **({"github_delivery_id": github_delivery_id} if github_delivery_id else {}),
+            **({
+                "github_delivery_id": github_delivery_id, "github_delivery_token": github_delivery_token,
+            } if github_delivery_id else {}),
         )
 
     async def submit(
@@ -362,6 +377,7 @@ class BackgroundTaskManager:
         github_manual_repository_id: int | None = None,
         retry_hook: Callable[[BackgroundTask], Awaitable[None]] | None = None,
         github_delivery_id: str | None = None,
+        github_delivery_token: str = "",
     ) -> str:
         """Submit a new background task and start it.
 
@@ -423,7 +439,9 @@ class BackgroundTaskManager:
             **_task_usage_context(task),
         )
         if github_delivery_id:
-            await self._persist_task(task, github_delivery_id=github_delivery_id)
+            await self._persist_task(
+                task, github_delivery_id=github_delivery_id, github_delivery_token=github_delivery_token,
+            )
         schedule_conversation_title_generation(
             thread_id=task.thread_id,
             title=task.request,
@@ -685,6 +703,23 @@ class BackgroundTaskManager:
                     except Exception:
                         logger.warning("Failed to clean up resumed background task %s.", task.task_id, exc_info=True)
         return True
+
+    def mark_recovered_failure(self, task_id: str, *, error: str, completed_at: float) -> None:
+        """Sync an externally recovered task failure into the in-memory registry."""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if (
+                task is None
+                or task._async_task is not None
+                or task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING, TaskStatus.WAITING)
+            ):
+                return
+            task.status = TaskStatus.FAILED
+            task.error = _truncate_stored_text(error)
+            task.completed_at = completed_at
+            self._trim_completed()
+        self._publish_done_event(task)
+        self._publish_task_event(task)
 
     async def _run_streamed_task(self, task: BackgroundTask, run_fn: Any) -> str:
         message_chunks: list[str] = []

@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+import httpx
+
 from agent.modules.agent_runtime import (
     BackgroundTask,
     BackgroundTaskCompletionError,
@@ -47,6 +49,7 @@ from agent.modules.github.webhook_queue import (
     GitHubWebhookQueue,
     INSTALLATION_EVENTS,
     WEBHOOK_EVENTS,
+    WebhookProcessingError,
     delivery_was_processed,
 )
 from agent.modules.github.workspace_helpers import (
@@ -90,6 +93,9 @@ class GitHubTaskContext:
     pull_request_number: int | None = None
     pull_request_url: str = ""
     close_issue_on_merge: bool = True
+    webhook_repository_id: int | None = None
+    webhook_delivery_id: str = ""
+    webhook_lease_token: str = ""
 
 
 def verify_webhook_signature(
@@ -123,9 +129,13 @@ class GitHubAutomationService:
     def settings(self) -> GitHubSettings:
         return get_github_settings()
 
+    async def webhook_enabled(self) -> bool:
+        settings = await asyncio.to_thread(get_github_settings, fresh_enabled=True)
+        return settings.enabled
+
     async def resolve_task_cli_token(self, repository_id: int, *, webhook: bool) -> str:
         binding = await self.store.get_binding_by_repository_id(repository_id)
-        if not self.settings.enabled or binding is None or (webhook and not binding.enabled):
+        if not await self.webhook_enabled() or binding is None or (webhook and not binding.enabled):
             raise ValueError("GitHub CLI access is unavailable for this repository task.")
         return await self.client.get_repository_read_token(int(binding.installation_id), repository_id)
 
@@ -145,7 +155,7 @@ class GitHubAutomationService:
         await self.store.link_workspace(source_key(workspace), repository_id)
 
     async def resolve_chat_cli_token(self, context: InvocationContext) -> str | None:
-        if not self.settings.enabled:
+        if not await self.webhook_enabled():
             return None
         from agent.modules.projects import get_project_workspace_service
 
@@ -172,17 +182,18 @@ class GitHubAutomationService:
         async with self._installation_lock:
             return await self._sync_installations()
 
-    async def _sync_installations(self) -> dict[str, int]:
-        if not self.settings.is_configured:
+    async def _sync_installations(self, settings: GitHubSettings | None = None) -> dict[str, int]:
+        settings = settings or await asyncio.to_thread(get_github_settings, fresh_enabled=True)
+        if not settings.is_configured:
             parts: list[str] = []
             # getattr for backward compat with test doubles lacking `enabled`.
-            if not getattr(self.settings, "enabled", True):
+            if not getattr(settings, "enabled", True):
                 parts.append(
                     "integration is disabled "
                     "(enable channels.github.enabled in dashboard)"
                 )
             try:
-                parts.extend(self.settings.missing_requirements())
+                parts.extend(settings.missing_requirements())
             except AttributeError:
                 pass
             if not parts:
@@ -203,9 +214,9 @@ class GitHubAutomationService:
                 await self.store.upsert_repository(
                     repository,
                     installation_id=installation_id,
-                    default_agent=self.settings.default_agent,
-                    default_trigger_label=self.settings.trigger_label,
-                    default_mention_triggers=self.settings.mention_triggers,
+                    default_agent=settings.default_agent,
+                    default_trigger_label=settings.trigger_label,
+                    default_mention_triggers=settings.mention_triggers,
                 )
                 repo_count += 1
             await self.store.disable_repositories(installation_id, listed_ids={int(repo["id"]) for repo in repositories})
@@ -224,8 +235,9 @@ class GitHubAutomationService:
                 removed_ids = {int(repo["id"]) for repo in payload.get("repositories_removed", [])}
                 await self.store.disable_repositories(installation_id, removed_ids=removed_ids)
                 return {"status": "synced"}
-            if self.settings.is_configured:
-                return {"status": "synced", **await self._sync_installations()}
+            settings = await asyncio.to_thread(get_github_settings, fresh_enabled=True)
+            if settings.is_configured:
+                return {"status": "synced", **await self._sync_installations(settings)}
         return {"status": "ignored", "reason": "installation_event"}
 
     async def list_repository_bindings(self) -> list[dict[str, Any]]:
@@ -382,7 +394,7 @@ class GitHubAutomationService:
         event: str,
         delivery_id: str,
         payload: dict[str, Any],
-        queued: bool = False,
+        lease_token: str = "",
     ) -> dict[str, Any]:
         if event == "ping":
             return {"status": "ok", "event": "ping"}
@@ -390,8 +402,8 @@ class GitHubAutomationService:
         if event not in WEBHOOK_EVENTS:
             return {"status": "ignored", "reason": "unsupported_event"}
 
-        if queued or not delivery_id:
-            return await self._handle_supported_webhook(event, delivery_id, payload, queued=queued)
+        if lease_token or not delivery_id:
+            return await self._handle_supported_webhook(event, delivery_id, payload, lease_token=lease_token)
 
         first_seen = await self.store.mark_delivery_seen(
             delivery_id,
@@ -402,7 +414,7 @@ class GitHubAutomationService:
         if not first_seen:
             return {"status": "ignored", "reason": "duplicate_delivery"}
         try:
-            result = await self._handle_supported_webhook(event, delivery_id, payload, queued=False)
+            result = await self._handle_supported_webhook(event, delivery_id, payload)
         except BaseException:
             await self.store.forget_delivery_marker(delivery_id)
             raise
@@ -411,8 +423,10 @@ class GitHubAutomationService:
         return result
 
     async def _handle_supported_webhook(
-        self, event: str, delivery_id: str, payload: dict[str, Any], *, queued: bool,
+        self, event: str, delivery_id: str, payload: dict[str, Any], *, lease_token: str = "",
     ) -> dict[str, Any]:
+        if lease_token and not await self.webhook_enabled():
+            return {"status": "paused"}
         action = str(payload.get("action") or "")
         if event in INSTALLATION_EVENTS:
             return await self._handle_installation_event(event, action, payload)
@@ -466,17 +480,18 @@ class GitHubAutomationService:
         async with AsyncExitStack() as setup:
             claimed = await self._claim_task(
                 setup, binding.full_name, number, action=action,
-                wait=event != "issues" and not queued,
+                wait=event != "issues" and not lease_token, claim_id=lease_token,
+                webhook_delivery_id=delivery_id if lease_token else "",
             )
             if not claimed:
-                if queued and event != "issues":
+                if lease_token and event != "issues":
                     return {"status": "deferred", "blocked_by": (binding.full_name.casefold(), number)}
                 return {"status": "ignored", "reason": "duplicate_issue_task"}
             task_cleanup = setup.pop_all()
             try:
                 result = await self._submit_task(
                     payload=payload, binding=binding, event=event, delivery_id=delivery_id,
-                    task_cleanup=task_cleanup, queued=queued,
+                    task_cleanup=task_cleanup, lease_token=lease_token,
                 )
             except BaseException:
                 await task_cleanup.aclose()
@@ -484,7 +499,7 @@ class GitHubAutomationService:
 
         if result["status"] != "submitted":
             await task_cleanup.aclose()
-        else:
+        elif not lease_token or await self.webhook_enabled():
             await self._acknowledge_trigger(event, payload, binding, number)
         return result
 
@@ -496,6 +511,8 @@ class GitHubAutomationService:
         *,
         action: str,
         wait: bool,
+        claim_id: str = "",
+        webhook_delivery_id: str = "",
     ) -> bool:
         lock = self._task_locks.setdefault((full_name.casefold(), number), asyncio.Lock())
         if lock.locked() and not wait:
@@ -503,9 +520,10 @@ class GitHubAutomationService:
         await lock.acquire()
         cleanup.callback(lock.release)
         full_name = full_name.casefold()
-        claim_id = uuid4().hex
+        claim_id = claim_id or uuid4().hex
         while not await self.store.try_claim_issue_task(
             full_name, number, delivery_id=claim_id, action=action, ttl_seconds=ISSUE_TASK_CLAIM_TTL_SECONDS,
+            **({"webhook_delivery_id": webhook_delivery_id} if webhook_delivery_id else {}),
         ):
             if not wait:
                 return False
@@ -535,19 +553,25 @@ class GitHubAutomationService:
             permission = await self.client.get_repository_permission(
                 installation_id=int(binding.installation_id), full_name=binding.full_name, username=sender,
             )
-            if permission not in {"admin", "write"}:
-                return False
-            if "COLLABORATOR" in allowed:
-                return True
-            owner = payload["repository"].get("owner") or {}
-            if owner.get("type") == "Organization":
-                role = await self.client.get_organization_membership_role(
-                    installation_id=int(binding.installation_id), organization=owner["login"], username=sender,
-                )
-                return (role == "admin" and "OWNER" in allowed) or (role in {"admin", "member"} and "MEMBER" in allowed)
-        except Exception as exc:
-            logger.warning("Could not verify GitHub trigger sender for %s: %s", binding.full_name, exc)
-        return False
+        except (httpx.HTTPError, ValueError) as exc:
+            raise WebhookProcessingError("GitHub could not verify the sender's repository permissions.") from exc
+        if permission not in {"admin", "write"}:
+            return False
+        if "COLLABORATOR" in allowed:
+            return True
+        owner = payload["repository"].get("owner") or {}
+        if owner.get("type") != "Organization":
+            return False
+        try:
+            role = await self.client.get_organization_membership_role(
+                installation_id=int(binding.installation_id), organization=owner["login"], username=sender,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            error = "GitHub could not verify organization membership."
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+                error += " Check that the GitHub App has Members: read permission."
+            raise WebhookProcessingError(error) from exc
+        return (role == "admin" and "OWNER" in allowed) or (role in {"admin", "member"} and "MEMBER" in allowed)
 
     async def _acknowledge_trigger(
         self, event: str, payload: dict[str, Any], binding: Any, number: int,
@@ -649,7 +673,7 @@ class GitHubAutomationService:
         event: str,
         delivery_id: str,
         task_cleanup: AsyncExitStack,
-        queued: bool,
+        lease_token: str,
     ) -> dict[str, Any]:
         review = event == "pull_request_review_comment"
         subject = payload["pull_request"] if review else payload["issue"]
@@ -689,7 +713,8 @@ class GitHubAutomationService:
                 pr_number = int(pull_request["number"])
                 if not await self._claim_task(
                     task_cleanup, binding.full_name, pr_number,
-                    action=str(payload["action"]), wait=not queued,
+                    action=str(payload["action"]), wait=not lease_token, claim_id=lease_token,
+                    webhook_delivery_id=delivery_id if lease_token else "",
                 ):
                     return {"status": "deferred", "blocked_by": (binding.full_name.casefold(), pr_number)}
                 live_pr = await self.client.get_pull_request(**lookup, pull_request_number=pr_number)
@@ -747,18 +772,38 @@ class GitHubAutomationService:
                 pull_request_number=int(pull_request["number"]) if pull_request else None,
                 pull_request_url=str(pull_request.get("html_url") or "") if pull_request else "",
                 close_issue_on_merge=getattr(binding, "close_issue_on_merge", True) and base_branch == default_branch,
+                webhook_repository_id=int(binding.repository_id) if lease_token else None,
+                webhook_delivery_id=delivery_id if lease_token else "",
+                webhook_lease_token=lease_token,
             )
             prompt = _build_agent_prompt(event=event, payload=payload, context=context, issue_context=issue_context)
 
             async def cleanup(task: BackgroundTask) -> None:
                 try:
                     if task.status == TaskStatus.FAILED:
-                        await self._post_status_comment(
-                            context, body="Kai Agent could not finish this task. See the task status in the dashboard for details.",
-                        )
+                        if not lease_token or (
+                            await self._webhook_binding_enabled(context)
+                            and await self.store.delivery_owns_task(delivery_id, lease_token)
+                        ):
+                            await self._post_status_comment(
+                                context, body="Kai Agent could not finish this task. See the task status in the dashboard for details.",
+                            )
                     await self._cleanup_task_workspace(workspace, task, full_name=binding.full_name)
                 finally:
-                    await task_cleanup.aclose()
+                    try:
+                        await task_cleanup.aclose()
+                    finally:
+                        if lease_token:
+                            error = None if task.status == TaskStatus.COMPLETED else task.error or "GitHub automation task was interrupted."
+                            await self.webhook_queue.settle_task(delivery_id, lease_token, error=error)
+
+            if lease_token:
+                if not await self._webhook_repository_enabled(context):
+                    await self._discard_task_workspace(workspace, full_name=binding.full_name)
+                    return {"status": "ignored", "reason": "repository_not_enabled"}
+                if not await self.webhook_enabled():
+                    await self._discard_task_workspace(workspace, full_name=binding.full_name)
+                    return {"status": "paused"}
 
             task_id = await get_background_task_manager().submit(
                 request=prompt,
@@ -776,8 +821,11 @@ class GitHubAutomationService:
                 model=_model_name(binding),
                 task_timeout=DEFAULT_TASK_TIMEOUT,
                 max_retries=DEFAULT_MAX_RETRIES,
-                github_delivery_id=delivery_id if queued else None,
+                github_delivery_id=delivery_id if lease_token else None,
+                github_delivery_token=lease_token,
             )
+            if lease_token:
+                self.webhook_queue.track_task(lease_token)
             return {"status": "submitted", "task_id": task_id}
         except BaseException:
             await self._discard_task_workspace(workspace, full_name=binding.full_name)
@@ -881,6 +929,7 @@ class GitHubAutomationService:
                     comment = "Kai Agent found that this task was already resolved. No repository changes were needed."
                 if task.result:
                     comment += f"\n\n**Agent Summary:**\n\n{task.result}"
+                await self._authorize_webhook_publication(context)
                 await self._post_completion_comment(context, body=comment)
                 task.result = f"{task.result}\n\nNo repository changes were produced.".strip()
                 return
@@ -896,10 +945,12 @@ class GitHubAutomationService:
             if update_pr:
                 failure = "Changes were pushed to the existing PR. The completion comment could not be posted."
                 task.result = f"{task.result}\n\nPull request updated: {context.pull_request_url}".strip()
+                await self._authorize_webhook_publication(context)
                 await self._post_completion_comment(context, body=_review_update_body(task.result))
                 return
 
             failure = f"Changes were pushed to {context.branch}. GitHub could not create the pull request."
+            await self._authorize_webhook_publication(context)
             pr = await self.client.create_pull_request(
                 installation_id=context.installation_id,
                 full_name=context.repository_full_name,
@@ -912,7 +963,8 @@ class GitHubAutomationService:
             if not pr_url:
                 raise ValueError("GitHub did not return a pull request URL.")
             task.result = f"{task.result}\n\nPull request: {pr_url}".strip()
-            await self._post_status_comment(context, body=f"Kai Agent opened a pull request: {pr_url}")
+            if not context.webhook_lease_token or await self._webhook_binding_enabled(context):
+                await self._post_status_comment(context, body=f"Kai Agent opened a pull request: {pr_url}")
         except BackgroundTaskCompletionError:
             raise
         except Exception as exc:
@@ -942,11 +994,15 @@ class GitHubAutomationService:
             token = await self.client.get_installation_token(context.installation_id)
             if ref.backend == "local":
                 await self.workspace_manager.commit_all(path=path, message=message)
+                await self._authorize_webhook_publication(context)
                 await self.workspace_manager.push_branch(
                     path=path, branch=context.branch, token=token, expected_head=expected_head,
                 )
             else:
+                await self._authorize_webhook_publication(context)
                 await remote_publish_branch(ref, message, context.branch, token, expected_head=expected_head)
+        except BackgroundTaskCompletionError:
+            raise
         except Exception as exc:
             error = f"Could not push changes to GitHub branch {context.branch}."
             if ref.backend == "local":
@@ -958,6 +1014,26 @@ class GitHubAutomationService:
                 except Exception:
                     logger.warning("Could not preserve GitHub task changes for %s", context.branch, exc_info=True)
             raise BackgroundTaskCompletionError(error) from exc
+
+    async def _webhook_binding_enabled(self, context: GitHubTaskContext) -> bool:
+        return await self._webhook_repository_enabled(context) and await self.webhook_enabled()
+
+    async def _webhook_repository_enabled(self, context: GitHubTaskContext) -> bool:
+        if context.webhook_repository_id is None:
+            return False
+        binding = await self.store.get_binding_by_repository_id(context.webhook_repository_id)
+        return bool(
+            binding and binding.enabled and binding.installation_id == context.installation_id
+            and binding.full_name.casefold() == context.repository_full_name.casefold()
+        )
+
+    async def _authorize_webhook_publication(self, context: GitHubTaskContext) -> None:
+        if not context.webhook_lease_token:
+            return
+        if not await self._webhook_binding_enabled(context):
+            raise BackgroundTaskCompletionError("GitHub automation was disabled before publication.")
+        if not await self.store.mark_delivery_publishing(context.webhook_delivery_id, context.webhook_lease_token):
+            raise BackgroundTaskCompletionError("GitHub automation lost ownership of the delivery before publication.")
 
     async def _post_status_comment(self, context: GitHubTaskContext, *, body: str) -> None:
         try:

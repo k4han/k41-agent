@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -323,10 +323,13 @@ class GitHubRepositoryStore:
                 partition_by=(delivery.repository_full_name, delivery.subject_number),
                 order_by=delivery.id,
             ).label("position"),
-        ).where(delivery.payload_json.is_not(None)).subquery()
+        ).where(delivery.payload_json.is_not(None), delivery.available_at.is_not(None)).subquery()
         stmt = (
             select(delivery).join(ranked, delivery.id == ranked.c.id)
-            .where(ranked.c.position == 1, delivery.available_at <= utcnow(), delivery.delivery_id.not_in(active))
+            .where(
+                ranked.c.position == 1, delivery.available_at <= utcnow(),
+                delivery.lease_token.is_(None), delivery.delivery_id.not_in(active),
+            )
             .order_by(delivery.id).limit(limit)
         )
         if claim_cutoff is not None:
@@ -341,15 +344,43 @@ class GitHubRepositoryStore:
         async with session:
             return list((await session.scalars(stmt)).all())
 
-    async def finish_delivery(self, delivery_id: str, *, keep: bool) -> None:
+    async def claim_delivery(self, delivery_id: str, token: str, *, lease_seconds: int) -> GitHubWebhookDelivery | None:
+        delivery = GitHubWebhookDelivery
+        now = utcnow()
+        async with await get_async_session() as session:
+            claimed = await session.scalar(update(delivery).where(
+                delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None),
+                delivery.available_at <= now, delivery.lease_token.is_(None),
+            ).values(lease_token=token, lease_until=now + timedelta(seconds=lease_seconds)).returning(delivery))
+            await session.commit()
+            return claimed
+
+    async def renew_delivery_leases(self, tokens: set[str], *, lease_seconds: int) -> None:
+        if not tokens:
+            return
+        delivery = GitHubWebhookDelivery
+        now = utcnow()
+        async with await get_async_session() as session:
+            renewed = await session.scalars(update(delivery).where(
+                delivery.lease_token.in_(tokens), delivery.lease_until > now,
+            ).values(lease_until=now + timedelta(seconds=lease_seconds)).returning(delivery.lease_token))
+            await session.execute(update(GitHubIssueTaskClaim).where(
+                GitHubIssueTaskClaim.delivery_id.in_(renewed.all()),
+            ).values(claimed_at=now))
+            await session.commit()
+
+    async def finish_delivery(self, delivery_id: str, token: str, *, keep: bool) -> None:
         delivery = GitHubWebhookDelivery
         stmt = (
-            update(delivery).values(payload_json=None, available_at=None, received_at=utcnow())
+            update(delivery).values(
+                payload_json=None, available_at=None, received_at=utcnow(),
+                lease_token=None, lease_until=None, last_error=None,
+            )
             if keep else delete(delivery)
         )
         session = await get_async_session()
         async with session:
-            await session.execute(stmt.where(delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None)))
+            await session.execute(stmt.where(*_owned_delivery(delivery_id, token), delivery.task_id.is_(None)))
             await session.commit()
 
     async def forget_delivery_marker(self, delivery_id: str) -> None:
@@ -360,37 +391,153 @@ class GitHubRepositoryStore:
             await session.commit()
 
     async def defer_delivery(
-        self, delivery_id: str, *, seconds: int, failed: bool = False,
+        self, delivery_id: str, token: str, *, seconds: int, error: str | None = None,
         blocked_by: tuple[str, int] | None = None,
     ) -> None:
         delivery = GitHubWebhookDelivery
-        stmt = update(delivery).where(delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None))
+        stmt = update(delivery).where(*_owned_delivery(delivery_id, token), delivery.task_id.is_(None))
         repository, number = blocked_by or (None, None)
         stmt = stmt.values(
             available_at=utcnow() + timedelta(seconds=seconds),
             blocked_repository_full_name=repository,
             blocked_issue_number=number,
+            lease_token=None,
+            lease_until=None,
         )
-        if failed:
-            stmt = stmt.values(attempts=delivery.attempts + 1)
+        if error:
+            stmt = stmt.values(attempts=delivery.attempts + 1, last_error=error)
         session = await get_async_session()
         async with session:
             await session.execute(stmt)
             await session.commit()
 
-    async def prune_deliveries(self, *, max_age: timedelta) -> None:
+    async def fail_delivery(self, delivery_id: str, token: str, *, error: str) -> None:
         delivery = GitHubWebhookDelivery
-        session = await get_async_session()
-        async with session:
-            await session.execute(delete(delivery).where(
-                delivery.payload_json.is_(None), delivery.received_at < utcnow() - max_age,
+        async with await get_async_session() as session:
+            await session.execute(update(delivery).where(
+                *_owned_delivery(delivery_id, token), delivery.task_id.is_(None),
+            ).values(
+                available_at=None, failed_at=utcnow(), attempts=delivery.attempts + 1,
+                last_error=error, lease_token=None, lease_until=None,
             ))
             await session.commit()
 
-    async def clear_issue_task_claims(self) -> None:
+    async def mark_delivery_publishing(self, delivery_id: str, token: str) -> bool:
+        delivery = GitHubWebhookDelivery
+        async with await get_async_session() as session:
+            result = await session.execute(update(delivery).where(
+                *_owned_delivery(delivery_id, token), delivery.task_id.is_not(None),
+            ).values(publishing=True))
+            await session.commit()
+            return result.rowcount == 1
+
+    async def settle_delivery_task(self, delivery_id: str, token: str, *, error: str | None) -> None:
+        delivery = GitHubWebhookDelivery
+        async with await get_async_session() as session:
+            await session.execute(update(delivery).where(
+                *_owned_delivery(delivery_id, token), delivery.task_id.is_not(None),
+            ).values(**_settled_delivery_values(error)))
+            await session.commit()
+
+    async def owned_delivery_task_ids(self, task_ids: list[str] | set[str]) -> set[str]:
+        if not task_ids:
+            return set()
+        delivery = GitHubWebhookDelivery
+        now = utcnow()
+        async with await get_async_session() as session:
+            rows = await session.scalars(select(delivery.task_id).where(
+                delivery.task_id.in_(task_ids),
+                delivery.lease_token.is_not(None),
+                delivery.lease_until > now,
+            ))
+            return {task_id for task_id in rows.all() if task_id}
+
+    async def delivery_owns_task(self, delivery_id: str, token: str) -> bool:
+        delivery = GitHubWebhookDelivery
+        async with await get_async_session() as session:
+            row = await session.scalar(select(delivery.id).where(
+                *_owned_delivery(delivery_id, token), delivery.task_id.is_not(None),
+            ))
+            return row is not None
+
+    async def recover_expired_deliveries(self) -> list[dict[str, Any]]:
+        from agent.modules.agent_runtime.models import BackgroundTaskRecord
+
+        delivery = GitHubWebhookDelivery
+        task = BackgroundTaskRecord
+        now = utcnow()
+        recovered_tasks: list[dict[str, Any]] = []
+        async with await get_async_session() as session:
+            expired = (await session.execute(select(delivery.id, delivery.lease_token, delivery.task_id).where(
+                delivery.lease_token.is_not(None),
+                delivery.lease_until <= now,
+            ))).all()
+            for delivery_id, token, task_id in expired:
+                released = await session.execute(update(delivery).where(
+                    delivery.id == delivery_id, delivery.lease_token == token, delivery.lease_until <= now,
+                ).values(lease_token=None, lease_until=None))
+                if released.rowcount != 1:
+                    continue
+                await session.execute(delete(GitHubIssueTaskClaim).where(GitHubIssueTaskClaim.delivery_id == token))
+                if task_id:
+                    error = "GitHub automation task was interrupted by a server restart or lost worker."
+                    updated_task = await session.execute(update(task).where(
+                        task.task_id == task_id, task.status.in_(("pending", "running", "waiting")),
+                    ).values(status="failed", error=error, completed_at=now))
+                    row = (await session.execute(select(task.status, task.error).where(task.task_id == task_id))).one_or_none()
+                    if row and row.status == "completed":
+                        error = None
+                    elif row and row.error:
+                        error = row.error
+                    if updated_task.rowcount == 1:
+                        recovered_tasks.append({
+                            "task_id": task_id,
+                            "error": error or "GitHub automation task was interrupted.",
+                            "completed_at": now.timestamp(),
+                        })
+                    await session.execute(update(delivery).where(delivery.id == delivery_id).values(
+                        **_settled_delivery_values(error),
+                    ))
+            await session.commit()
+        return recovered_tasks
+
+    async def list_failed_deliveries(self, *, limit: int) -> list[dict[str, Any]]:
+        delivery = GitHubWebhookDelivery
+        async with await get_async_session() as session:
+            rows = await session.execute(select(
+                delivery.delivery_id, delivery.event, delivery.action, delivery.repository_full_name,
+                delivery.subject_number, delivery.task_id, delivery.attempts, delivery.failed_at,
+                delivery.last_error, delivery.publishing,
+            ).where(delivery.failed_at.is_not(None)).order_by(delivery.failed_at.desc(), delivery.id.desc()).limit(limit))
+            deliveries: list[dict[str, Any]] = []
+            for row in rows.mappings():
+                item = dict(row)
+                failed_at = item.get("failed_at")
+                if isinstance(failed_at, datetime) and failed_at.tzinfo is None:
+                    item["failed_at"] = failed_at.replace(tzinfo=timezone.utc)
+                deliveries.append(item)
+            return deliveries
+
+    async def retry_failed_delivery(self, delivery_id: str) -> bool:
+        delivery = GitHubWebhookDelivery
+        async with await get_async_session() as session:
+            result = await session.execute(update(delivery).where(
+                delivery.delivery_id == delivery_id, delivery.failed_at.is_not(None), delivery.payload_json.is_not(None),
+            ).values(
+                available_at=utcnow(), failed_at=None, last_error=None, attempts=0,
+                blocked_repository_full_name=None, blocked_issue_number=None, task_id=None, publishing=False,
+            ))
+            await session.commit()
+            return result.rowcount == 1
+
+    async def prune_deliveries(self, *, max_age: timedelta) -> None:
+        delivery = GitHubWebhookDelivery
+        cutoff = utcnow() - max_age
         session = await get_async_session()
         async with session:
-            await session.execute(delete(GitHubIssueTaskClaim))
+            await session.execute(delete(delivery).where(
+                (delivery.payload_json.is_(None) & (delivery.received_at < cutoff)) | (delivery.failed_at < cutoff),
+            ))
             await session.commit()
 
     async def try_claim_issue_task(
@@ -401,6 +548,7 @@ class GitHubRepositoryStore:
         delivery_id: str,
         action: str,
         ttl_seconds: int,
+        webhook_delivery_id: str = "",
     ) -> bool:
         """Claim the right to submit a task for an issue or pull request.
 
@@ -414,6 +562,8 @@ class GitHubRepositoryStore:
         cutoff = now - timedelta(seconds=max(0, int(ttl_seconds)))
         session = await get_async_session()
         async with session:
+            if webhook_delivery_id and not await lock_webhook_delivery(session, webhook_delivery_id, delivery_id):
+                return False
             takeover = (
                 update(GitHubIssueTaskClaim)
                 .where(
@@ -562,12 +712,36 @@ def get_github_repository_store() -> GitHubRepositoryStore:
     return require_active_container().github_repository_store
 
 
-async def consume_webhook_delivery(session, delivery_id: str) -> None:
+def _owned_delivery(delivery_id: str, token: str) -> tuple:
+    delivery = GitHubWebhookDelivery
+    return delivery.delivery_id == delivery_id, delivery.lease_token == token, delivery.lease_until > utcnow()
+
+
+def _settled_delivery_values(error: str | None) -> dict[str, Any]:
+    now = utcnow()
+    values = {"lease_token": None, "lease_until": None, "available_at": None}
+    if error is None:
+        return {**values, "payload_json": None, "received_at": now, "last_error": None, "publishing": False}
+    return {
+        **values, "failed_at": now, "last_error": error[:2000],
+        "attempts": GitHubWebhookDelivery.attempts + 1,
+    }
+
+
+async def lock_webhook_delivery(session, delivery_id: str, token: str, *, task_id: str | None = None) -> bool:
+    delivery = GitHubWebhookDelivery
+    result = await session.execute(update(delivery).where(
+        *_owned_delivery(delivery_id, token), delivery.task_id == task_id,
+    ).values(lease_until=delivery.lease_until))
+    return result.rowcount == 1
+
+
+async def consume_webhook_delivery(session, delivery_id: str, token: str, task_id: str) -> None:
     """Record submission in the same transaction as the background task."""
     delivery = GitHubWebhookDelivery
     result = await session.execute(update(delivery).where(
-        delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None),
-    ).values(payload_json=None, available_at=None, received_at=utcnow()))
+        *_owned_delivery(delivery_id, token), delivery.available_at.is_not(None), delivery.task_id.is_(None),
+    ).values(task_id=task_id, available_at=None, blocked_repository_full_name=None, blocked_issue_number=None))
     if result.rowcount != 1:
         raise RuntimeError("GitHub webhook delivery is no longer pending.")
 

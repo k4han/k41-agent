@@ -287,7 +287,7 @@ async def test_chat_shell_uses_only_the_github_connection_from_workspace_selecti
     (connected, folder), maker, _, _ = secret_projects
     monkeypatch.setattr(github_repository, "get_async_session", catalog.get_async_session)
     monkeypatch.setattr(thread_repository, "get_async_session", catalog.get_async_session)
-    monkeypatch.setattr(github_module, "get_github_settings", lambda: SimpleNamespace(enabled=True))
+    monkeypatch.setattr(github_module, "get_github_settings", lambda **kwargs: SimpleNamespace(enabled=True))
     metadata = {"source": "github", "repository_id": 123, "repository_full_name": "octo/example"}
     ref = WorkspaceRef(locator=connected.locator, metadata=metadata)
     github = isolated_container.github_service
@@ -364,7 +364,7 @@ async def test_repository_task_credential_is_scoped_to_the_active_shell_thread(
 
     (active, other), maker, _, _ = secret_projects
     monkeypatch.setattr(github_repository, "get_async_session", catalog.get_async_session)
-    monkeypatch.setattr(github_module, "get_github_settings", lambda: SimpleNamespace(enabled=True))
+    monkeypatch.setattr(github_module, "get_github_settings", lambda **kwargs: SimpleNamespace(enabled=True))
     async with maker.begin() as session:
         session.add(GitHubRepositoryBinding(repository_id=123, installation_id=10, full_name="octo/example",
                                             account_login="octo", enabled=webhook))

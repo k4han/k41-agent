@@ -217,7 +217,7 @@ def _platform_value(env_name: str, config_key: str, *, expand_user: bool = False
     return file_value
 
 
-def get_github_settings() -> GitHubSettings:
+def get_github_settings(*, fresh_enabled: bool = False) -> GitHubSettings:
     config = get_config_service()
     trigger_label = config.get_str("channels.github.trigger_label", DEFAULT_TRIGGER_LABEL).strip()
     if not trigger_label:
@@ -232,7 +232,7 @@ def get_github_settings() -> GitHubSettings:
         default_backend = DEFAULT_WORKSPACE_BACKEND
 
     return GitHubSettings(
-        enabled=config.get_bool("channels.github.enabled", False),
+        enabled=config.get_bool("channels.github.enabled", False, fresh=fresh_enabled),
         app_id=_platform_value(GITHUB_APP_ID_ENV_VAR, "channels.github.app_id"),
         app_slug=_platform_value(GITHUB_APP_SLUG_ENV_VAR, "channels.github.app_slug"),
         private_key=_platform_value(

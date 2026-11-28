@@ -912,6 +912,7 @@ async def test_persisted_delivery_survives_restart_and_stale_claim(github_store_
     delivery = dict(event="issue_comment", delivery_id="queued", payload=issue_comment_payload())
     await service.webhook_queue.enqueue(**delivery)
     await service.webhook_queue.enqueue(**delivery)
+    assert await store.claim_delivery("queued", "old", lease_seconds=-1)
     assert await store.try_claim_issue_task("octo/example", 7, delivery_id="old", action="opened", ttl_seconds=7200)
 
     class CapturingManager(FakeTaskManager):
@@ -924,6 +925,7 @@ async def test_persisted_delivery_survives_restart_and_stale_claim(github_store_
     manager = CapturingManager()
     restarted = make_service(tmp_path, store)
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restarted, "webhook_enabled", AsyncMock(return_value=True))
         patch.setattr("agent.modules.github.service.get_background_task_manager", lambda: manager)
         await restarted.webhook_queue.start()
         try:
@@ -943,11 +945,12 @@ async def test_task_submission_consumes_delivery_in_the_same_transaction(github_
     store = GitHubRepositoryStore()
     service = make_service(tmp_path, store)
     await service.webhook_queue.enqueue(event="issues", delivery_id="queued", payload=issue_payload())
+    assert await store.claim_delivery("queued", "worker", lease_seconds=60)
     repository = BackgroundTaskRepository()
     fields = dict(
         request="Review task", agent_name="default", working_dir=None, notify_platform="", notify_external_id="",
         notify_channel_id="", status="pending", result="", error="", created_at=1, started_at=None, completed_at=None,
-        github_delivery_id="queued",
+        github_delivery_id="queued", github_delivery_token="worker",
         workspace=workspace_ref_from_local_path(str(tmp_path), metadata={"workspace_kind": "github_task"}),
     )
 
@@ -959,18 +962,310 @@ async def test_task_submission_consumes_delivery_in_the_same_transaction(github_
 
 
 @pytest.mark.asyncio
-async def test_delivery_can_be_redelivered_after_a_repository_was_disabled(github_store_db, tmp_path):
+async def test_delivery_can_be_redelivered_after_a_repository_was_disabled(github_store_db, tmp_path, monkeypatch):
     from agent.modules.github.repository import GitHubRepositoryStore
 
     store = GitHubRepositoryStore()
     service = make_service(tmp_path, store)
+    monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=True))
     delivery = dict(event="issues", delivery_id="queued", payload=issue_payload())
     await service.webhook_queue.enqueue(**delivery)
-    pending, = await store.ready_deliveries(limit=4, active=set())
-    await service.webhook_queue._process(pending)
+    await service.webhook_queue._process("queued", "worker")
 
     await service.webhook_queue.enqueue(**delivery)
     assert [item.delivery_id for item in await store.ready_deliveries(limit=4, active=set())] == ["queued"]
+
+
+@pytest.mark.asyncio
+async def test_two_workers_cannot_consume_the_same_delivery(github_store_db, tmp_path, monkeypatch):
+    from agent.modules.agent_runtime.background_tasks import BackgroundTaskManager
+    from agent.modules.agent_runtime.repository import BackgroundTaskRepository
+    from agent.modules.github.models import GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db import get_async_session
+
+    async with await get_async_session() as session:
+        session.add(GitHubRepositoryBinding(
+            repository_id=100, installation_id=10, full_name="octo/example", enabled=True,
+        ))
+        await session.commit()
+    store = GitHubRepositoryStore()
+    first, second = (make_service(tmp_path, store) for _ in range(2))
+    for service in (first, second):
+        monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=True))
+    await first.webhook_queue.enqueue(event="issues", delivery_id="shared", payload=issue_payload())
+
+    manager = BackgroundTaskManager()
+    submitted = asyncio.Event()
+    release = asyncio.Event()
+    task = BackgroundTask()
+
+    async def submit(**kwargs):
+        submitted.set()
+        await release.wait()
+        await manager._persist_task(
+            task, github_delivery_id=kwargs["github_delivery_id"],
+            github_delivery_token=kwargs["github_delivery_token"],
+        )
+        return task.task_id
+
+    submit_task = AsyncMock(side_effect=submit)
+    monkeypatch.setattr(
+        "agent.modules.github.service.get_background_task_manager", lambda: SimpleNamespace(submit=submit_task),
+    )
+    processing = asyncio.create_task(first.webhook_queue._process("shared", "first"))
+    try:
+        await asyncio.wait_for(submitted.wait(), timeout=5)
+        await second.webhook_queue._process("shared", "second")
+    finally:
+        release.set()
+        await processing
+
+    submit_task.assert_awaited_once()
+    assert [record["task_id"] for record in await BackgroundTaskRepository().list()] == [task.task_id]
+    assert await store.ready_deliveries(limit=4, active=set()) == []
+    await submit_task.call_args.kwargs["cleanup_hook"](task)
+
+
+@pytest.mark.asyncio
+async def test_interrupted_webhook_task_can_be_retried_after_its_lease_expires(github_store_db, tmp_path, monkeypatch):
+    from datetime import timedelta, timezone
+
+    from agent.bootstrap.container import get_active_container
+    from agent.modules.agent_runtime.background_tasks import BackgroundTaskManager
+    from agent.modules.agent_runtime.repository import BackgroundTaskRepository
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db.base import utcnow
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    await service.webhook_queue.enqueue(event="issues", delivery_id="original", payload=issue_payload())
+    assert await store.claim_delivery("original", "lost", lease_seconds=60)
+    assert await store.try_claim_issue_task("octo/example", 7, delivery_id="lost", action="opened", ttl_seconds=7200)
+    task = BackgroundTask(status=TaskStatus.RUNNING, github_webhook_repository_id=100)
+    task.thread_id = "task_dashboard_interrupted"
+    manager = get_active_container().task_manager
+    await manager._persist_task(task, github_delivery_id="original", github_delivery_token="lost")
+    assert await store.mark_delivery_publishing("original", "lost")
+
+    assert await store.owned_delivery_task_ids([task.task_id]) == {task.task_id}
+    await manager.restore_from_persistence()
+    assert manager.get(task.task_id)["status"] == "running"
+    record, = await BackgroundTaskRepository().list()
+    assert record["status"] == "running"
+    assert await store.list_failed_deliveries(limit=50) == []
+
+    future = utcnow() + timedelta(seconds=61)
+    monkeypatch.setattr("agent.modules.github.repository.utcnow", lambda: future)
+    assert await store.owned_delivery_task_ids([task.task_id]) == set()
+    recovered = await store.recover_expired_deliveries()
+    assert len(recovered) == 1
+    manager.mark_recovered_failure(
+        recovered[0]["task_id"], error=recovered[0]["error"], completed_at=recovered[0]["completed_at"],
+    )
+    assert manager.get(task.task_id)["status"] == "failed"
+    record, = await BackgroundTaskRepository().list()
+    assert record["status"] == "failed"
+    failed, = await store.list_failed_deliveries(limit=50)
+    assert failed["task_id"] == task.task_id
+    assert failed["failed_at"].tzinfo == timezone.utc
+    assert failed["publishing"] is True
+    assert "interrupted" in failed["last_error"]
+    assert not await store.mark_delivery_publishing("original", "lost")
+    assert await store.try_claim_issue_task("octo/example", 7, delivery_id="other", action="opened", ttl_seconds=7200)
+
+    retried = await asyncio.gather(*(service.webhook_queue.retry_failed("original") for _ in range(2)))
+    assert sorted(retried) == [False, True]
+    pending, = await store.ready_deliveries(limit=4, active=set())
+    assert pending.delivery_id == "original"
+    assert pending.task_id is None
+    assert pending.attempts == 0
+
+
+@pytest.mark.asyncio
+async def test_expired_webhook_task_restored_on_restart_is_still_retryable(github_store_db, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from agent.modules.agent_runtime.background_tasks import BackgroundTaskManager
+    from agent.modules.agent_runtime.repository import BackgroundTaskRepository
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db.base import utcnow
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    await service.webhook_queue.enqueue(event="issues", delivery_id="stale-restart", payload=issue_payload())
+    assert await store.claim_delivery("stale-restart", "lost", lease_seconds=60)
+    task = BackgroundTask(status=TaskStatus.RUNNING, github_webhook_repository_id=100)
+    task.thread_id = "task_dashboard_stale_restart"
+    await BackgroundTaskManager()._persist_task(task, github_delivery_id="stale-restart", github_delivery_token="lost")
+
+    future = utcnow() + timedelta(seconds=61)
+    monkeypatch.setattr("agent.modules.github.repository.utcnow", lambda: future)
+    await BackgroundTaskManager().restore_from_persistence()
+    record, = await BackgroundTaskRepository().list()
+    assert record["status"] == "failed"
+    assert record["error"] == "Interrupted by server restart"
+
+    await store.recover_expired_deliveries()
+    failed, = await store.list_failed_deliveries(limit=50)
+    assert failed["delivery_id"] == "stale-restart"
+    assert failed["task_id"] == task.task_id
+    assert failed["last_error"] == "Interrupted by server restart"
+    assert await service.webhook_queue.retry_failed("stale-restart") is True
+    pending, = await store.ready_deliveries(limit=4, active=set())
+    assert pending.delivery_id == "stale-restart"
+    assert pending.task_id is None
+
+
+@pytest.mark.asyncio
+async def test_switching_off_automation_during_setup_preserves_the_queued_delivery(github_store_db, tmp_path, monkeypatch):
+    from agent.modules.github.models import GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db import get_async_session
+
+    async with await get_async_session() as session:
+        session.add(GitHubRepositoryBinding(
+            repository_id=100, installation_id=10, full_name="octo/example", enabled=True,
+        ))
+        await session.commit()
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    enabled = AsyncMock(side_effect=[True, False])
+    monkeypatch.setattr(service, "webhook_enabled", enabled)
+    submit = AsyncMock()
+    monkeypatch.setattr(
+        "agent.modules.github.service.get_background_task_manager", lambda: SimpleNamespace(submit=submit),
+    )
+    monkeypatch.setattr("agent.modules.github.webhook_queue.DELIVERY_POLL_SECONDS", 0)
+    await service.webhook_queue.enqueue(event="issues", delivery_id="paused", payload=issue_payload())
+
+    await service.webhook_queue._process("paused", "worker")
+    submit.assert_not_awaited()
+    assert service.workspace_manager.discarded_worktrees
+    pending, = await store.ready_deliveries(limit=4, active=set())
+    assert pending.delivery_id == "paused"
+
+
+@pytest.mark.asyncio
+async def test_disabled_webhook_cannot_push_task_result(tmp_path, monkeypatch):
+    service = make_service(tmp_path, FakeStore(binding()))
+    monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=False))
+    context = GitHubTaskContext(
+        installation_id=10, repository_full_name="octo/example", issue_number=7, issue_title="Task",
+        issue_url="", branch="k41/default/issue-7-example", base_branch="main", workspace_path=tmp_path,
+        webhook_repository_id=100, webhook_delivery_id="delivery", webhook_lease_token="worker",
+    )
+
+    with pytest.raises(BackgroundTaskCompletionError, match="disabled before publication"):
+        await service.publish_task_result(BackgroundTask(result="Done"), context)
+    assert not service.workspace_manager.pushes
+    assert not service.client.pull_requests
+    assert not service.client.comments
+
+
+@pytest.mark.asyncio
+async def test_lost_lease_skips_failure_status_comment_during_cleanup(github_store_db, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from agent.modules.agent_runtime.background_tasks import BackgroundTaskManager
+    from agent.modules.github.models import GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db import get_async_session
+    from agent.shared.infrastructure.db.base import utcnow
+
+    async with await get_async_session() as session:
+        session.add(GitHubRepositoryBinding(
+            repository_id=100, installation_id=10, full_name="octo/example", enabled=True,
+        ))
+        await session.commit()
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=True))
+    submit_task = AsyncMock(return_value="task-lost")
+    monkeypatch.setattr(
+        "agent.modules.github.service.get_background_task_manager", lambda: SimpleNamespace(submit=submit_task),
+    )
+    await service.webhook_queue.enqueue(event="issues", delivery_id="lost-cleanup", payload=issue_payload())
+    await service.webhook_queue._process("lost-cleanup", "stale-token")
+
+    task = BackgroundTask(task_id="task-lost", status=TaskStatus.FAILED)
+    await BackgroundTaskManager()._persist_task(task, github_delivery_id="lost-cleanup", github_delivery_token="stale-token")
+    future = utcnow() + timedelta(seconds=61)
+    monkeypatch.setattr("agent.modules.github.repository.utcnow", lambda: future)
+    await store.recover_expired_deliveries()
+
+    await submit_task.call_args.kwargs["cleanup_hook"](task)
+    assert not service.client.comments
+
+
+@pytest.mark.asyncio
+async def test_resolve_task_cli_token_uses_fresh_enabled_and_get_fresh_handles_bad_json(tmp_path, monkeypatch):
+    from sqlalchemy import update
+
+    from agent.shared.config.database_source import DatabaseConfigSource
+    from agent.shared.infrastructure.db.runtime_settings import RuntimeSetting
+
+    db_path = tmp_path / "fresh_config.sqlite"
+    source = DatabaseConfigSource(f"sqlite:///{db_path.resolve().as_posix()}")
+    try:
+        from agent.shared.infrastructure.db.base import Base
+
+        Base.metadata.create_all(source._engine)
+        source.update_setting("channels.github.enabled", True)
+        assert source.get_fresh("channels.github.enabled") is True
+        with source._session_maker.begin() as session:
+            session.execute(
+                update(RuntimeSetting)
+                .where(RuntimeSetting.key == "channels.github.enabled")
+                .values(value_json="{bad-json")
+            )
+        assert source.get_fresh("channels.github.enabled") is None
+    finally:
+        source.close()
+
+    service = make_service(tmp_path, FakeStore(binding()))
+    monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=False))
+    with pytest.raises(ValueError, match="unavailable"):
+        await service.resolve_task_cli_token(100, webhook=True)
+
+
+@pytest.mark.asyncio
+async def test_permission_lookup_error_retries_then_keeps_the_failed_delivery(github_store_db, tmp_path, monkeypatch):
+    import httpx
+
+    from agent.modules.github.models import GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db import get_async_session
+
+    async with await get_async_session() as session:
+        session.add(GitHubRepositoryBinding(
+            repository_id=100, installation_id=10, full_name="octo/example", enabled=True,
+            allowed_author_associations_json='["MEMBER"]',
+        ))
+        await session.commit()
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    monkeypatch.setattr(service, "webhook_enabled", AsyncMock(return_value=True))
+    monkeypatch.setattr("agent.modules.github.webhook_queue.DELIVERY_RETRY_DELAYS", (0, 0))
+    request = httpx.Request("GET", "https://api.github.com/example")
+    service.client.get_repository_permission.return_value = "write"
+    service.client.get_organization_membership_role.side_effect = httpx.HTTPStatusError(
+        "Forbidden", request=request, response=httpx.Response(403, request=request),
+    )
+    payload = issue_payload(action="labeled", label={"name": "k41-agent"}, sender={"login": "reviewer"})
+    payload["repository"]["owner"] = {"type": "Organization", "login": "octo"}
+    await service.webhook_queue.enqueue(event="issues", delivery_id="authorization", payload=payload)
+
+    for index in range(3):
+        await service.webhook_queue._process("authorization", f"attempt-{index}")
+
+    assert service.client.get_organization_membership_role.await_count == 3
+    assert await store.ready_deliveries(limit=4, active=set()) == []
+    failed, = await store.list_failed_deliveries(limit=50)
+    assert failed["attempts"] == 3
+    assert "Members: read" in failed["last_error"]
+    assert "payload_json" not in failed
 
 
 @pytest.mark.asyncio
@@ -988,7 +1283,8 @@ async def test_delivery_waits_for_linked_pr_claim_without_blocking_other_issues(
     other["issue"]["number"] = 8
     await service.webhook_queue.enqueue(event="issue_comment", delivery_id="other", payload=other)
     await store.try_claim_issue_task("octo/example", 2, delivery_id="claim", action="created", ttl_seconds=7200)
-    await store.defer_delivery("waiting", seconds=0, blocked_by=("octo/example", 2))
+    assert await store.claim_delivery("waiting", "worker", lease_seconds=60)
+    await store.defer_delivery("waiting", "worker", seconds=0, blocked_by=("octo/example", 2))
 
     options = dict(limit=4, active=set(), claim_cutoff=utcnow() - timedelta(hours=2))
     assert [item.delivery_id for item in await store.ready_deliveries(**options)] == ["other"]
@@ -1073,7 +1369,7 @@ async def test_sync_installations_upserts_repositories(tmp_path: Path, monkeypat
     service = make_service(tmp_path, store)
     monkeypatch.setattr(
         "agent.modules.github.service.get_github_settings",
-        lambda: SimpleNamespace(
+        lambda **kwargs: SimpleNamespace(
             is_configured=True,
             default_agent="default",
             trigger_label="k41-agent",
@@ -1163,13 +1459,18 @@ def test_github_migration_upgrades_bindings_and_legacy_delivery_records(tmp_path
     try:
         inspector = inspect(engine)
         columns = {column["name"] for column in inspector.get_columns("github_repository_bindings")}
+        delivery_columns = {column["name"] for column in inspector.get_columns("github_webhook_deliveries")}
+        delivery_indexes = {index["name"] for index in inspector.get_indexes("github_webhook_deliveries")}
         with engine.connect() as conn:
             legacy = conn.execute(text(
-                "SELECT payload_json, subject_number, attempts FROM github_webhook_deliveries WHERE delivery_id='legacy'"
+                "SELECT payload_json, subject_number, attempts, publishing FROM github_webhook_deliveries WHERE delivery_id='legacy'"
             )).one()
-        assert legacy == (None, 0, 0)
+        assert legacy == (None, 0, 0, 0)
     finally:
         engine.dispose()
+
+    assert {"lease_token", "lease_until", "task_id", "failed_at", "last_error", "publishing"} <= delivery_columns
+    assert "ix_github_webhook_delivery_lease" in delivery_indexes
 
     assert "repository_instructions" in columns
     assert "provider_name" in columns

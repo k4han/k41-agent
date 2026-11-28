@@ -457,6 +457,96 @@ export function RepositoriesTab() {
   );
 }
 
+type FailedDelivery = {
+  delivery_id: string;
+  event: string;
+  action: string;
+  repository_full_name: string;
+  subject_number: number;
+  attempts: number;
+  failed_at: string;
+  last_error: string;
+  publishing: boolean;
+};
+
+const FAILED_DELIVERIES_URL = "/dashboard-api/github/webhooks/failed";
+
+function FailedGitHubDeliveries() {
+  const [deliveries, setDeliveries] = createSignal<FailedDelivery[]>();
+  const [error, setError] = createSignal("");
+  const [retrying, setRetrying] = createSignal<string>();
+  const { showToast } = useToast();
+
+  const load = async () => {
+    setError("");
+    try {
+      const result = await apiFetch<{ deliveries: FailedDelivery[] }>(FAILED_DELIVERIES_URL);
+      setDeliveries(result.deliveries);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load webhook deliveries.");
+    }
+  };
+  onMount(load);
+
+  const retry = async (id: string) => {
+    setRetrying(id);
+    try {
+      await postJson(`/dashboard-api/github/webhooks/${encodeURIComponent(id)}/retry`);
+      setDeliveries((current) => current?.filter((delivery) => delivery.delivery_id !== id));
+      showToast("Webhook delivery queued.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to retry webhook delivery.", "error");
+    } finally {
+      setRetrying(undefined);
+      await load();
+    }
+  };
+
+  return (
+    <section class="channel-config-card">
+      <header class="channel-config-header">
+        <h2 class="channel-config-title">Failed webhook deliveries</h2>
+        <button type="button" class="btn btn-sm" onClick={() => void load()}>Refresh</button>
+      </header>
+      <DataGate data={deliveries()} error={error()} onRetry={load}>
+        {(items) => (
+          <div class="stack">
+            <For each={items()} fallback={<p class="hint">No failed webhook deliveries.</p>}>
+              {(delivery) => (
+                <div class="channel-config-header">
+                  <div class="stack">
+                    <strong>
+                      {delivery.repository_full_name || delivery.event}
+                      {delivery.subject_number ? ` #${delivery.subject_number}` : ""}
+                    </strong>
+                    <span class="hint">
+                      {delivery.event}{delivery.action && `.${delivery.action}`} · {delivery.attempts} failures ·{" "}
+                      {new Date(delivery.failed_at).toLocaleString()}
+                    </span>
+                    <span>{delivery.last_error}</span>
+                    <Show when={delivery.publishing}>
+                      <span class="hint">Check the branch or pull request on GitHub before retrying.</span>
+                    </Show>
+                    <code class="hint">{delivery.delivery_id}</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={retrying() !== undefined}
+                    onClick={() => void retry(delivery.delivery_id)}
+                  >
+                    {retrying() === delivery.delivery_id ? "Queuing..." : "Retry delivery"}
+                  </button>
+                </div>
+              )}
+            </For>
+          </div>
+        )}
+      </DataGate>
+    </section>
+  );
+}
+
 export function GitHubSettingsPage() {
   const navigate = useNavigate();
   const gh = useGitHubData();
@@ -598,6 +688,8 @@ export function GitHubSettingsPage() {
                 </div>
               )}
             </Show>
+
+            <FailedGitHubDeliveries />
 
             {/* Section Groups */}
             <div class="channel-sections-list">

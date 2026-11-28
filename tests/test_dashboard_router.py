@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -2654,6 +2655,48 @@ def test_dashboard_api_github_repository_detail_and_task(
             "notify_channel_id": "",
         }
     ]
+
+
+def test_dashboard_api_failed_github_webhooks_list_and_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deliveries = [
+        {
+            "delivery_id": "deliv-1",
+            "event": "issues",
+            "action": "labeled",
+            "repository_full_name": "octo/example",
+            "subject_number": 7,
+            "task_id": "task-1",
+            "attempts": 1,
+            "failed_at": "2026-11-28T12:00:00+00:00",
+            "last_error": "Interrupted by server restart",
+            "publishing": True,
+        }
+    ]
+    retried: list[str] = []
+
+    class FakeService:
+        store = SimpleNamespace(list_failed_deliveries=AsyncMock(return_value=deliveries))
+        webhook_queue = SimpleNamespace(
+            retry_failed=AsyncMock(side_effect=lambda delivery_id: (retried.append(delivery_id) or delivery_id == "deliv-1")),
+        )
+
+    _patch_dashboard_attr(monkeypatch, "get_github_automation_service", lambda _req=None: FakeService())
+    client = _create_dashboard_client(ChannelManager())
+
+    listed = client.get("/dashboard-api/github/webhooks/failed?limit=10")
+    assert listed.status_code == 200
+    assert listed.json() == {"deliveries": deliveries}
+    FakeService.store.list_failed_deliveries.assert_awaited_once_with(limit=10)
+
+    queued = client.post("/dashboard-api/github/webhooks/deliv-1/retry")
+    assert queued.status_code == 202
+    assert queued.json() == {"status": "queued", "delivery_id": "deliv-1"}
+
+    missing = client.post("/dashboard-api/github/webhooks/unknown/retry")
+    assert missing.status_code == 409
+    assert retried == ["deliv-1", "unknown"]
 
 
 def test_dashboard_api_requires_json_auth() -> None:

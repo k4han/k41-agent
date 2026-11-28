@@ -85,7 +85,7 @@ class ConfigService:
 
     # --- Simple config API ---
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: str, default: Any = None, *, fresh: bool = False) -> Any:
         """Get config value with precedence resolution.
 
         Args:
@@ -97,7 +97,8 @@ class ConfigService:
         """
         result = default
         for source in self._sources:
-            value = source.get(key)
+            read = getattr(source, "get_fresh", source.get) if fresh else source.get
+            value = read(key)
             if value is not None:
                 result = value
         return result
@@ -132,7 +133,7 @@ class ConfigService:
             logger.warning("Config key '%s' is not an int: %s — using default %s", key, value, default)
             return default
 
-    def get_bool(self, key: str, default: bool = False) -> bool:
+    def get_bool(self, key: str, default: bool = False, *, fresh: bool = False) -> bool:
         """Get boolean config value.
 
         Supports string values: "1", "true", "yes", "on" (case-insensitive).
@@ -144,7 +145,7 @@ class ConfigService:
         Returns:
             Boolean value
         """
-        value = self.get(key, default)
+        value = self.get(key, default, fresh=fresh)
         return coerce_bool(value) if value is not None else default
 
     def get_dict(self, key: str, default: dict | None = None) -> dict:

@@ -228,9 +228,14 @@ class GitHubAppClient:
         self, *, installation_id: int, organization: str, username: str,
     ) -> str:
         token = await self.get_installation_token(installation_id)
-        membership = await self._get_json(
-            f"/orgs/{quote(organization, safe='')}/memberships/{quote(username, safe='')}", token=token,
-        )
+        try:
+            membership = await self._get_json(
+                f"/orgs/{quote(organization, safe='')}/memberships/{quote(username, safe='')}", token=token,
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return ""
+            raise
         return str(membership.get("role") or "") if membership.get("state") == "active" else ""
 
     async def list_issue_comments(

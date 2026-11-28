@@ -36,7 +36,7 @@ def signed_headers(body: bytes, *, event: str = "issues") -> dict[str, str]:
 @pytest.fixture
 def webhook_app(monkeypatch):
     settings = SimpleNamespace(enabled=True, webhook_secret=WEBHOOK_SECRET)
-    monkeypatch.setattr(github, "get_github_settings", lambda: settings)
+    monkeypatch.setattr(github, "get_github_settings", lambda **kwargs: settings)
     service = SimpleNamespace(
         webhook_queue=SimpleNamespace(enqueue=AsyncMock()),
     )

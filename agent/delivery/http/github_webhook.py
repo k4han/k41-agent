@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -26,7 +27,7 @@ async def github_webhook(
         verify_webhook_signature,
     )
 
-    settings = get_github_settings()
+    settings = await asyncio.to_thread(get_github_settings, fresh_enabled=True)
     if not settings.enabled:
         raise HTTPException(status_code=503, detail="GitHub webhook is disabled.")
     if is_placeholder_value(settings.webhook_secret):

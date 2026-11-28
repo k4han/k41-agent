@@ -64,6 +64,12 @@ class GitHubWebhookDelivery(BaseModel):
     attempts = Column(Integer, nullable=False, default=0)
     blocked_repository_full_name = Column(String(255), nullable=True)
     blocked_issue_number = Column(Integer, nullable=True)
+    lease_token = Column(String(32), nullable=True)
+    lease_until = Column(DateTime(timezone=True), nullable=True)
+    task_id = Column(String(64), nullable=True)
+    failed_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(Text, nullable=True)
+    publishing = Column(Boolean, default=False, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("delivery_id", name="uq_github_webhook_delivery_id"),

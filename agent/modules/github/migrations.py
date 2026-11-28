@@ -30,6 +30,12 @@ GITHUB_WEBHOOK_DELIVERY_COLUMNS = {
     "attempts": "INTEGER NOT NULL DEFAULT 0",
     "blocked_repository_full_name": "VARCHAR(255)",
     "blocked_issue_number": "INTEGER",
+    "lease_token": "VARCHAR(32)",
+    "lease_until": "TIMESTAMP WITH TIME ZONE",
+    "task_id": "VARCHAR(64)",
+    "failed_at": "TIMESTAMP WITH TIME ZONE",
+    "last_error": "TEXT",
+    "publishing": "BOOLEAN NOT NULL DEFAULT FALSE",
 }
 
 
@@ -62,6 +68,10 @@ def migrate_github_tables(database_url: str) -> None:
                     "CREATE INDEX IF NOT EXISTS ix_github_webhook_pending_subject "
                     "ON github_webhook_deliveries (repository_full_name, subject_number, id) "
                     "WHERE payload_json IS NOT NULL"
+                ))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_github_webhook_delivery_lease "
+                    "ON github_webhook_deliveries (lease_until) WHERE lease_until IS NOT NULL"
                 ))
     finally:
         engine.dispose()
