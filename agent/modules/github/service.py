@@ -32,6 +32,7 @@ from agent.modules.github.prompts import (
 )
 from agent.modules.github.publish_metadata import parse_publish_metadata, without_closing_references
 from agent.modules.github.config import (
+    DEFAULT_GITHUB_AGENT,
     DEFAULT_TRIGGER_LABEL,
     get_github_settings,
     GitHubSettings,
@@ -128,6 +129,17 @@ class GitHubAutomationService:
     @property
     def settings(self) -> GitHubSettings:
         return get_github_settings()
+
+    def _resolve_agent_name(self, agent_name: str | None) -> str:
+        resolved = resolve_catalog_agent_name(
+            agent_name,
+            self.settings.default_agent,
+            DEFAULT_GITHUB_AGENT,
+            "default",
+        )
+        if resolved is not None:
+            return resolved
+        return (agent_name or "").strip() or self.settings.default_agent or DEFAULT_GITHUB_AGENT
 
     async def webhook_enabled(self) -> bool:
         settings = await asyncio.to_thread(get_github_settings, fresh_enabled=True)
@@ -313,12 +325,12 @@ class GitHubAutomationService:
         branch_prefix: str = "k41",
         workspace_backend: str = "local",
     ) -> dict[str, Any]:
-        resolved_agent = resolve_catalog_agent_name(agent_name, self.settings.default_agent, "default")
+        resolved_agent = self._resolve_agent_name(agent_name)
         normalized_allowed_skills = await _validate_allowed_global_skills(allowed_skills or [])
         return await self.store.update_binding(
             repository_id,
             enabled=enabled,
-            agent_name=resolved_agent or "default",
+            agent_name=resolved_agent,
             trigger_label=trigger_label or self.settings.trigger_label,
             mention_triggers=mention_triggers or list(self.settings.mention_triggers),
             notify_platform=notify_platform,
@@ -359,11 +371,7 @@ class GitHubAutomationService:
 
         workspace_payload = await self.resolve_repository_workspace(repository_id)
         workspace = resolve_workspace_ref(workspace_payload["workspace"])
-        agent_name = resolve_catalog_agent_name(
-            binding.agent_name,
-            self.settings.default_agent,
-            "default",
-        ) or "default"
+        agent_name = self._resolve_agent_name(binding.agent_name)
         manager = get_background_task_manager()
         return await manager.submit(
             request=_build_manual_task_prompt(
@@ -680,7 +688,7 @@ class GitHubAutomationService:
         number = int(subject["number"])
         installation_id = int(binding.installation_id)
         default_branch = str(payload["repository"].get("default_branch") or binding.default_branch or "main")
-        agent_name = resolve_catalog_agent_name(binding.agent_name, self.settings.default_agent, "default") or "default"
+        agent_name = self._resolve_agent_name(binding.agent_name)
         issue_context = None
         pull_request = None
         lookup = {"installation_id": installation_id, "full_name": binding.full_name}

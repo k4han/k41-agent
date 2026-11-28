@@ -2304,3 +2304,29 @@ async def test_worktree_cleanup_keeps_paths_created_after_snapshot(tmp_path):
     assert not old.exists()
     assert new.exists()
     assert preserved.exists()
+
+
+@pytest.mark.asyncio
+async def test_github_default_agent_falls_back_to_github_issue_fixer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from agent.modules.github.config import DEFAULT_GITHUB_AGENT, get_github_settings
+    import agent.modules.github.service as service_module
+
+    assert DEFAULT_GITHUB_AGENT == "github-issue-fixer"
+    assert get_github_settings().default_agent == "github-issue-fixer"
+
+    task_manager = FakeTaskManager()
+    monkeypatch.setattr(service_module, "get_background_task_manager", lambda: task_manager)
+    service = make_service(tmp_path, FakeStore(binding(agent_name="")))
+
+    result = await service.handle_webhook(
+        event="issues",
+        delivery_id="abcdef123456",
+        payload=issue_payload(),
+    )
+
+    assert result == {"status": "submitted", "task_id": "task-1"}
+    assert task_manager.submissions[0]["agent_name"] == "github-issue-fixer"
+    assert task_manager.submissions[0]["workspace"].metadata["branch"].startswith("k41/github-issue-fixer/")

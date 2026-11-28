@@ -420,3 +420,20 @@ def test_agent_card_validation_rejects_invalid_save_payloads(
 
     with pytest.raises(ValueError, match=expected):
         service.create_agent_card(config)
+
+
+def test_github_issue_fixer_card_uses_bash_discovery_and_auto_permissions(tmp_path: Path) -> None:
+    from agent.modules.tools import DISCOVERY_TOOL_NAMES, PermissionMode
+
+    service, _ = _make_service(tmp_path / "agents")
+    card = service.get_agent("github-issue-fixer")
+
+    assert card is not None
+    assert card.permission_mode == PermissionMode.AUTO
+    assert "bash" in card.tools
+    assert DISCOVERY_TOOL_NAMES.issubset(card.tools)
+    assert not any(name.startswith("github_") for name in card.tools)
+    assert "GH_TOKEN" in card.system_prompt
+    assert "<publish_metadata>" in card.system_prompt
+    assert "{{working_dir}}" in card.system_prompt
+    assert "{{shell_kind}}" in card.system_prompt

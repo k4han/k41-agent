@@ -11,6 +11,7 @@ from agent.shared.infrastructure.parsing import parse_string_or_list
 from agent.shared.infrastructure.validation import is_placeholder_value
 
 
+DEFAULT_GITHUB_AGENT = "github-issue-fixer"
 DEFAULT_TRIGGER_LABEL = "k41-agent"
 DEFAULT_MENTION_TRIGGERS = ("@k41-agent", "/k41")
 DEFAULT_WORKSPACE_BACKEND = "local"
@@ -246,7 +247,7 @@ def get_github_settings(*, fresh_enabled: bool = False) -> GitHubSettings:
         webhook_secret=_platform_value(
             GITHUB_WEBHOOK_SECRET_ENV_VAR, "channels.github.webhook_secret"
         ),
-        default_agent=config.get_str("channels.github.default_agent", "default").strip() or "default",
+        default_agent=config.get_str("channels.github.default_agent", DEFAULT_GITHUB_AGENT).strip() or DEFAULT_GITHUB_AGENT,
         trigger_label=trigger_label,
         mention_triggers=_split_triggers(
             config.get("channels.github.mention_triggers", ",".join(DEFAULT_MENTION_TRIGGERS))
@@ -256,6 +257,7 @@ def get_github_settings(*, fresh_enabled: bool = False) -> GitHubSettings:
 
 
 __all__ = [
+    "DEFAULT_GITHUB_AGENT",
     "DEFAULT_MENTION_TRIGGERS",
     "DEFAULT_TRIGGER_LABEL",
     "DEFAULT_WORKSPACE_BACKEND",
