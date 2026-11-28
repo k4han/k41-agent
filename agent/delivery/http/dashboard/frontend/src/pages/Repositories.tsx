@@ -931,8 +931,8 @@ function RepositoryAutomation(props: {
               onChange={(event) => props.onChange("issue_comment_enabled", event.currentTarget.checked)}
             />
             <span>
-              <strong>Issue comment</strong>
-              <span class="hint">Run when a comment includes a mention trigger.</span>
+              <strong>Issue and PR conversation comments</strong>
+              <span class="hint">Run when a conversation comment includes a mention trigger.</span>
             </span>
           </label>
           <label class="repository-toggle-panel">
@@ -943,7 +943,7 @@ function RepositoryAutomation(props: {
             />
             <span>
               <strong>PR review comment</strong>
-              <span class="hint">Run on pull request review feedback.</span>
+              <span class="hint">Run when an inline review comment includes a mention trigger.</span>
             </span>
           </label>
         </div>

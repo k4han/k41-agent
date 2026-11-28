@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -222,18 +224,51 @@ class GitHubAppClient:
         )
         return str(response.get("permission") or "")
 
+    async def get_organization_membership_role(
+        self, *, installation_id: int, organization: str, username: str,
+    ) -> str:
+        token = await self.get_installation_token(installation_id)
+        membership = await self._get_json(
+            f"/orgs/{quote(organization, safe='')}/memberships/{quote(username, safe='')}", token=token,
+        )
+        return str(membership.get("role") or "") if membership.get("state") == "active" else ""
+
     async def list_issue_comments(
         self,
         *,
         installation_id: int,
         full_name: str,
         issue_number: int,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         token = await self.get_installation_token(installation_id)
-        return await self._get_all_pages(
-            f"/repos/{full_name}/issues/{issue_number}/comments",
-            token=token,
-        )
+        path = f"/repos/{full_name}/issues/{issue_number}/comments"
+        if limit is None:
+            return await self._get_all_pages(path, token=token)
+        if not 1 <= limit <= 100:
+            raise ValueError("Recent issue comment limit must be between 1 and 100.")
+        page_size = limit
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            async def fetch(page: int) -> httpx.Response:
+                return await self._request(client, "GET", path, token=token, params={"per_page": page_size, "page": page})
+
+            first = await fetch(1)
+            last_url = first.links.get("last", {}).get("url")
+            last_page = int(httpx.URL(last_url).params.get("page", "1")) if last_url else 1
+            if last_page > 1:
+                recent = (await fetch(last_page)).json()
+                if len(recent) < page_size:
+                    previous = first if last_page == 2 else await fetch(last_page - 1)
+                    recent = previous.json() + recent
+                return recent[-page_size:]
+
+            page, response = 1, first
+            recent = response.json()
+            while "next" in response.links:
+                page += 1
+                response = await fetch(page)
+                recent = (recent + response.json())[-page_size:]
+            return recent
 
     async def list_pull_requests_for_issue(
         self,
@@ -279,8 +314,19 @@ class GitHubAppClient:
                 variables["after"] = page_info["endCursor"]
 
     async def list_open_pull_requests(self, *, installation_id: int, full_name: str) -> list[dict[str, Any]]:
+        return [
+            pr
+            async for page in self.iter_open_pull_request_pages(installation_id=installation_id, full_name=full_name)
+            for pr in page
+        ]
+
+    async def iter_open_pull_request_pages(
+        self, *, installation_id: int, full_name: str,
+    ) -> AsyncIterator[list[dict[str, Any]]]:
         token = await self.get_installation_token(installation_id)
-        return await self._get_all_pages(f"/repos/{full_name}/pulls", token=token, params={"state": "open"})
+        async with aclosing(self._iter_pages(f"/repos/{full_name}/pulls", token=token, params={"state": "open"})) as pages:
+            async for page in pages:
+                yield page
 
     async def get_pull_request(
         self,
@@ -328,7 +374,20 @@ class GitHubAppClient:
         envelope_key: str | None = None,
         params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
+        return [
+            item
+            async for page in self._iter_pages(path, token=token, envelope_key=envelope_key, params=params)
+            for item in page
+        ]
+
+    async def _iter_pages(
+        self,
+        path: str,
+        *,
+        token: str,
+        envelope_key: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[list[dict[str, Any]]]:
         page = 1
         async with httpx.AsyncClient(timeout=30.0) as client:
             while True:
@@ -340,11 +399,10 @@ class GitHubAppClient:
                 page_items = data.get(envelope_key, []) if envelope_key else data
                 if not page_items:
                     break
-                items.extend(page_items)
+                yield page_items
                 if len(page_items) < 100:
                     break
                 page += 1
-        return items
 
     async def _post_json(
         self,

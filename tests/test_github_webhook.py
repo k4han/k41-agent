@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent.delivery.http.github_webhook import router
@@ -38,7 +38,7 @@ def webhook_app(monkeypatch):
     settings = SimpleNamespace(enabled=True, webhook_secret=WEBHOOK_SECRET)
     monkeypatch.setattr(github, "get_github_settings", lambda: settings)
     service = SimpleNamespace(
-        handle_webhook=AsyncMock(return_value={"status": "submitted", "task_id": "task-1"}),
+        webhook_queue=SimpleNamespace(enqueue=AsyncMock()),
     )
     app = FastAPI()
     app.state.github_automation_service = service
@@ -58,19 +58,18 @@ def webhook_app(monkeypatch):
         "ping",
     ],
 )
-async def test_webhook_sends_response_before_processing_finishes(webhook_app, event):
+async def test_webhook_waits_for_persistence_before_sending_response(webhook_app, event):
     app, service, _ = webhook_app
     response_sent = asyncio.Event()
-    processing_started = asyncio.Event()
-    release_processing = asyncio.Event()
+    persistence_started = asyncio.Event()
+    release_persistence = asyncio.Event()
     messages = []
 
-    async def slow_processing(**kwargs):
-        processing_started.set()
-        await release_processing.wait()
-        return {"status": "submitted", "task_id": "task-1"}
+    async def slow_persistence(**kwargs):
+        persistence_started.set()
+        await release_persistence.wait()
 
-    service.handle_webhook.side_effect = slow_processing
+    service.webhook_queue.enqueue.side_effect = slow_persistence
     body = json.dumps(PAYLOAD).encode()
     scope = {
         "type": "http",
@@ -97,19 +96,20 @@ async def test_webhook_sends_response_before_processing_finishes(webhook_app, ev
 
     request_task = asyncio.create_task(app(scope, receive, send))
     try:
+        await asyncio.wait_for(persistence_started.wait(), timeout=1)
+        assert not response_sent.is_set()
+        release_persistence.set()
         await asyncio.wait_for(response_sent.wait(), timeout=1)
-        await asyncio.wait_for(processing_started.wait(), timeout=1)
-        assert not request_task.done()
         assert messages[0]["status"] == 202
         assert json.loads(messages[1]["body"]) == {
             "status": "accepted",
             "delivery_id": "delivery-1",
         }
     finally:
-        release_processing.set()
+        release_persistence.set()
         await asyncio.wait_for(request_task, timeout=1)
 
-    service.handle_webhook.assert_awaited_once_with(
+    service.webhook_queue.enqueue.assert_awaited_once_with(
         event=event,
         delivery_id="delivery-1",
         payload=PAYLOAD,
@@ -130,7 +130,7 @@ def test_webhook_rejects_invalid_signature_without_processing(webhook_app, signa
         response = client.post(WEBHOOK_PATH, content=body, headers=headers)
 
     assert response.status_code == 401
-    service.handle_webhook.assert_not_called()
+    service.webhook_queue.enqueue.assert_not_called()
 
 
 @pytest.mark.parametrize("body", [b"{", b"[]", b"null", b"42", b'"payload"'])
@@ -140,10 +140,10 @@ def test_webhook_rejects_invalid_payload_without_processing(webhook_app, body):
         response = client.post(WEBHOOK_PATH, content=body, headers=signed_headers(body))
 
     assert response.status_code == 400
-    service.handle_webhook.assert_not_called()
+    service.webhook_queue.enqueue.assert_not_called()
 
 
-@pytest.mark.parametrize("setting, value", [("enabled", False), ("webhook_secret", "")])
+@pytest.mark.parametrize("setting, value", [("enabled", False), ("webhook_secret", ""), ("webhook_secret", "your-secret")])
 def test_webhook_rejects_unavailable_configuration(webhook_app, setting, value):
     app, service, settings = webhook_app
     setattr(settings, setting, value)
@@ -152,22 +152,29 @@ def test_webhook_rejects_unavailable_configuration(webhook_app, setting, value):
         response = client.post(WEBHOOK_PATH, content=body, headers=signed_headers(body))
 
     assert response.status_code == 503
-    service.handle_webhook.assert_not_called()
+    service.webhook_queue.enqueue.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "error",
-    [RuntimeError("clone failed"), HTTPException(status_code=502, detail="GitHub unavailable")],
-)
-def test_webhook_logs_background_failure_with_delivery_context(webhook_app, caplog, error):
+def test_webhook_returns_unavailable_if_delivery_cannot_be_persisted(webhook_app, caplog):
     app, service, _ = webhook_app
-    service.handle_webhook.side_effect = error
+    service.webhook_queue.enqueue.side_effect = RuntimeError("private backend error")
     body = json.dumps(PAYLOAD).encode()
     with TestClient(app) as client:
         response = client.post(WEBHOOK_PATH, content=body, headers=signed_headers(body))
 
-    assert response.status_code == 202
-    assert response.json() == {"status": "accepted", "delivery_id": "delivery-1"}
-    service.handle_webhook.assert_awaited_once()
-    assert "event=issues delivery=delivery-1 action=opened repo=octo/example" in caplog.text
+    assert response.status_code == 503
+    assert response.json() == {"detail": "GitHub webhook queue is unavailable."}
+    service.webhook_queue.enqueue.assert_awaited_once()
+    assert "delivery-1" in caplog.text
     assert any(record.exc_info for record in caplog.records)
+
+
+def test_webhook_rejects_an_oversized_stream(webhook_app, monkeypatch):
+    app, service, _ = webhook_app
+    monkeypatch.setattr("agent.delivery.http.github_webhook.MAX_WEBHOOK_BODY_BYTES", 16)
+    body = json.dumps(PAYLOAD).encode()
+    with TestClient(app) as client:
+        response = client.post(WEBHOOK_PATH, content=iter([body[:10], body[10:]]), headers=signed_headers(body))
+
+    assert response.status_code == 413
+    service.webhook_queue.enqueue.assert_not_called()

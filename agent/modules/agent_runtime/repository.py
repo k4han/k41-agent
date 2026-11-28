@@ -134,6 +134,7 @@ class BackgroundTaskRepository:
         task_timeout: float | None = None,
         max_retries: int = 0,
         retry_count: int = 0,
+        github_delivery_id: str | None = None,
     ) -> dict[str, Any]:
         now = utcnow()
         normalized_task_id = _trim(task_id, 64)
@@ -152,6 +153,10 @@ class BackgroundTaskRepository:
         workspace_binding = bind_workspace_ref(workspace_ref) if workspace_ref else None
         session = await get_async_session()
         async with session:
+            if github_delivery_id:
+                from agent.modules.github.repository import consume_webhook_delivery
+
+                await consume_webhook_delivery(session, github_delivery_id)
             stmt = select(BackgroundTaskRecord).where(
                 BackgroundTaskRecord.task_id == normalized_task_id
             )
@@ -213,6 +218,11 @@ class BackgroundTaskRepository:
                 record.project_id, record.project_workspace_id = owned.project_id, owned.project_workspace_id
                 record.scope_key, record.scope_kind, record.scope_label = owned.scope.key, owned.scope.kind, owned.scope.label
                 record.scope_metadata_json = json.dumps(owned.scope.metadata)
+            if github_delivery_id:
+                await session.flush()
+                serialized = serialize_background_task(record)
+                await session.commit()
+                return serialized
             await session.commit()
             await session.refresh(record)
             return serialize_background_task(record)

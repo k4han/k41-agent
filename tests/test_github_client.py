@@ -118,6 +118,25 @@ async def test_list_pull_requests_for_issue_uses_linked_pr_connection(
 
 
 @pytest.mark.asyncio
+async def test_list_recent_issue_comments_skips_intermediate_pages(captured_client, monkeypatch):
+    client, _ = captured_client
+    pages = []
+
+    async def request(http_client, method, path, *, token, params):
+        page = params["page"]
+        pages.append(page)
+        comments = [{"id": number} for number in range((page - 1) * 20 + 1, min(page * 20, 203) + 1)]
+        headers = {"Link": '<https://api.github.com/comments?per_page=20&page=11>; rel="last"'} if page == 1 else {}
+        return httpx.Response(200, json=comments, headers=headers)
+
+    monkeypatch.setattr(client, "_request", request)
+    comments = await client.list_issue_comments(installation_id=10, full_name="octo/example", issue_number=7, limit=20)
+
+    assert pages == [1, 11, 10]
+    assert [comment["id"] for comment in comments] == list(range(184, 204))
+
+
+@pytest.mark.asyncio
 async def test_github_read_retries_rate_limit_and_server_errors(captured_client, monkeypatch):
     from agent.modules.github import client as client_module
 

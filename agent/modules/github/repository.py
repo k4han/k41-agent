@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -290,22 +290,108 @@ class GitHubRepositoryStore:
         event: str,
         action: str,
         repository_full_name: str,
+        payload: dict[str, Any] | None = None,
+        subject_number: int = 0,
     ) -> bool:
         session = await get_async_session()
         async with session:
-            delivery = GitHubWebhookDelivery(
-                delivery_id=delivery_id,
-                event=event,
-                action=action,
-                repository_full_name=repository_full_name,
+            insert = pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
+            stmt = (
+                insert(GitHubWebhookDelivery)
+                .values(
+                    delivery_id=delivery_id,
+                    event=event,
+                    action=action,
+                    repository_full_name=repository_full_name,
+                    payload_json=json.dumps(payload) if payload is not None else None,
+                    subject_number=subject_number,
+                    available_at=utcnow() if payload is not None else None,
+                )
+                .on_conflict_do_nothing(index_elements=["delivery_id"])
             )
-            session.add(delivery)
-            try:
-                await session.commit()
-                return True
-            except IntegrityError:
-                await session.rollback()
-                return False
+            result = await session.execute(stmt)
+            await session.commit()
+            return result.rowcount == 1
+
+    async def ready_deliveries(
+        self, *, limit: int, active: set[str], claim_cutoff: datetime | None = None,
+    ) -> list[GitHubWebhookDelivery]:
+        delivery = GitHubWebhookDelivery
+        ranked = select(
+            delivery.id,
+            func.row_number().over(
+                partition_by=(delivery.repository_full_name, delivery.subject_number),
+                order_by=delivery.id,
+            ).label("position"),
+        ).where(delivery.payload_json.is_not(None)).subquery()
+        stmt = (
+            select(delivery).join(ranked, delivery.id == ranked.c.id)
+            .where(ranked.c.position == 1, delivery.available_at <= utcnow(), delivery.delivery_id.not_in(active))
+            .order_by(delivery.id).limit(limit)
+        )
+        if claim_cutoff is not None:
+            claim = GitHubIssueTaskClaim
+            blocked = select(claim.id).where(
+                claim.repository_full_name == delivery.blocked_repository_full_name,
+                claim.issue_number == delivery.blocked_issue_number,
+                claim.claimed_at >= claim_cutoff,
+            ).exists()
+            stmt = stmt.where(~blocked)
+        session = await get_async_session()
+        async with session:
+            return list((await session.scalars(stmt)).all())
+
+    async def finish_delivery(self, delivery_id: str, *, keep: bool) -> None:
+        delivery = GitHubWebhookDelivery
+        stmt = (
+            update(delivery).values(payload_json=None, available_at=None, received_at=utcnow())
+            if keep else delete(delivery)
+        )
+        session = await get_async_session()
+        async with session:
+            await session.execute(stmt.where(delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None)))
+            await session.commit()
+
+    async def forget_delivery_marker(self, delivery_id: str) -> None:
+        delivery = GitHubWebhookDelivery
+        session = await get_async_session()
+        async with session:
+            await session.execute(delete(delivery).where(delivery.delivery_id == delivery_id, delivery.payload_json.is_(None)))
+            await session.commit()
+
+    async def defer_delivery(
+        self, delivery_id: str, *, seconds: int, failed: bool = False,
+        blocked_by: tuple[str, int] | None = None,
+    ) -> None:
+        delivery = GitHubWebhookDelivery
+        stmt = update(delivery).where(delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None))
+        repository, number = blocked_by or (None, None)
+        stmt = stmt.values(
+            available_at=utcnow() + timedelta(seconds=seconds),
+            blocked_repository_full_name=repository,
+            blocked_issue_number=number,
+        )
+        if failed:
+            stmt = stmt.values(attempts=delivery.attempts + 1)
+        session = await get_async_session()
+        async with session:
+            await session.execute(stmt)
+            await session.commit()
+
+    async def prune_deliveries(self, *, max_age: timedelta) -> None:
+        delivery = GitHubWebhookDelivery
+        session = await get_async_session()
+        async with session:
+            await session.execute(delete(delivery).where(
+                delivery.payload_json.is_(None), delivery.received_at < utcnow() - max_age,
+            ))
+            await session.commit()
+
+    async def clear_issue_task_claims(self) -> None:
+        session = await get_async_session()
+        async with session:
+            await session.execute(delete(GitHubIssueTaskClaim))
+            await session.commit()
 
     async def try_claim_issue_task(
         self,
@@ -395,6 +481,41 @@ class GitHubRepositoryStore:
             row.repository_selection = str(installation.get("repository_selection") or "")
             await session.commit()
 
+    async def remove_unlisted_installations(self, installation_ids: set[int]) -> None:
+        session = await get_async_session()
+        async with session:
+            await session.execute(update(GitHubRepositoryBinding).where(
+                GitHubRepositoryBinding.installation_id.not_in(installation_ids),
+                GitHubRepositoryBinding.enabled.is_(True),
+            ).values(enabled=False))
+            await session.execute(delete(GitHubInstallation).where(GitHubInstallation.installation_id.not_in(installation_ids)))
+            await session.commit()
+
+    async def disable_installation(self, installation_id: int, *, removed: bool = False) -> None:
+        session = await get_async_session()
+        async with session:
+            await session.execute(update(GitHubRepositoryBinding).where(
+                GitHubRepositoryBinding.installation_id == installation_id,
+                GitHubRepositoryBinding.enabled.is_(True),
+            ).values(enabled=False))
+            if removed:
+                await session.execute(delete(GitHubInstallation).where(GitHubInstallation.installation_id == installation_id))
+            await session.commit()
+
+    async def disable_repositories(
+        self, installation_id: int, *, removed_ids: set[int] | None = None, listed_ids: set[int] | None = None,
+    ) -> None:
+        binding = GitHubRepositoryBinding
+        stmt = update(binding).where(binding.installation_id == installation_id, binding.enabled.is_(True))
+        if removed_ids is not None:
+            stmt = stmt.where(binding.repository_id.in_(removed_ids))
+        if listed_ids is not None:
+            stmt = stmt.where(binding.repository_id.not_in(listed_ids))
+        session = await get_async_session()
+        async with session:
+            await session.execute(stmt.values(enabled=False))
+            await session.commit()
+
     async def upsert_repository(
         self,
         repository: dict[str, Any],
@@ -439,6 +560,16 @@ def get_github_repository_store() -> GitHubRepositoryStore:
     from agent.bootstrap.container import require_active_container
 
     return require_active_container().github_repository_store
+
+
+async def consume_webhook_delivery(session, delivery_id: str) -> None:
+    """Record submission in the same transaction as the background task."""
+    delivery = GitHubWebhookDelivery
+    result = await session.execute(update(delivery).where(
+        delivery.delivery_id == delivery_id, delivery.payload_json.is_not(None),
+    ).values(payload_json=None, available_at=None, received_at=utcnow()))
+    if result.rowcount != 1:
+        raise RuntimeError("GitHub webhook delivery is no longer pending.")
 
 
 __all__ = [

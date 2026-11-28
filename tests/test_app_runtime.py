@@ -349,7 +349,9 @@ async def test_startup_does_not_wait_for_maintenance_and_shutdown_cancels_it(
     monkeypatch.setattr("agent.modules.skills.reload_skills", lambda: None)
     monkeypatch.setattr("agent.modules.scheduler.initialize_scheduler", AsyncMock())
     monkeypatch.setattr("agent.modules.workspaces.start_enabled_workspace_background_services", AsyncMock())
-    monkeypatch.setattr(isolated_container, "_github_service", SimpleNamespace(prune_orphaned_worktrees=prune))
+    monkeypatch.setattr(isolated_container, "_github_service", SimpleNamespace(
+        prune_orphaned_worktrees=prune, webhook_queue=SimpleNamespace(start=AsyncMock(), shutdown=AsyncMock()),
+    ))
     monkeypatch.setattr(isolated_container, "_task_manager", SimpleNamespace(restore_from_persistence=AsyncMock()))
     isolated_container._persistence_ready = True
 

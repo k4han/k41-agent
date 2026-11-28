@@ -309,7 +309,9 @@ class BackgroundTaskManager:
             retry_count=int(record.get("retry_count") or 0),
         )
 
-    async def _persist_task(self, task: BackgroundTask, repository: Any | None = None) -> None:
+    async def _persist_task(
+        self, task: BackgroundTask, repository: Any | None = None, *, github_delivery_id: str | None = None,
+    ) -> None:
         from agent.modules.agent_runtime.repository import get_background_task_repository
 
         notify_channel = task.notify_channel
@@ -337,6 +339,7 @@ class BackgroundTaskManager:
             task_timeout=task.task_timeout,
             max_retries=task.max_retries,
             retry_count=task.retry_count,
+            **({"github_delivery_id": github_delivery_id} if github_delivery_id else {}),
         )
 
     async def submit(
@@ -358,6 +361,7 @@ class BackgroundTaskManager:
         github_webhook_repository_id: int | None = None,
         github_manual_repository_id: int | None = None,
         retry_hook: Callable[[BackgroundTask], Awaitable[None]] | None = None,
+        github_delivery_id: str | None = None,
     ) -> str:
         """Submit a new background task and start it.
 
@@ -406,16 +410,9 @@ class BackgroundTaskManager:
             upsert_conversation_thread,
         )
 
-        await self._persist_task(task)
-        if task.workspace is not None:
-            try:
-                await remember_thread_workspace_ref(task.thread_id, task.workspace)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to remember workspace for background task %s: %s",
-                    task.task_id,
-                    exc,
-                )
+        if not github_delivery_id:
+            await self._persist_task(task)
+            await self._remember_task_workspace(task)
         await upsert_conversation_thread(
             thread_id=task.thread_id,
             agent_name=task.agent_name,
@@ -425,6 +422,8 @@ class BackgroundTaskManager:
             kind=THREAD_KIND_BACKGROUND,
             **_task_usage_context(task),
         )
+        if github_delivery_id:
+            await self._persist_task(task, github_delivery_id=github_delivery_id)
         schedule_conversation_title_generation(
             thread_id=task.thread_id,
             title=task.request,
@@ -436,7 +435,7 @@ class BackgroundTaskManager:
         self._publish_task_event(task)
 
         async_task = asyncio.create_task(
-            self._execute(task, run_agent_protocol_stream),
+            self._execute(task, run_agent_protocol_stream, remember_workspace=bool(github_delivery_id)),
             name=f"bg-task-{task.task_id}",
         )
         task._async_task = async_task
@@ -450,11 +449,20 @@ class BackgroundTaskManager:
         )
         return task.task_id
 
-    async def _execute(self, task: BackgroundTask, run_fn: Any) -> None:
-        async with AsyncExitStack() as admission:
-            await self._execute_attempt(task, run_fn, admission)
+    async def _remember_task_workspace(self, task: BackgroundTask) -> None:
+        if task.workspace is not None:
+            try:
+                await remember_thread_workspace_ref(task.thread_id, task.workspace)
+            except Exception as exc:
+                logger.warning("Failed to remember workspace for background task %s: %s", task.task_id, exc)
 
-    async def _execute_attempt(self, task: BackgroundTask, run_fn: Any, admission: AsyncExitStack) -> None:
+    async def _execute(self, task: BackgroundTask, run_fn: Any, *, remember_workspace: bool = False) -> None:
+        async with AsyncExitStack() as admission:
+            await self._execute_attempt(task, run_fn, admission, remember_workspace=remember_workspace)
+
+    async def _execute_attempt(
+        self, task: BackgroundTask, run_fn: Any, admission: AsyncExitStack, *, remember_workspace: bool = False,
+    ) -> None:
         """Execute the task in the background with timeout and retry support."""
         from agent.modules.agent_runtime.runner import track_active_session
         from agent.modules.agent_runtime.workspace_admission import workspace_run
@@ -479,6 +487,8 @@ class BackgroundTaskManager:
             task.task_id, "Background worker", task.thread_id,
         ):
             try:
+                if remember_workspace:
+                    await self._remember_task_workspace(task)
                 await admission.enter_async_context(workspace_run({"workspace": task.workspace, "thread_id": task.thread_id}))
                 if task.retry_count and task.retry_hook is not None:
                     await task.retry_hook(task)
@@ -608,14 +618,14 @@ class BackgroundTaskManager:
                     except Exception as exc:
                         logger.warning("Failed to persist background task %s completion: %s", task.task_id, exc)
                     self._publish_done_event(task)
-                    covered = False
-                    if failure is not None:
-                        destination = task.notify_channel
-                        covered = await report_failure(
-                            task.task_id, "Background worker", task.thread_id, error=failure,
-                            destination=(destination.platform, destination.external_id) if destination else None,
-                        )
                     try:
+                        covered = False
+                        if failure is not None:
+                            destination = task.notify_channel
+                            covered = await report_failure(
+                                task.task_id, "Background worker", task.thread_id, error=failure,
+                                destination=(destination.platform, destination.external_id) if destination else None,
+                            )
                         if not covered:
                             await self._notify_completion(task)
                     except Exception:

@@ -58,6 +58,12 @@ class GitHubWebhookDelivery(BaseModel):
     action = Column(String(100), nullable=False, default="")
     repository_full_name = Column(String(255), nullable=False, default="")
     received_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    payload_json = Column(Text, nullable=True)
+    subject_number = Column(Integer, nullable=False, default=0)
+    available_at = Column(DateTime(timezone=True), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    blocked_repository_full_name = Column(String(255), nullable=True)
+    blocked_issue_number = Column(Integer, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("delivery_id", name="uq_github_webhook_delivery_id"),

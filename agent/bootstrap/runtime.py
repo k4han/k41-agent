@@ -171,6 +171,7 @@ class AppRuntime:
             from agent.modules.workspaces import start_enabled_workspace_background_services
 
             await start_enabled_workspace_background_services()
+            await self.container.github_service.webhook_queue.start()
 
             self._startup_maintenance_task = asyncio.create_task(
                 self._run_startup_maintenance(*cleanup_paths, updated_before=cleanup_started_at),
@@ -200,6 +201,10 @@ class AppRuntime:
                 await self._attempt(errors, "stop notifications", notifications.shutdown)
             await self._attempt(errors, "stop managed channels", self._stop_channels_step)
             await self._attempt(errors, "stop background scheduler", self._stop_scheduler_step)
+            if self.container._github_service is not None:
+                await self._attempt(
+                    errors, "stop GitHub webhook queue", self.container.github_service.webhook_queue.shutdown,
+                )
             if self.container._async_subagents is not None:
                 await self._attempt(errors, "stop async subagents", self.container.async_subagents.shutdown)
             await self._attempt(errors, "stop chat streams", self._stop_chat_streams_step)

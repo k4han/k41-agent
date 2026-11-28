@@ -23,6 +23,15 @@ GITHUB_REPOSITORY_BINDING_COLUMNS: dict[str, str] = {
     "workspace_backend": "VARCHAR(50) NOT NULL DEFAULT 'local'",
 }
 
+GITHUB_WEBHOOK_DELIVERY_COLUMNS = {
+    "payload_json": "TEXT",
+    "subject_number": "INTEGER NOT NULL DEFAULT 0",
+    "available_at": "TIMESTAMP WITH TIME ZONE",
+    "attempts": "INTEGER NOT NULL DEFAULT 0",
+    "blocked_repository_full_name": "VARCHAR(255)",
+    "blocked_issue_number": "INTEGER",
+}
+
 
 def _has_table(inspector, table_name: str) -> bool:
     return table_name in inspector.get_table_names()
@@ -38,16 +47,22 @@ def migrate_github_tables(database_url: str) -> None:
     try:
         with engine.begin() as conn:
             inspector = inspect(conn)
-            table_name = "github_repository_bindings"
-            if not _has_table(inspector, table_name):
-                return
-
-            existing = _column_names(inspector, table_name)
-            for column_name, column_type in GITHUB_REPOSITORY_BINDING_COLUMNS.items():
-                if column_name not in existing:
-                    conn.execute(
-                        text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
-                    )
+            for table_name, columns in (
+                ("github_repository_bindings", GITHUB_REPOSITORY_BINDING_COLUMNS),
+                ("github_webhook_deliveries", GITHUB_WEBHOOK_DELIVERY_COLUMNS),
+            ):
+                if not _has_table(inspector, table_name):
+                    continue
+                existing = _column_names(inspector, table_name)
+                for column_name, column_type in columns.items():
+                    if column_name not in existing:
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"))
+            if _has_table(inspector, "github_webhook_deliveries"):
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_github_webhook_pending_subject "
+                    "ON github_webhook_deliveries (repository_full_name, subject_number, id) "
+                    "WHERE payload_json IS NOT NULL"
+                ))
     finally:
         engine.dispose()
 

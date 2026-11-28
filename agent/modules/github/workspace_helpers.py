@@ -59,16 +59,20 @@ async def prepare_workspace_for_binding(
             binding=binding, backend=backend, token=token,
             branch=branch, default_branch=default_branch, existing_branch=existing_branch,
         )
-        checkout_branch = branch if existing_branch else workspace.metadata["base_branch"]
-        tracking_ref = f"refs/remotes/origin/{checkout_branch}"
-        initial_commit = await _remote_git_output(
-            workspace,
-            shlex.join(["git", "checkout", "--quiet", "--detach", tracking_ref])
-            + " && git rev-parse --verify HEAD",
-        )
-        if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", initial_commit):
-            raise RuntimeError("Git did not return a starting commit for the task workspace.")
-        workspace.metadata["initial_commit"] = initial_commit
+        try:
+            checkout_branch = branch if existing_branch else workspace.metadata["base_branch"]
+            tracking_ref = f"refs/remotes/origin/{checkout_branch}"
+            initial_commit = await _remote_git_output(
+                workspace,
+                shlex.join(["git", "checkout", "--quiet", "--detach", tracking_ref])
+                + " && git rev-parse --verify HEAD",
+            )
+            if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", initial_commit):
+                raise RuntimeError("Git did not return a starting commit for the task workspace.")
+            workspace.metadata["initial_commit"] = initial_commit
+        except BaseException:
+            await discard_remote_workspace(workspace)
+            raise
     workspace.metadata["workspace_kind"] = "github_task"
     workspace.metadata["repository_id"] = repository_id
     workspace.metadata["default_branch"] = str(getattr(binding, "default_branch", "main") or "main")
@@ -143,28 +147,22 @@ async def _prepare_remote_workspace(
 
     if backend == "daytona":
         workspace_ref = await _create_daytona_workspace(binding.full_name)
-        ref = await attach_github_repository_to_daytona_workspace(
-            workspace_ref,
-            selection,
-            token=token,
-        )
+        attach_repository = attach_github_repository_to_daytona_workspace
     elif backend == "modal":
         workspace_ref = await _create_modal_workspace(binding.full_name)
-        ref = await attach_github_repository_to_modal_workspace(
-            workspace_ref,
-            selection,
-            token=token,
-        )
+        attach_repository = attach_github_repository_to_modal_workspace
     else:
         descriptor = get_workspace_backend_registry().descriptor(backend)
         if descriptor is None or not descriptor.supports_repository_clone or not descriptor.create_loader:
             raise ValueError(f"Unsupported remote backend: {backend}")
         workspace_ref = await create_workspace_backend(backend, label=binding.full_name)
-        ref = await attach_github_repository_to_sandbox_workspace(
-            workspace_ref,
-            selection,
-            token=token,
-        )
+        attach_repository = attach_github_repository_to_sandbox_workspace
+
+    try:
+        ref = await attach_repository(workspace_ref, selection, token=token)
+    except BaseException:
+        await discard_remote_workspace(workspace_ref)
+        raise
 
     metadata = dict(ref.metadata or {})
     metadata["source"] = "github"
@@ -202,6 +200,18 @@ async def _remote_git_output(ref: WorkspaceRef, command: str) -> str:
     if result.exit_code != 0:
         raise RuntimeError(f"Git command failed in the task workspace: {result.output.strip()}")
     return result.output.partition("\n[stderr]:")[0].strip()
+
+
+async def discard_remote_workspace(ref: WorkspaceRef) -> bool:
+    from agent.modules.workspaces import get_workspace_lifecycle_manager
+
+    try:
+        lifecycle = await get_workspace_lifecycle_manager(ref)
+        await lifecycle.delete_workspace()
+        return True
+    except Exception:
+        logger.warning("Could not delete GitHub task sandbox backend=%s locator=%s", ref.backend, ref.locator, exc_info=True)
+        return False
 
 
 async def remote_has_changes(ref: WorkspaceRef, *, initial_commit: str = "") -> bool:

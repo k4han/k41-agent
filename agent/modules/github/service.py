@@ -5,8 +5,9 @@ import hmac
 import json
 import logging
 import re
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -42,8 +43,15 @@ from agent.modules.github.repository import (
     load_mention_triggers,
 )
 from agent.modules.github.workspace import GitHubWorkspaceManager, sanitize_branch_name
+from agent.modules.github.webhook_queue import (
+    GitHubWebhookQueue,
+    INSTALLATION_EVENTS,
+    WEBHOOK_EVENTS,
+    delivery_was_processed,
+)
 from agent.modules.github.workspace_helpers import (
     prepare_workspace_for_binding,
+    discard_remote_workspace,
     remote_has_changes,
     remote_publish_branch,
     reset_remote_workspace,
@@ -55,13 +63,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_WEBHOOK_EVENTS = {
-    "issues",
-    "issue_comment",
-    "pull_request_review_comment",
-    "installation",
-    "installation_repositories",
-}
 COMPLETION_OPEN_PULL_REQUEST = "open_pull_request"
 COMPLETION_UPDATE_PULL_REQUEST = "update_pull_request"
 DEFAULT_TASK_TIMEOUT = 1800
@@ -94,10 +95,10 @@ class GitHubTaskContext:
 def verify_webhook_signature(
     *,
     secret: str,
-    body: bytes,
+    body: bytes | bytearray,
     signature_header: str | None,
 ) -> bool:
-    if not secret or not signature_header:
+    if not secret or not signature_header or not re.fullmatch(r"sha256=[a-f0-9]{64}", signature_header):
         return False
     expected = "sha256=" + hmac.new(secret.encode("utf-8"), body, sha256).hexdigest()
     return hmac.compare_digest(expected, signature_header)
@@ -115,6 +116,8 @@ class GitHubAutomationService:
         self.store = store if store is not None else get_github_repository_store()
         self.workspace_manager = workspace_manager or GitHubWorkspaceManager()
         self._task_locks: WeakValueDictionary[tuple[str, int], asyncio.Lock] = WeakValueDictionary()
+        self._installation_lock = asyncio.Lock()
+        self.webhook_queue = GitHubWebhookQueue(self, claim_ttl=timedelta(seconds=ISSUE_TASK_CLAIM_TTL_SECONDS))
 
     @property
     def settings(self) -> GitHubSettings:
@@ -166,6 +169,10 @@ class GitHubAutomationService:
         return await self.workspace_manager.prune_orphaned_worktrees(**options)
 
     async def sync_installations(self) -> dict[str, int]:
+        async with self._installation_lock:
+            return await self._sync_installations()
+
+    async def _sync_installations(self) -> dict[str, int]:
         if not self.settings.is_configured:
             parts: list[str] = []
             # getattr for backward compat with test doubles lacking `enabled`.
@@ -183,10 +190,14 @@ class GitHubAutomationService:
             raise ValueError(f"GitHub App is not configured: {'; '.join(parts)}.")
 
         installations = await self.client.list_installations()
+        await self.store.remove_unlisted_installations({int(item["id"]) for item in installations})
         repo_count = 0
         for installation in installations:
             await self.store.upsert_installation(installation)
             installation_id = int(installation["id"])
+            if installation.get("suspended_at"):
+                await self.store.disable_installation(installation_id)
+                continue
             repositories = await self.client.list_installation_repositories(installation_id)
             for repository in repositories:
                 await self.store.upsert_repository(
@@ -197,8 +208,25 @@ class GitHubAutomationService:
                     default_mention_triggers=self.settings.mention_triggers,
                 )
                 repo_count += 1
+            await self.store.disable_repositories(installation_id, listed_ids={int(repo["id"]) for repo in repositories})
 
         return {"installations": len(installations), "repositories": repo_count}
+
+    async def _handle_installation_event(
+        self, event: str, action: str, payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        installation_id = optional_int((payload.get("installation") or {}).get("id"))
+        async with self._installation_lock:
+            if installation_id and event == "installation" and action in {"deleted", "suspend"}:
+                await self.store.disable_installation(installation_id, removed=action == "deleted")
+                return {"status": "synced"}
+            if installation_id and event == "installation_repositories" and action == "removed":
+                removed_ids = {int(repo["id"]) for repo in payload.get("repositories_removed", [])}
+                await self.store.disable_repositories(installation_id, removed_ids=removed_ids)
+                return {"status": "synced"}
+            if self.settings.is_configured:
+                return {"status": "synced", **await self._sync_installations()}
+        return {"status": "ignored", "reason": "installation_event"}
 
     async def list_repository_bindings(self) -> list[dict[str, Any]]:
         return await self.store.list_bindings()
@@ -354,36 +382,42 @@ class GitHubAutomationService:
         event: str,
         delivery_id: str,
         payload: dict[str, Any],
+        queued: bool = False,
     ) -> dict[str, Any]:
         if event == "ping":
             return {"status": "ok", "event": "ping"}
 
-        if event not in SUPPORTED_WEBHOOK_EVENTS:
+        if event not in WEBHOOK_EVENTS:
             return {"status": "ignored", "reason": "unsupported_event"}
 
+        if queued or not delivery_id:
+            return await self._handle_supported_webhook(event, delivery_id, payload, queued=queued)
+
+        first_seen = await self.store.mark_delivery_seen(
+            delivery_id,
+            event=event,
+            action=str(payload.get("action") or ""),
+            repository_full_name=str((payload.get("repository") or {}).get("full_name") or ""),
+        )
+        if not first_seen:
+            return {"status": "ignored", "reason": "duplicate_delivery"}
+        try:
+            result = await self._handle_supported_webhook(event, delivery_id, payload, queued=False)
+        except BaseException:
+            await self.store.forget_delivery_marker(delivery_id)
+            raise
+        if not delivery_was_processed(result):
+            await self.store.forget_delivery_marker(delivery_id)
+        return result
+
+    async def _handle_supported_webhook(
+        self, event: str, delivery_id: str, payload: dict[str, Any], *, queued: bool,
+    ) -> dict[str, Any]:
         action = str(payload.get("action") or "")
+        if event in INSTALLATION_EVENTS:
+            return await self._handle_installation_event(event, action, payload)
+
         repository = payload.get("repository") or {}
-        repository_full_name = str(repository.get("full_name") or "")
-
-        if delivery_id:
-            first_seen = await self.store.mark_delivery_seen(
-                delivery_id,
-                event=event,
-                action=action,
-                repository_full_name=repository_full_name,
-            )
-            if not first_seen:
-                return {"status": "ignored", "reason": "duplicate_delivery"}
-
-        if event in {"installation", "installation_repositories"}:
-            if self.settings.is_configured:
-                try:
-                    sync_result = await self.sync_installations()
-                    return {"status": "synced", **sync_result}
-                except Exception as exc:
-                    logger.warning("GitHub installation sync from webhook failed: %s", exc)
-            return {"status": "ignored", "reason": "installation_event"}
-
         sender = payload.get("sender") or {}
         if str(sender.get("type") or "").lower() == "bot":
             return {"status": "ignored", "reason": "bot_sender"}
@@ -393,7 +427,8 @@ class GitHubAutomationService:
             return {"status": "ignored", "reason": "missing_repository"}
 
         binding = await self.store.get_binding_by_repository_id(int(repository_id))
-        if binding is None or not binding.enabled:
+        installation_id = optional_int((payload.get("installation") or {}).get("id"))
+        if binding is None or not binding.enabled or (installation_id and binding.installation_id != installation_id):
             return {"status": "ignored", "reason": "repository_not_enabled"}
 
         if event in {"issues", "issue_comment"}:
@@ -403,8 +438,6 @@ class GitHubAutomationService:
                 return {"status": "ignored", "reason": "issue_comment_disabled"}
 
             subject = payload.get("issue") or {}
-            if subject.get("pull_request"):
-                return {"status": "ignored", "reason": "pull_request_comment"}
 
             if event == "issues" and not self._should_handle_issue_event(action, payload, binding.trigger_label):
                 return {"status": "ignored", "reason": "issue_not_triggered"}
@@ -415,19 +448,14 @@ class GitHubAutomationService:
         else:
             if not getattr(binding, "pr_review_comment_enabled", True):
                 return {"status": "ignored", "reason": "pr_review_comment_disabled"}
-            if not self._should_handle_review_comment_event(action, payload):
+            if not self._should_handle_review_comment_event(action, payload, binding.mention_triggers_json):
                 return {"status": "ignored", "reason": "review_comment_not_triggered"}
 
             subject = payload["pull_request"]
-            head = subject.get("head") or {}
-            branch = str(head.get("ref") or "")
-            if not branch:
-                return {"status": "ignored", "reason": "missing_pr_branch"}
-            if _head_repository(subject).casefold() != binding.full_name.casefold():
-                return {"status": "ignored", "reason": "fork_pull_request"}
             default_branch = repository.get("default_branch") or binding.default_branch
-            if branch in {default_branch, (subject.get("base") or {}).get("ref")}:
-                return {"status": "ignored", "reason": "protected_pr_branch"}
+            rejection = _pull_request_rejection(subject, binding.full_name, default_branch)
+            if rejection:
+                return {"status": "ignored", "reason": rejection}
 
         number = optional_int(subject.get("number"))
         if not number or number < 1:
@@ -437,23 +465,28 @@ class GitHubAutomationService:
 
         async with AsyncExitStack() as setup:
             claimed = await self._claim_task(
-                setup, binding.full_name, number, delivery_id=delivery_id, action=action,
-                wait=event != "issues",
+                setup, binding.full_name, number, action=action,
+                wait=event != "issues" and not queued,
             )
             if not claimed:
+                if queued and event != "issues":
+                    return {"status": "deferred", "blocked_by": (binding.full_name.casefold(), number)}
                 return {"status": "ignored", "reason": "duplicate_issue_task"}
             task_cleanup = setup.pop_all()
             try:
-                task_id = await self._submit_task(
+                result = await self._submit_task(
                     payload=payload, binding=binding, event=event, delivery_id=delivery_id,
-                    task_cleanup=task_cleanup,
+                    task_cleanup=task_cleanup, queued=queued,
                 )
             except BaseException:
                 await task_cleanup.aclose()
                 raise
 
-        await self._acknowledge_trigger(event, payload, binding, number)
-        return {"status": "submitted", "task_id": task_id}
+        if result["status"] != "submitted":
+            await task_cleanup.aclose()
+        else:
+            await self._acknowledge_trigger(event, payload, binding, number)
+        return result
 
     async def _claim_task(
         self,
@@ -461,7 +494,6 @@ class GitHubAutomationService:
         full_name: str,
         number: int,
         *,
-        delivery_id: str,
         action: str,
         wait: bool,
     ) -> bool:
@@ -470,7 +502,8 @@ class GitHubAutomationService:
             return False
         await lock.acquire()
         cleanup.callback(lock.release)
-        claim_id = delivery_id or uuid4().hex
+        full_name = full_name.casefold()
+        claim_id = uuid4().hex
         while not await self.store.try_claim_issue_task(
             full_name, number, delivery_id=claim_id, action=action, ttl_seconds=ISSUE_TASK_CLAIM_TTL_SECONDS,
         ):
@@ -496,16 +529,25 @@ class GitHubAutomationService:
             return "OWNER" in allowed
 
         # The issue's author_association describes its author, not the user who labeled or reopened it.
-        if "COLLABORATOR" not in allowed:
+        if not {"OWNER", "MEMBER", "COLLABORATOR"}.intersection(allowed):
             return False
         try:
             permission = await self.client.get_repository_permission(
                 installation_id=int(binding.installation_id), full_name=binding.full_name, username=sender,
             )
+            if permission not in {"admin", "write"}:
+                return False
+            if "COLLABORATOR" in allowed:
+                return True
+            owner = payload["repository"].get("owner") or {}
+            if owner.get("type") == "Organization":
+                role = await self.client.get_organization_membership_role(
+                    installation_id=int(binding.installation_id), organization=owner["login"], username=sender,
+                )
+                return (role == "admin" and "OWNER" in allowed) or (role in {"admin", "member"} and "MEMBER" in allowed)
         except Exception as exc:
             logger.warning("Could not verify GitHub trigger sender for %s: %s", binding.full_name, exc)
-            return False
-        return permission in {"admin", "write"}
+        return False
 
     async def _acknowledge_trigger(
         self, event: str, payload: dict[str, Any], binding: Any, number: int,
@@ -525,12 +567,15 @@ class GitHubAutomationService:
             logger.warning("Failed to acknowledge GitHub trigger for %s: %s", binding.full_name, exc)
 
     def _should_handle_issue_event(self, action: str, payload: dict[str, Any], trigger_label: str) -> bool:
+        issue = payload.get("issue") or {}
+        if issue.get("state") == "closed" or issue.get("pull_request"):
+            return False
         label = (trigger_label or self.settings.trigger_label or DEFAULT_TRIGGER_LABEL).lower()
         if action == "labeled":
             return str((payload.get("label") or {}).get("name") or "").lower() == label
         if action not in {"opened", "reopened"}:
             return False
-        labels = (payload.get("issue") or {}).get("labels") or []
+        labels = issue.get("labels") or []
         return any(str(item.get("name") or "").lower() == label for item in labels)
 
     def _should_handle_comment_event(
@@ -541,62 +586,60 @@ class GitHubAutomationService:
     ) -> bool:
         if action != "created":
             return False
-        body = str((payload.get("comment") or {}).get("body") or "").lower()
-        return any(trigger.lower() in body for trigger in load_mention_triggers(mention_triggers_json))
+        body = str((payload.get("comment") or {}).get("body") or "")
+        for trigger in load_mention_triggers(mention_triggers_json):
+            start = r"(?<!\S)" if trigger.startswith("/") else r"(?<![\w@/.-])"
+            if re.search(rf"{start}{re.escape(trigger)}(?![\w/@-]|\.[\w])", body, re.IGNORECASE):
+                return True
+        return False
 
     def _should_handle_review_comment_event(
         self,
         action: str,
         payload: dict[str, Any],
+        mention_triggers_json: str,
     ) -> bool:
         comment = payload.get("comment") or {}
         pull_request = payload.get("pull_request") or {}
         return (
-            action == "created"
-            and bool(comment.get("body"))
+            self._should_handle_comment_event(action, payload, mention_triggers_json)
             and bool(optional_int(comment.get("id")))
             and bool(pull_request.get("number"))
             and pull_request.get("state") != "closed"
         )
 
-    async def _fetch_issue_context(
+    async def _fetch_issue_comments(
         self,
         *,
         installation_id: int,
         full_name: str,
         issue_number: int,
-    ) -> dict[str, Any]:
-        context: dict[str, Any] = {
-            "comments": [],
-            "linked_pull_requests": [],
-        }
+    ) -> list[dict[str, str]]:
         try:
             comments = await self.client.list_issue_comments(
                 installation_id=installation_id,
                 full_name=full_name,
                 issue_number=issue_number,
+                limit=20,
             )
-            context["comments"] = [
+            return [
                 {
-                        "author": str((c.get("user") or {}).get("login") or ""),
+                    "author": str((c.get("user") or {}).get("login") or ""),
                     "body": str(c.get("body") or ""),
                     "created_at": str(c.get("created_at") or ""),
                 }
-                for c in comments[-20:]
+                for c in comments
             ]
         except Exception as exc:
             logger.warning("Failed to fetch issue comments for #%s: %s", issue_number, exc)
+            return []
 
+    async def _linked_pull_requests(self, **lookup: Any) -> list[dict[str, Any]]:
         try:
-            context["linked_pull_requests"] = await self.client.list_pull_requests_for_issue(
-                installation_id=installation_id,
-                full_name=full_name,
-                issue_number=issue_number,
-            )
+            return await self.client.list_pull_requests_for_issue(**lookup)
         except Exception as exc:
-            logger.warning("Failed to fetch linked PRs for #%s: %s", issue_number, exc)
-
-        return context
+            logger.warning("Failed to fetch linked PRs for #%s: %s", lookup["issue_number"], exc)
+            return []
 
     async def _submit_task(
         self,
@@ -606,7 +649,8 @@ class GitHubAutomationService:
         event: str,
         delivery_id: str,
         task_cleanup: AsyncExitStack,
-    ) -> str:
+        queued: bool,
+    ) -> dict[str, Any]:
         review = event == "pull_request_review_comment"
         subject = payload["pull_request"] if review else payload["issue"]
         number = int(subject["number"])
@@ -614,34 +658,57 @@ class GitHubAutomationService:
         default_branch = str(payload["repository"].get("default_branch") or binding.default_branch or "main")
         agent_name = resolve_catalog_agent_name(binding.agent_name, self.settings.default_agent, "default") or "default"
         issue_context = None
-        pull_request = subject if review else None
-
-        if not review:
-            issue_context = await self._fetch_issue_context(
-                installation_id=installation_id, full_name=binding.full_name, issue_number=number,
-            )
-            pull_request = _find_automation_pull_request(
-                issue_context["linked_pull_requests"], full_name=binding.full_name, issue_number=number,
+        pull_request = None
+        lookup = {"installation_id": installation_id, "full_name": binding.full_name}
+        if review or subject.get("pull_request"):
+            pull_request = await self.client.get_pull_request(**lookup, pull_request_number=number)
+            rejection = _pull_request_rejection(pull_request, binding.full_name, default_branch)
+            if rejection:
+                return {"status": "ignored", "reason": rejection}
+            if review and (
+                pull_request["head"]["ref"] != subject["head"]["ref"]
+                or (pull_request.get("base") or {}).get("ref") != (subject.get("base") or {}).get("ref")
+            ):
+                return {"status": "ignored", "reason": "pull_request_changed"}
+            subject = pull_request
+        else:
+            linked = await self._linked_pull_requests(**lookup, issue_number=number)
+            match_pr = dict(
+                full_name=binding.full_name, issue_number=number,
                 branch_prefix=_branch_prefix(binding), default_branch=default_branch,
             )
+            pull_request = _find_automation_pull_request(linked, **match_pr)
             if not pull_request:
                 # Older PRs can predate the closing reference.
-                open_pull_requests = await self.client.list_open_pull_requests(
-                    installation_id=installation_id, full_name=binding.full_name,
-                )
-                pull_request = _find_automation_pull_request(
-                    open_pull_requests, full_name=binding.full_name, issue_number=number,
-                    branch_prefix=_branch_prefix(binding), default_branch=default_branch,
-                )
-                if pull_request:
-                    issue_context["linked_pull_requests"].append(pull_request)
+                async with aclosing(self.client.iter_open_pull_request_pages(**lookup)) as pages:
+                    async for candidates in pages:
+                        pull_request = _find_automation_pull_request(candidates, **match_pr)
+                        if pull_request:
+                            break
             if pull_request:
-                await self._claim_task(
-                    task_cleanup, binding.full_name, int(pull_request["number"]),
-                    delivery_id=delivery_id, action=str(payload["action"]), wait=True,
-                )
+                pr_number = int(pull_request["number"])
+                if not await self._claim_task(
+                    task_cleanup, binding.full_name, pr_number,
+                    action=str(payload["action"]), wait=not queued,
+                ):
+                    return {"status": "deferred", "blocked_by": (binding.full_name.casefold(), pr_number)}
+                live_pr = await self.client.get_pull_request(**lookup, pull_request_number=pr_number)
+                pull_request = _find_automation_pull_request([live_pr], **match_pr)
+                linked = [pr for pr in linked if pr.get("number") != pr_number] + [live_pr]
+
+            issue_context = {
+                "comments": await self._fetch_issue_comments(**lookup, issue_number=number),
+                "linked_pull_requests": linked,
+            }
+
+        current_binding = await self.store.get_binding_by_repository_id(int(binding.repository_id))
+        if current_binding is None or not current_binding.enabled or current_binding.installation_id != installation_id:
+            return {"status": "ignored", "reason": "repository_not_enabled"}
 
         if pull_request:
+            rejection = _pull_request_rejection(pull_request, binding.full_name, current_binding.default_branch)
+            if rejection:
+                return {"status": "ignored", "reason": rejection}
             branch = str(pull_request["head"]["ref"])
             base_branch = str((pull_request.get("base") or {}).get("ref") or default_branch)
         else:
@@ -689,20 +756,11 @@ class GitHubAutomationService:
                         await self._post_status_comment(
                             context, body="Kai Agent could not finish this task. See the task status in the dashboard for details.",
                         )
-                    if workspace.backend == "local":
-                        from agent.modules.projects import get_project_workspace_service
-
-                        projects = get_project_workspace_service()
-                        owned = await projects.find_binding(task.workspace, thread_id=task.thread_id)
-                        if owned:
-                            await projects.checkpoint(owned.project_id, owned.project_workspace_id)
-                        await self._discard_local_worktree(full_name=binding.full_name, path=context.workspace_path)
-                        if owned:
-                            await projects.release_task_runtime(owned)
+                    await self._cleanup_task_workspace(workspace, task, full_name=binding.full_name)
                 finally:
                     await task_cleanup.aclose()
 
-            return await get_background_task_manager().submit(
+            task_id = await get_background_task_manager().submit(
                 request=prompt,
                 agent_name=agent_name,
                 workspace=workspace,
@@ -718,11 +776,34 @@ class GitHubAutomationService:
                 model=_model_name(binding),
                 task_timeout=DEFAULT_TASK_TIMEOUT,
                 max_retries=DEFAULT_MAX_RETRIES,
+                github_delivery_id=delivery_id if queued else None,
             )
+            return {"status": "submitted", "task_id": task_id}
         except BaseException:
-            if workspace.backend == "local":
-                await self._discard_local_worktree(full_name=binding.full_name, path=workspace.locator)
+            await self._discard_task_workspace(workspace, full_name=binding.full_name)
             raise
+
+    async def _cleanup_task_workspace(self, workspace: WorkspaceRef, task: BackgroundTask, *, full_name: str) -> None:
+        from agent.modules.projects import get_project_workspace_service
+
+        projects = get_project_workspace_service()
+        owned = await projects.find_binding(task.workspace, thread_id=task.thread_id)
+        if owned:
+            # Preserve unpublished changes before releasing the runtime.
+            await projects.checkpoint(owned.project_id, owned.project_workspace_id)
+        execution = owned.execution if owned else task.workspace or workspace
+        if workspace.backend != "local" and execution.backend == "local":
+            await discard_remote_workspace(workspace)
+            return
+        if workspace.backend == "local":
+            execution = workspace
+        if await self._discard_task_workspace(execution, full_name=full_name) and owned:
+            await projects.release_task_runtime(owned)
+
+    async def _discard_task_workspace(self, workspace: WorkspaceRef, *, full_name: str) -> bool:
+        if workspace.backend != "local":
+            return await discard_remote_workspace(workspace)
+        return await self._discard_local_worktree(full_name=full_name, path=workspace.locator)
 
     async def _task_workspace(self, task: BackgroundTask, context: GitHubTaskContext) -> WorkspaceRef:
         from agent.modules.projects import get_project_workspace_service
@@ -744,19 +825,21 @@ class GitHubAutomationService:
             await reset_remote_workspace(ref, initial_commit=context.initial_commit)
         task.workspace = ref
 
-    async def _discard_local_worktree(self, *, full_name: str, path: str | Path) -> None:
+    async def _discard_local_worktree(self, *, full_name: str, path: str | Path) -> bool:
         """Best-effort removal of a local task worktree."""
         try:
             await self.workspace_manager.discard_worktree(
                 full_name=full_name,
                 path=Path(path),
             )
+            return True
         except Exception as exc:
             logger.warning(
                 "Failed to discard worktree %s: %s",
                 path,
                 exc,
             )
+            return False
 
     def _notify_channel_for_binding(self, binding: Any) -> NotifyChannel | None:
         return self._notify_channel(
@@ -904,6 +987,23 @@ class GitHubAutomationService:
 def _head_repository(pull_request: dict[str, Any]) -> str:
     head = pull_request.get("head") or {}
     return str((head.get("repo") or {}).get("full_name") or "")
+
+
+def _pull_request_rejection(pull_request: dict[str, Any], full_name: str, default_branch: str) -> str:
+    if pull_request.get("state") != "open":
+        return "pull_request_closed"
+    branch = (pull_request.get("head") or {}).get("ref")
+    if not branch:
+        return "missing_pr_branch"
+    if _head_repository(pull_request).casefold() != full_name.casefold():
+        return "fork_pull_request"
+    base = pull_request.get("base") or {}
+    base_repo = base.get("repo") or {}
+    if str(base_repo.get("full_name") or full_name).casefold() != full_name.casefold():
+        return "unexpected_pr_repository"
+    if branch in {default_branch, base.get("ref"), base_repo.get("default_branch")}:
+        return "protected_pr_branch"
+    return ""
 
 
 def _find_automation_pull_request(

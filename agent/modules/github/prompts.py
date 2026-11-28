@@ -39,6 +39,14 @@ def build_agent_prompt(
     issue = payload["issue"]
     comment = payload.get("comment") or {}
     comment_body = str(comment.get("body") or "").strip()
+    if issue.get("pull_request"):
+        return _automation_prompt(context, [
+            f"Pull request: #{context.issue_number} {context.issue_title}",
+            f"Pull request URL: {context.issue_url}",
+            "",
+            "Trigger comment:",
+            comment_body,
+        ])
     issue_body = str(issue.get("body") or "").strip()
 
     data = [

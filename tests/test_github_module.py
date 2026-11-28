@@ -51,6 +51,7 @@ class FakeClient:
         self.linked_pull_requests: list[dict] = []
         self.open_pull_requests: list[dict] = []
         self.get_repository_permission = AsyncMock(return_value="none")
+        self.get_organization_membership_role = AsyncMock(return_value="")
         self.installations = [
             {"id": 10, "account": {"login": "octo", "type": "Organization"}}
         ]
@@ -94,8 +95,8 @@ class FakeClient:
     async def list_pull_requests_for_issue(self, **kwargs):
         return list(self.linked_pull_requests)
 
-    async def list_open_pull_requests(self, **kwargs):
-        return self.open_pull_requests
+    async def iter_open_pull_request_pages(self, **kwargs):
+        yield self.open_pull_requests
 
     async def get_pull_request(self, *, pull_request_number, **kwargs):
         pull_requests = [*self.open_pull_requests, review_comment_payload()["pull_request"]]
@@ -118,6 +119,9 @@ class FakeStore:
     async def mark_delivery_seen(self, *args, **kwargs) -> bool:
         return self.first_seen
 
+    async def forget_delivery_marker(self, delivery_id):
+        pass
+
     async def try_claim_issue_task(self, *args, **kwargs) -> bool:
         self.claims.append((args, kwargs))
         if isinstance(self.claim_ok, list):
@@ -132,6 +136,12 @@ class FakeStore:
 
     async def upsert_installation(self, installation):
         self.installations.append(installation)
+
+    async def remove_unlisted_installations(self, installation_ids):
+        pass
+
+    async def disable_repositories(self, installation_id, **kwargs):
+        pass
 
     async def upsert_repository(self, repository, **kwargs):
         self.repositories.append((repository, kwargs))
@@ -265,7 +275,7 @@ def review_comment_payload(**overrides):
         "comment": {
             "id": 123,
             "author_association": "COLLABORATOR",
-            "body": "Please handle the None case here.",
+            "body": "@k41-agent Please handle the None case here.",
             "path": "agent/example.py",
             "line": 42,
             "diff_hunk": "@@ -39,7 +39,7 @@",
@@ -753,7 +763,7 @@ async def test_review_comments_on_same_pr_run_in_order_and_reply_to_thread(tmp_p
     event = "pull_request_review_comment"
     await service.handle_webhook(event=event, delivery_id="first", payload=review_comment_payload())
     follow_up = review_comment_payload()
-    follow_up["comment"].update(id=456, in_reply_to_id="123", body="Also cover the empty input.")
+    follow_up["comment"].update(id=456, in_reply_to_id="123", body="@k41-agent Also cover the empty input.")
     queued = asyncio.create_task(service.handle_webhook(event=event, delivery_id="second", payload=follow_up))
     await asyncio.sleep(0)
     assert not queued.done()
@@ -788,6 +798,7 @@ async def test_review_comment_ignores_fork_pull_request(tmp_path: Path) -> None:
     payload = review_comment_payload(
         pull_request={
             "number": 2,
+            "state": "open",
             "title": "Fix failing test",
             "html_url": "https://github.com/octo/example/pull/2",
             "head": {
@@ -806,6 +817,216 @@ async def test_review_comment_ignores_fork_pull_request(tmp_path: Path) -> None:
     )
 
     assert result == {"status": "ignored", "reason": "fork_pull_request"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", ["Looks good", "/k410", "https://example.test/k41", "@k41-agent-extra"])
+async def test_review_comments_require_a_standalone_trigger(tmp_path, body):
+    service = make_service(tmp_path, FakeStore(binding()))
+    payload = review_comment_payload()
+    payload["comment"]["body"] = body
+
+    result = await service.handle_webhook(event="pull_request_review_comment", delivery_id="review", payload=payload)
+
+    assert result == {"status": "ignored", "reason": "review_comment_not_triggered"}
+    assert not service.workspace_manager.prepared
+
+
+@pytest.mark.asyncio
+async def test_review_comment_checks_live_pr_state_under_claim(tmp_path):
+    store = FakeStore(binding())
+    service = make_service(tmp_path, store)
+    payload = review_comment_payload()
+
+    async def live_pr(**kwargs):
+        assert store.claims
+        return dict(payload["pull_request"], state="closed")
+
+    service.client.get_pull_request = live_pr
+    result = await service.handle_webhook(event="pull_request_review_comment", delivery_id="review", payload=payload)
+
+    assert result == {"status": "ignored", "reason": "pull_request_closed"}
+    assert store.released_claims == [("octo/example", 2)]
+    assert not service.workspace_manager.prepared
+
+
+@pytest.mark.asyncio
+async def test_pr_conversation_mention_updates_the_existing_branch(tmp_path, monkeypatch):
+    manager = FakeTaskManager()
+    monkeypatch.setattr("agent.modules.github.service.get_background_task_manager", lambda: manager)
+    service = make_service(tmp_path, FakeStore(binding()))
+    payload = issue_comment_payload()
+    payload["issue"].update(number=2, pull_request={"url": "https://api.github.com/repos/octo/example/pulls/2"})
+
+    result = await service.handle_webhook(event="issue_comment", delivery_id="conversation", payload=payload)
+
+    assert result["status"] == "submitted"
+    assert service.workspace_manager.prepared[0]["branch"] == "k41/default/issue-7-delivery"
+    submission = manager.submissions[0]
+    assert "Pull request: #2" in submission["request"]
+    await submission["completion_hook"](BackgroundTask(result="Done"))
+    assert service.client.comments[0]["issue_number"] == 2
+    assert not service.client.pull_requests
+    await submission["cleanup_hook"](BackgroundTask())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role, allowed", [("member", True), ("", False)])
+async def test_org_member_labeling_another_users_issue_requires_membership(tmp_path, role, allowed):
+    service = make_service(tmp_path, FakeStore(binding(allowed_author_associations_json='["OWNER", "MEMBER"]')))
+    payload = issue_payload(sender={"login": "reviewer"})
+    payload["repository"]["owner"] = {"type": "Organization", "login": "octo"}
+    service.client.get_repository_permission.return_value = "write"
+    service.client.get_organization_membership_role.return_value = role
+
+    assert await service._is_trigger_authorized("issues", payload, service.store.binding) is allowed
+
+
+@pytest.mark.asyncio
+async def test_closed_issue_label_does_not_submit_a_task(tmp_path):
+    service = make_service(tmp_path, FakeStore(binding()))
+    payload = issue_payload(action="labeled", label={"name": "k41-agent"})
+    payload["issue"]["state"] = "closed"
+
+    result = await service.handle_webhook(event="issues", delivery_id="closed", payload=payload)
+
+    assert result["reason"] == "issue_not_triggered"
+    assert not service.workspace_manager.prepared
+
+
+@pytest.mark.asyncio
+async def test_persisted_delivery_survives_restart_and_stale_claim(github_store_db, tmp_path):
+    from agent.modules.github.models import GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db.session import get_async_session
+
+    session = await get_async_session()
+    async with session:
+        session.add(GitHubRepositoryBinding(
+            repository_id=100, installation_id=10, full_name="octo/example", enabled=True,
+        ))
+        await session.commit()
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    delivery = dict(event="issue_comment", delivery_id="queued", payload=issue_comment_payload())
+    await service.webhook_queue.enqueue(**delivery)
+    await service.webhook_queue.enqueue(**delivery)
+    assert await store.try_claim_issue_task("octo/example", 7, delivery_id="old", action="opened", ttl_seconds=7200)
+
+    class CapturingManager(FakeTaskManager):
+        async def submit(self, **kwargs):
+            await super().submit(**kwargs)
+            submitted.set()
+            return "task-1"
+
+    submitted = asyncio.Event()
+    manager = CapturingManager()
+    restarted = make_service(tmp_path, store)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("agent.modules.github.service.get_background_task_manager", lambda: manager)
+        await restarted.webhook_queue.start()
+        try:
+            await asyncio.wait_for(submitted.wait(), timeout=3)
+            assert [task["github_delivery_id"] for task in manager.submissions] == ["queued"]
+            await manager.submissions[0]["cleanup_hook"](BackgroundTask())
+        finally:
+            await restarted.webhook_queue.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_task_submission_consumes_delivery_in_the_same_transaction(github_store_db, tmp_path):
+    from agent.modules.agent_runtime.repository import BackgroundTaskRepository
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.modules.workspaces import workspace_ref_from_local_path
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    await service.webhook_queue.enqueue(event="issues", delivery_id="queued", payload=issue_payload())
+    repository = BackgroundTaskRepository()
+    fields = dict(
+        request="Review task", agent_name="default", working_dir=None, notify_platform="", notify_external_id="",
+        notify_channel_id="", status="pending", result="", error="", created_at=1, started_at=None, completed_at=None,
+        github_delivery_id="queued",
+        workspace=workspace_ref_from_local_path(str(tmp_path), metadata={"workspace_kind": "github_task"}),
+    )
+
+    await repository.upsert(task_id="first", thread_id="first", **fields)
+    assert await store.ready_deliveries(limit=4, active=set()) == []
+    with pytest.raises(RuntimeError, match="no longer pending"):
+        await repository.upsert(task_id="retry", thread_id="retry", **fields)
+    assert [task["task_id"] for task in await repository.list()] == ["first"]
+
+
+@pytest.mark.asyncio
+async def test_delivery_can_be_redelivered_after_a_repository_was_disabled(github_store_db, tmp_path):
+    from agent.modules.github.repository import GitHubRepositoryStore
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    delivery = dict(event="issues", delivery_id="queued", payload=issue_payload())
+    await service.webhook_queue.enqueue(**delivery)
+    pending, = await store.ready_deliveries(limit=4, active=set())
+    await service.webhook_queue._process(pending)
+
+    await service.webhook_queue.enqueue(**delivery)
+    assert [item.delivery_id for item in await store.ready_deliveries(limit=4, active=set())] == ["queued"]
+
+
+@pytest.mark.asyncio
+async def test_delivery_waits_for_linked_pr_claim_without_blocking_other_issues(github_store_db, tmp_path):
+    from datetime import timedelta
+
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db.base import utcnow
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    for delivery_id in ("waiting", "follow-up"):
+        await service.webhook_queue.enqueue(event="issue_comment", delivery_id=delivery_id, payload=issue_comment_payload())
+    other = issue_comment_payload()
+    other["issue"]["number"] = 8
+    await service.webhook_queue.enqueue(event="issue_comment", delivery_id="other", payload=other)
+    await store.try_claim_issue_task("octo/example", 2, delivery_id="claim", action="created", ttl_seconds=7200)
+    await store.defer_delivery("waiting", seconds=0, blocked_by=("octo/example", 2))
+
+    options = dict(limit=4, active=set(), claim_cutoff=utcnow() - timedelta(hours=2))
+    assert [item.delivery_id for item in await store.ready_deliveries(**options)] == ["other"]
+    await store.release_issue_task_claim("octo/example", 2, delivery_id="claim")
+    assert [item.delivery_id for item in await store.ready_deliveries(**options)] == ["waiting", "other"]
+
+
+@pytest.mark.asyncio
+async def test_removed_repository_and_installation_disable_only_matching_bindings(github_store_db, tmp_path):
+    from agent.modules.github.models import GitHubInstallation, GitHubRepositoryBinding
+    from agent.modules.github.repository import GitHubRepositoryStore
+    from agent.shared.infrastructure.db.session import get_async_session
+    from sqlalchemy import select
+
+    session = await get_async_session()
+    async with session:
+        session.add(GitHubInstallation(installation_id=10, account_login="octo"))
+        for repo_id, installation_id in [(100, 10), (101, 10), (102, 11)]:
+            session.add(GitHubRepositoryBinding(
+                repository_id=repo_id, installation_id=installation_id, full_name=f"octo/repo-{repo_id}", enabled=True,
+            ))
+        await session.commit()
+
+    store = GitHubRepositoryStore()
+    service = make_service(tmp_path, store)
+    await service.handle_webhook(event="installation_repositories", delivery_id="remove", payload={
+        "action": "removed", "installation": {"id": 10}, "repositories_removed": [{"id": 100}, {"id": 102}],
+    })
+    assert not (await store.get_binding_by_repository_id(100)).enabled
+    assert (await store.get_binding_by_repository_id(101)).enabled
+    await service.handle_webhook(event="installation", delivery_id="delete", payload={
+        "action": "deleted", "installation": {"id": 10},
+    })
+    assert not (await store.get_binding_by_repository_id(101)).enabled
+    assert (await store.get_binding_by_repository_id(102)).enabled
+    session = await get_async_session()
+    async with session:
+        assert await session.scalar(select(GitHubInstallation)) is None
 
 
 @pytest.mark.asyncio
@@ -911,7 +1132,7 @@ async def test_submit_repository_task_uses_repository_settings(
     assert "github_webhook_repository_id" not in submission
 
 
-def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> None:
+def test_github_migration_upgrades_bindings_and_legacy_delivery_records(tmp_path: Path) -> None:
     from sqlalchemy import create_engine, inspect, text
 
     from agent.modules.github.migrations import migrate_github_tables
@@ -927,6 +1148,11 @@ def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> Non
                     "id INTEGER PRIMARY KEY, repository_id INTEGER NOT NULL)"
                 )
             )
+            conn.execute(text(
+                "CREATE TABLE github_webhook_deliveries ("
+                "id INTEGER PRIMARY KEY, delivery_id VARCHAR(255), repository_full_name VARCHAR(255))"
+            ))
+            conn.execute(text("INSERT INTO github_webhook_deliveries (id, delivery_id) VALUES (1, 'legacy')"))
     finally:
         engine.dispose()
 
@@ -937,6 +1163,11 @@ def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> Non
     try:
         inspector = inspect(engine)
         columns = {column["name"] for column in inspector.get_columns("github_repository_bindings")}
+        with engine.connect() as conn:
+            legacy = conn.execute(text(
+                "SELECT payload_json, subject_number, attempts FROM github_webhook_deliveries WHERE delivery_id='legacy'"
+            )).one()
+        assert legacy == (None, 0, 0)
     finally:
         engine.dispose()
 
@@ -1193,7 +1424,7 @@ async def test_publish_task_result_opens_pr_when_diff_exists(tmp_path: Path) -> 
         workspace_path=tmp_path,
     )
     task = BackgroundTask(result=(
-        '<publish_metadata>{"outcome":"ready_for_pr","commit_message":"feat: add validation",'
+        'Validation is ready.\n<publish_metadata>{"outcome":"ready_for_pr","commit_message":"feat: add validation",'
         '"pr_title":"Add input validation","pr_body":"Validate inputs before saving."}</publish_metadata>\nDone'
     ))
 
@@ -1205,6 +1436,7 @@ async def test_publish_task_result_opens_pr_when_diff_exists(tmp_path: Path) -> 
     assert client.pull_requests[0]["title"] == "Add input validation"
     assert client.pull_requests[0]["body"] == "Closes #7\n\nValidate inputs before saving.\n"
     assert "publish_metadata" not in task.result
+    assert "Validation is ready." in task.result
     assert "Pull request:" in task.result
 
 
@@ -1266,6 +1498,74 @@ async def test_remote_review_workspace_checks_out_pr_head_and_tracks_changes(mon
     assert not await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
     assert await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
     assert await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["clone", "checkout"])
+async def test_remote_workspace_is_deleted_when_preparation_fails(monkeypatch, stage):
+    from agent.modules import workspaces
+    from agent.modules.github.workspace_helpers import prepare_workspace_for_binding
+
+    ref = workspaces.WorkspaceRef(backend="daytona", locator="sandbox")
+    clone = AsyncMock(side_effect=RuntimeError("clone failed")) if stage == "clone" else AsyncMock(return_value=ref)
+    delete = AsyncMock()
+    monkeypatch.setattr(workspaces, "create_workspace_backend", AsyncMock(return_value=ref))
+    monkeypatch.setattr(workspaces, "attach_github_repository_to_daytona_workspace", clone)
+    monkeypatch.setattr(workspaces, "get_workspace_lifecycle_manager", AsyncMock(return_value=SimpleNamespace(delete_workspace=delete)))
+    monkeypatch.setattr(
+        "agent.modules.github.workspace_helpers._remote_git_output", AsyncMock(side_effect=RuntimeError("checkout failed")),
+    )
+
+    with pytest.raises(RuntimeError, match=f"{stage} failed"):
+        await prepare_workspace_for_binding(
+            binding(workspace_backend="daytona"), workspace_manager=None, client=FakeClient(), branch="topic",
+        )
+
+    delete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submission_fails", [True, False])
+async def test_remote_task_deletes_sandbox_after_submit_failure_or_checkpoint(tmp_path, monkeypatch, submission_fails):
+    from agent.modules import workspaces
+
+    workspace = workspaces.WorkspaceRef(backend="modal", locator="sandbox", metadata={
+        "branch": "topic", "base_branch": "main", "initial_commit": INITIAL_COMMIT,
+    })
+    monkeypatch.setattr("agent.modules.github.service.prepare_workspace_for_binding", AsyncMock(return_value=workspace))
+    events = []
+
+    async def checkpoint(*args):
+        events.append("checkpoint")
+
+    async def delete():
+        events.append("delete")
+
+    async def release(*args):
+        events.append("release")
+
+    projects = SimpleNamespace(
+        find_binding=AsyncMock(return_value=SimpleNamespace(project_id=1, project_workspace_id=2, execution=workspace)),
+        checkpoint=checkpoint, release_task_runtime=release,
+    )
+    monkeypatch.setattr("agent.modules.projects.get_project_workspace_service", lambda: projects)
+    monkeypatch.setattr(workspaces, "get_workspace_lifecycle_manager", AsyncMock(return_value=SimpleNamespace(delete_workspace=delete)))
+    manager = FakeTaskManager()
+    if submission_fails:
+        manager.submit = AsyncMock(side_effect=RuntimeError("submit failed"))
+    monkeypatch.setattr("agent.modules.github.service.get_background_task_manager", lambda: manager)
+    service = make_service(tmp_path, FakeStore(binding()))
+    delivery = dict(event="issues", delivery_id="sandbox-task", payload=issue_payload())
+
+    if submission_fails:
+        with pytest.raises(RuntimeError, match="submit failed"):
+            await service.handle_webhook(**delivery)
+        assert events == ["delete"]
+    else:
+        await service.handle_webhook(**delivery)
+        await manager.submissions[0]["cleanup_hook"](BackgroundTask(workspace=workspace, status=TaskStatus.FAILED))
+        assert events == ["checkpoint", "delete", "release"]
+    assert service.store.released_claims == [("octo/example", 7)]
 
 
 @pytest.mark.asyncio

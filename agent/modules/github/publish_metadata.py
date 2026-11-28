@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from agent.modules.github.client import GITHUB_TITLE_LIMIT
 
-_METADATA_BLOCK = re.compile(r"\s*<publish_metadata>\s*(.*?)\s*</publish_metadata>\s*", re.DOTALL)
+_METADATA_BLOCK = re.compile(r"<publish_metadata>\s*(.*?)\s*</publish_metadata>", re.DOTALL)
 _CLOSING_REFERENCE = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[:\s]+"
     r"((?:[\w.-]+/[\w.-]+)?#\d+|https://github\.com/[\w.-]+/[\w.-]+/issues/\d+)",
@@ -23,10 +23,10 @@ class PublishMetadata:
 
 
 def parse_publish_metadata(result: str) -> tuple[PublishMetadata, str]:
-    match = _METADATA_BLOCK.match(result)
+    match = _METADATA_BLOCK.search(result)
     if match is None:
         return PublishMetadata(), result.strip()
-    summary = result[match.end():].strip()
+    summary = "\n\n".join(part for part in (result[:match.start()].strip(), result[match.end():].strip()) if part)
     try:
         data = json.loads(match[1])
     except (ValueError, RecursionError):

@@ -39,7 +39,7 @@ class GitHubWorkspaceManager:
         return self.root / owner / repo
 
     def _lock_for(self, full_name: str) -> asyncio.Lock:
-        return self._repo_locks.setdefault(full_name, asyncio.Lock())
+        return self._repo_locks.setdefault(full_name.casefold(), asyncio.Lock())
 
     async def ensure_shared_checkout(
         self,
@@ -49,7 +49,8 @@ class GitHubWorkspaceManager:
     ) -> Path:
         repo_path = self.repository_path(full_name)
         repo_url = f"https://github.com/{full_name}.git"
-        await self._ensure_base_clone(repo_path=repo_path, repo_url=repo_url, token=token)
+        async with self._lock_for(full_name):
+            await self._ensure_base_clone(repo_path=repo_path, repo_url=repo_url, token=token)
         return repo_path
 
     async def _ensure_base_clone(
