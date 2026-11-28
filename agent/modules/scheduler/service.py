@@ -2,7 +2,6 @@ import logging
 import asyncio
 import pickle
 import uuid
-from contextlib import aclosing
 from html import escape as escape_html
 from typing import Any
 
@@ -13,9 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from agent.modules.agent_runtime import (
     SessionManager,
-    application_event,
     get_chat_stream_manager,
     run_agent_protocol_stream,
+    run_idle_stream,
 )
 from agent.modules.notifications import send_notification as _send_notification
 from agent.modules.workspaces import WorkspaceBinding
@@ -181,32 +180,24 @@ async def _record_run_finish(run_id: str, **kwargs: Any) -> None:
 
 async def _run_scheduled_agent(*, thread_id: str, **params: Any) -> str:
     """Publish live events for a direct run and return its notification text."""
-    response = ""
-    failure: Exception | None = None
-
-    async def stream(**stream_params):
-        nonlocal response, failure
-        try:
-            async with aclosing(run_agent_protocol_stream(**stream_params)) as events:
-                async for event in events:
-                    projected = application_event(event)
-                    if projected and projected.get("type") == "final":
-                        response = str(projected.get("content") or "")
-                    yield event
-        except Exception as exc:
-            failure = exc
-            raise
-
-    session = await get_chat_stream_manager().start_if_idle(
-        thread_id, {"thread_id": thread_id, **params}, run_fn=stream,
+    result = await run_idle_stream(
+        thread_id,
+        {"thread_id": thread_id, **params},
+        run_fn=run_agent_protocol_stream,
+        stream_manager=get_chat_stream_manager(),
     )
-    if session is None:
+    if result is None:
         raise RuntimeError("The scheduled conversation is already running.")
-    await session.task
+    if result.cancelled:
+        raise asyncio.CancelledError("Chat execution stopped.")
     # Run history needs the same failure that the stream manager delivers to subscribers.
-    if failure is not None:
-        raise failure
-    return response
+    if result.exception is not None:
+        raise result.exception
+    if result.error is not None:
+        raise RuntimeError(
+            str(result.error.get("message") or result.error.get("content") or "Scheduled task failed.")
+        )
+    return result.final_text
 
 
 async def execute_scheduled_task(

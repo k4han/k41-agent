@@ -7,12 +7,14 @@ while buffering generated stream events for client reconnection.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import tempfile
 from bisect import bisect_right
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing, asynccontextmanager, nullcontext
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, AsyncGenerator
 from uuid import uuid4
 
@@ -30,6 +32,7 @@ from agent.shared.infrastructure.errors import (
     friendly_agent_error_message,
     find_exception as _find_exception,
 )
+from agent.shared.thread_ids import resolve_thread_id
 
 if TYPE_CHECKING:
     from agent.modules.tools import PermissionMode
@@ -174,6 +177,7 @@ class ChatStreamSession:
         self.message_queue = message_queue
         self._queued_message = queued_message
         self._outcome = "failed"
+        self.exception: BaseException | None = None
 
     def start(self, *, on_done: Callable[[ChatStreamSession], None] | None = None) -> None:
         """Start the agent stream execution in a background task."""
@@ -223,6 +227,7 @@ class ChatStreamSession:
             await self._push_error_event({"type": "error", "content": "Chat execution stopped."})
             raise
         except BaseException as exc:
+            self.exception = exc
             recursion_exc = _find_exception(exc, GraphRecursionError)
             if recursion_exc is not None:
                 logger.warning("Recursion limit reached for thread %s", self.thread_id)
@@ -480,6 +485,7 @@ class ChatStreamManager:
         Wait for the previous execution to stop before starting its replacement.
         Cancelling a waiting request must not interrupt the old run's cleanup.
         """
+        thread_id = resolve_thread_id(thread_id)
         self._ensure_open()
         async with self._lock_thread(thread_id):
             self._ensure_open()
@@ -505,8 +511,10 @@ class ChatStreamManager:
         self, thread_id: str, params: dict[str, Any], run_fn: Any = None, *, queue_owner: str | None = None,
     ) -> ChatStreamSession | None:
         """Admit a system run without superseding a user's execution."""
+        from agent.bootstrap.container import get_active_container
         from agent.modules.agent_runtime import get_active_session_registry, ThreadMutationConflictError
 
+        thread_id = resolve_thread_id(thread_id)
         self._ensure_open()
         async with self._lock_thread(thread_id):
             self._ensure_open()
@@ -514,7 +522,12 @@ class ChatStreamManager:
             if existing and existing.task and not existing.task.done():
                 return None
             try:
-                with get_active_session_registry().reserve_thread_mutation(thread_id, require_idle=True):
+                reservation = (
+                    get_active_session_registry().reserve_thread_mutation(thread_id, require_idle=True)
+                    if get_active_container() is not None
+                    else nullcontext()
+                )
+                with reservation:
                     queue = self._message_queue(thread_id, queue_owner)
                     return self._start_session(thread_id, params, run_fn, queue=queue)
             except ThreadMutationConflictError:
@@ -543,6 +556,7 @@ class ChatStreamManager:
         return queue
 
     def message_queue_snapshot(self, thread_id: str, owner: str) -> dict[str, Any]:
+        thread_id = resolve_thread_id(thread_id)
         return (self._message_queue(thread_id, owner) or ChatMessageQueue(thread_id, owner)).snapshot()
 
     async def enqueue_message(
@@ -551,6 +565,7 @@ class ChatStreamManager:
     ) -> dict[str, Any]:
         from agent.modules.agent_runtime.runner import _normalize_chat_attachments
 
+        thread_id = resolve_thread_id(thread_id)
         normalized = await asyncio.to_thread(_normalize_chat_attachments, attachments) if attachments else []
         message = QueuedChatMessage(message_id, text.strip(), normalized)
         async with self._lock_thread(thread_id):
@@ -571,6 +586,7 @@ class ChatStreamManager:
     async def change_queued_message(
         self, thread_id: str, owner: str, message_id: str, revision: int, *, text: str | None = None,
     ) -> dict[str, Any]:
+        thread_id = resolve_thread_id(thread_id)
         async with self._lock_thread(thread_id):
             queue = self._require_message_queue(thread_id, owner)
             message = queue.editable(message_id, revision)
@@ -586,6 +602,7 @@ class ChatStreamManager:
         self, thread_id: str, owner: str, message_id: str, revision: int,
         *, permission_mode: PermissionMode | None = None,
     ) -> dict[str, Any]:
+        thread_id = resolve_thread_id(thread_id)
         async with self._lock_thread(thread_id):
             self._ensure_open()
             queue = self._require_message_queue(thread_id, owner)
@@ -628,13 +645,14 @@ class ChatStreamManager:
             raise ChatQueueConflict(str(exc)) from exc
 
     def pause_message_queue(self, thread_id: str) -> bool:
-        queue = self._message_queues.get(thread_id)
+        queue = self._message_queues.get(resolve_thread_id(thread_id))
         if queue is not None:
             queue.pause()
             return bool(queue.messages or queue.run_id)
         return False
 
     async def discard_message_queue(self, thread_id: str) -> None:
+        thread_id = resolve_thread_id(thread_id)
         async with self._lock_thread(thread_id):
             queue = self._message_queues.pop(thread_id, None)
             session = self._sessions.get(thread_id)
@@ -645,7 +663,7 @@ class ChatStreamManager:
 
     async def get_session(self, thread_id: str) -> ChatStreamSession | None:
         """Retrieve an active stream session for a thread, if any exists."""
-        return self._sessions.get(thread_id)
+        return self._sessions.get(resolve_thread_id(thread_id))
 
     async def remove_session(self, thread_id: str, session: ChatStreamSession | None = None) -> None:
         """Remove a session on the manager's event loop.
@@ -655,6 +673,7 @@ class ChatStreamManager:
         cleanup from deleting a newly created session for the same thread
         (e.g. user cancelled then immediately sent a new message).
         """
+        thread_id = resolve_thread_id(thread_id)
         target = session if session is not None else self._sessions.get(thread_id)
         if target is not None:
             self._remove_session(thread_id, target)
@@ -674,6 +693,89 @@ class ChatStreamManager:
             self._message_queues.clear()
 
 
+@dataclass
+class StreamRunResult:
+    """Outcome collected from consuming a ChatStreamSession via application_event."""
+
+    session: ChatStreamSession
+    final_text: str = ""
+    message_chunks: list[str] = field(default_factory=list)
+    error: dict[str, Any] | None = None
+    exception: BaseException | None = None
+    interrupted: bool = False
+    waiting_for_input: bool = False
+    cancelled: bool = False
+
+    @property
+    def text(self) -> str:
+        return self.final_text or "".join(self.message_chunks)
+
+
+async def run_idle_stream(
+    thread_id: str,
+    params: dict[str, Any],
+    *,
+    run_fn: Any = None,
+    on_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+    stream_manager: ChatStreamManager | None = None,
+) -> StreamRunResult | None:
+    """Run an idle thread through ChatStreamManager and project application events.
+
+    Returns ``None`` when the thread already has an active session or thread mutation.
+    """
+    manager = stream_manager or get_chat_stream_manager()
+    session = await manager.start_if_idle(
+        thread_id, params, run_fn=run_fn or run_agent_protocol_stream,
+    )
+    if session is None:
+        return None
+
+    result = StreamRunResult(session=session)
+    try:
+        async with aclosing(session.subscribe()) as events:
+            async for event in events:
+                if event.get("type") == "event":
+                    method = event.get("method")
+                    event_params = event.get("params") or {}
+                    data = event_params.get("data")
+                    if (
+                        method == "lifecycle"
+                        and not event_params.get("namespace")
+                        and isinstance(data, dict)
+                        and data.get("event") == "interrupted"
+                    ):
+                        result.interrupted = True
+                projected = application_event(event)
+                if projected is None:
+                    continue
+                event_type = str(projected.get("type") or "")
+                content = projected.get("content")
+                if event_type == "message" and isinstance(content, str):
+                    result.message_chunks.append(content)
+                elif event_type == "final" and isinstance(content, str):
+                    result.final_text = content
+                elif event_type in {"user_input_request", "browser_handoff_request", "plan_review_request"}:
+                    result.waiting_for_input = True
+                elif event_type == "error":
+                    result.error = projected
+                if on_event is not None:
+                    maybe_awaitable = on_event(projected)
+                    if inspect.isawaitable(maybe_awaitable):
+                        await maybe_awaitable
+    except BaseException:
+        if not session.done:
+            session.cancel(force=True)
+        if session.task is not None:
+            await asyncio.gather(session.task, return_exceptions=True)
+        raise
+
+    if session.task is not None:
+        await asyncio.gather(session.task, return_exceptions=True)
+        result.cancelled = session.task.cancelled()
+    result.exception = session.exception
+    return result
+
+
 def get_chat_stream_manager(container=None) -> ChatStreamManager:
     """Return container-scoped chat stream manager."""
     from agent.bootstrap.container import require_active_container
@@ -684,5 +786,7 @@ def get_chat_stream_manager(container=None) -> ChatStreamManager:
 __all__ = [
     "ChatStreamSession",
     "ChatStreamManager",
+    "StreamRunResult",
     "get_chat_stream_manager",
+    "run_idle_stream",
 ]

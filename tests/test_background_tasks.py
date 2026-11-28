@@ -75,6 +75,7 @@ async def _wait_for_thread_title(thread_id: str, title: str) -> dict:
 
 @pytest.mark.asyncio
 async def test_background_task_publishes_one_v3_stream(background_task_db, monkeypatch):
+    from agent.modules.agent_runtime.chat_stream_manager import get_chat_stream_manager
     from agent.modules.agent_runtime.protocol import application_event
 
     async def application_updates(**kwargs):
@@ -89,8 +90,10 @@ async def test_background_task_publishes_one_v3_stream(background_task_db, monke
     task = await _wait_for_task_status(manager, task_id, "completed")
 
     assert task["result"] == "answer"
-    assert {name for name, _ in published} == {"agent", "task", "done"}
-    events = [event for name, event in published if name == "agent"]
+    assert {name for name, _ in published} == {"task", "done"}
+    session = await get_chat_stream_manager().get_session(task["thread_id"])
+    assert session is not None
+    events = [event async for event in session.subscribe()]
     assert all(event["type"] == "event" for event in events)
     assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
     assert [update["type"] for event in events if (update := application_event(event))] == ["message", "final"]
@@ -690,8 +693,13 @@ async def test_background_task_admission_failure_finishes_and_cleans_up(
     assert task["completed_at"] is not None
     assert any(event["event"] == "done" and event["data"]["task"]["status"] == status for event in events)
     if failure == "workspace":
-        assert any(event["event"] == "agent" and event["data"]["params"]["data"].get("code") == "workspace_switching" for event in events)
-        error = next(event["data"] for event in events if event["event"] == "agent")
+        from agent.modules.agent_runtime.chat_stream_manager import get_chat_stream_manager
+
+        session = await get_chat_stream_manager().get_session(task["thread_id"])
+        assert session is not None
+        session_events = [event async for event in session.subscribe()]
+        assert any(event["params"]["data"].get("code") == "workspace_switching" for event in session_events)
+        error = next(event for event in session_events if event["params"]["data"].get("code") == "workspace_switching")
         assert error["seq"] == 1
         assert error["event_id"].endswith(":1")
     notified.assert_awaited_once_with(manager._tasks[task_id])

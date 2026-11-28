@@ -822,3 +822,73 @@ async def test_shutdown_rejects_new_runs_and_waits_for_cleanup(stream_manager):
     ]
     assert session._event_log.closed
     await stream_manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_run_idle_stream_collects_events_and_returns_none_when_busy(stream_manager):
+    from agent.modules.agent_runtime.chat_stream_manager import run_idle_stream
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    seen_events: list[dict] = []
+
+    async def run(**params):
+        started.set()
+        yield _wire_event({"type": "tool_call", "name": "read", "args": {"path": "x.py"}})
+        await release.wait()
+        yield _wire_event({"type": "message", "content": "ok"})
+        yield _wire_event({"type": "final", "content": "ok"})
+
+    task = asyncio.create_task(
+        run_idle_stream(
+            "idle-test",
+            {"user_input": "hi"},
+            run_fn=run,
+            on_event=seen_events.append,
+            stream_manager=stream_manager,
+        )
+    )
+    await asyncio.wait_for(started.wait(), timeout=1)
+    assert await run_idle_stream("idle-test", {"user_input": "second"}, run_fn=run, stream_manager=stream_manager) is None
+    release.set()
+    result = await asyncio.wait_for(task, timeout=1)
+
+    assert result is not None
+    assert result.text == "ok"
+    assert result.final_text == "ok"
+    assert result.error is None
+    assert [item["type"] for item in seen_events] == ["tool_call", "message", "final"]
+    await stream_manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_run_idle_stream_cancels_session_when_callback_raises(stream_manager):
+    from agent.modules.agent_runtime.chat_stream_manager import run_idle_stream
+
+    cancelled = asyncio.Event()
+
+    async def run(**params):
+        try:
+            yield _wire_event({"type": "tool_call", "name": "read", "args": {"path": "x.py"}})
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    def failing_callback(event):
+        raise RuntimeError("callback failed")
+
+    with pytest.raises(RuntimeError, match="callback failed"):
+        await run_idle_stream(
+            "idle-callback-error",
+            {"user_input": "hi"},
+            run_fn=run,
+            on_event=failing_callback,
+            stream_manager=stream_manager,
+        )
+
+    await asyncio.wait_for(cancelled.wait(), timeout=1)
+    session = await stream_manager.get_session("idle-callback-error")
+    assert session is not None
+    assert session.done
+    await stream_manager.shutdown()

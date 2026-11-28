@@ -226,14 +226,14 @@ def test_telegram_run_params_use_private_chat_context() -> None:
 
 @pytest.mark.asyncio
 async def test_telegram_streaming_edits_status_and_sends_final(monkeypatch) -> None:
-    import agent.modules.agent_runtime as runtime
+    import agent.modules.agent_runtime.runner as runner_module
     from agent.modules.channels.telegram.streaming import handle_streaming_response
 
     async def fake_run_agent_stream(**params):
         yield {"type": "tool_call", "name": "read", "args": {"path": "a.txt"}}
         yield {"type": "final", "content": "**Done**"}
 
-    monkeypatch.setattr(runtime, "run_agent_stream", fake_run_agent_stream)
+    monkeypatch.setattr(runner_module, "run_agent_stream", fake_run_agent_stream)
 
     message = DummyMessage("hello")
     await handle_streaming_response(message, {"user_input": "hello"})
@@ -246,7 +246,7 @@ async def test_telegram_streaming_edits_status_and_sends_final(monkeypatch) -> N
 
 @pytest.mark.asyncio
 async def test_telegram_streaming_reports_provider_error(monkeypatch) -> None:
-    import agent.modules.agent_runtime as runtime
+    import agent.modules.agent_runtime.runner as runner_module
     from agent.modules.channels.telegram.streaming import handle_streaming_response
 
     class FakeRateLimitError(Exception):
@@ -256,7 +256,7 @@ async def test_telegram_streaming_reports_provider_error(monkeypatch) -> None:
         raise FakeRateLimitError("429 too many requests")
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr(runtime, "run_agent_stream", failing_run_agent_stream)
+    monkeypatch.setattr(runner_module, "run_agent_stream", failing_run_agent_stream)
 
     message = DummyMessage("hello")
     await handle_streaming_response(message, {"user_input": "hello"})

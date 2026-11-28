@@ -2072,8 +2072,8 @@ export function ChatPage() {
   };
 
   let sessionEventRevision = 0;
-  // Runs started outside the chat stream manager (e.g. channel messages) answer a reconnect with
-  // an empty stream; retrying them on every session update would loop until the run ends.
+  // Sessions that answer a reconnect with an empty stream (e.g. finished before reconnect)
+  // are remembered so subsequent session updates do not loop retrying reconnect.
   const streamlessSessionIds = new Set<string>();
   const reconnectToSession = async (session: ActiveSession) => {
     if (streaming() || threadData()?.thread_id !== session.thread_id

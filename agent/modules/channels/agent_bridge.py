@@ -1,13 +1,19 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from collections import deque
 from collections.abc import Sequence
 from typing import Any
 
-from agent.modules.agent_runtime import build_run_params
+from agent.modules.agent_runtime import (
+    ChatStreamManager,
+    SessionManager,
+    build_run_params,
+    get_chat_stream_manager,
+    run_agent_protocol_stream,
+    run_idle_stream,
+)
 from agent.modules.agents import resolve_catalog_agent_name
 from agent.modules.channels.contracts import InboundMessage, OutboundMessage
 from agent.modules.workflows import DEFAULT_WORKING_DIR
@@ -18,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 STATUS_EDIT_INTERVAL_SECONDS = 1.0
 MAX_VISIBLE_TOOL_CALLS = 8
+BUSY_CHANNEL_MESSAGE = (
+    "A response is already running for this conversation. Please wait for it to finish."
+)
 
 
 def format_status_text(tools_called: Sequence[str], total_tool_calls: int = 0) -> str:
@@ -76,12 +85,28 @@ def build_channel_run_params(
     )
 
 
-async def stream_agent_response(message: InboundMessage, params: dict[str, Any]) -> None:
+def _resolve_stream_manager(stream_manager: ChatStreamManager | None) -> tuple[ChatStreamManager, bool]:
+    if stream_manager is not None:
+        return stream_manager, False
+    try:
+        return get_chat_stream_manager(), False
+    except RuntimeError:
+        from agent.bootstrap.container import get_active_container
+
+        if get_active_container() is not None:
+            raise
+        return ChatStreamManager(), True
+
+
+async def stream_agent_response(
+    message: InboundMessage,
+    params: dict[str, Any],
+    *,
+    stream_manager: ChatStreamManager | None = None,
+) -> None:
     if message.reply is None:
         logger.warning("Cannot stream response for %s without reply callback.", message.platform)
         return
-
-    from agent.modules.agent_runtime import run_agent_stream
 
     try:
         status_target = await message.reply(
@@ -93,70 +118,95 @@ async def stream_agent_response(message: InboundMessage, params: dict[str, Any])
 
     tools_called = deque(maxlen=MAX_VISIBLE_TOOL_CALLS)
     total_tool_calls = 0
-    final_response = ""
-    message_chunks: list[str] = []
-    waiting_for_input = False
     last_status_edit_at = 0.0
 
+    thread_id = str(
+        params.get("thread_id")
+        or SessionManager.make_thread_id(message.platform, message.user_id, message.channel_id)
+    )
+    stream_params = {**params, "thread_id": thread_id}
+
+    async def on_event(projected: dict[str, Any]) -> None:
+        nonlocal total_tool_calls, last_status_edit_at
+        if str(projected.get("type") or "") != "tool_call":
+            return
+        tool_name = str(projected.get("name") or "unknown")
+        args = projected.get("args", {})
+        arg_str = str(args) if args else ""
+        if len(arg_str) > 50:
+            arg_str = arg_str[:47] + "..."
+
+        tools_called.append(f"{tool_name}({arg_str})")
+        total_tool_calls += 1
+
+        now = time.monotonic()
+        should_edit = (
+            total_tool_calls == 1
+            or now - last_status_edit_at >= STATUS_EDIT_INTERVAL_SECONDS
+        )
+        if not should_edit:
+            return
+
+        try:
+            await message.reply(
+                OutboundMessage(
+                    format_status_text(tools_called, total_tool_calls),
+                    mode="plain",
+                    update_target=status_target,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to update channel status for %s: %s", message.platform, exc)
+        last_status_edit_at = now
+
+    manager, owns_manager = _resolve_stream_manager(stream_manager)
     try:
-        async for event in run_agent_stream(**params):
-            event_type = str(event.get("type") or "")
-            if event_type == "tool_call":
-                tool_name = str(event.get("name") or "unknown")
-                args = event.get("args", {})
-                arg_str = str(args) if args else ""
-                if len(arg_str) > 50:
-                    arg_str = arg_str[:47] + "..."
-
-                tools_called.append(f"{tool_name}({arg_str})")
-                total_tool_calls += 1
-
-                now = time.monotonic()
-                should_edit = (
-                    total_tool_calls == 1
-                    or now - last_status_edit_at >= STATUS_EDIT_INTERVAL_SECONDS
-                )
-                if not should_edit:
-                    continue
-
-                await message.reply(
-                    OutboundMessage(
-                        format_status_text(tools_called, total_tool_calls),
-                        mode="plain",
-                        update_target=status_target,
-                    )
-                )
-                last_status_edit_at = now
-            elif event_type == "message":
-                content = event.get("content")
-                if isinstance(content, str):
-                    message_chunks.append(content)
-            elif event_type == "final":
-                content = event.get("content")
-                if isinstance(content, str):
-                    final_response = content
-            elif event_type in {"user_input_request", "browser_handoff_request"}:
-                waiting_for_input = True
-    except asyncio.CancelledError:
-        raise
-    except BaseException as exc:
-        logger.exception("Agent stream failed for %s message.", message.platform)
-        agent_error = classify_agent_error(exc)
+        result = await run_idle_stream(
+            thread_id,
+            stream_params,
+            run_fn=run_agent_protocol_stream,
+            on_event=on_event,
+            stream_manager=manager,
+        )
+    finally:
+        if owns_manager:
+            await manager.shutdown()
+    if result is None:
         await message.reply(
             OutboundMessage(
-                agent_error.message,
+                BUSY_CHANNEL_MESSAGE,
                 mode="plain",
                 update_target=status_target,
             )
         )
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-            raise
+        return
+
+    if result.error is not None or result.cancelled or result.exception is not None:
+        if result.error is not None:
+            error_text = str(
+                result.error.get("message")
+                or result.error.get("content")
+                or "Execution failed."
+            )
+        elif result.cancelled:
+            error_text = "Chat execution stopped."
+        else:
+            error_text = classify_agent_error(result.exception).message
+        await message.reply(
+            OutboundMessage(
+                error_text,
+                mode="plain",
+                update_target=status_target,
+            )
+        )
+        if isinstance(result.exception, (KeyboardInterrupt, SystemExit)):
+            raise result.exception
         return
 
     await message.reply(
         OutboundMessage(
-            final_response or "".join(message_chunks) or (
-                "Waiting for your input." if waiting_for_input else "No response."
+            result.text or (
+                "Waiting for your input." if result.waiting_for_input else "No response."
             ),
             mode="markdown",
             update_target=status_target,

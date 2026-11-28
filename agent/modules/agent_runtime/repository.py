@@ -155,7 +155,7 @@ class BackgroundTaskRepository:
         session = await get_async_session()
         async with session:
             if github_delivery_id:
-                from agent.modules.github.repository import consume_webhook_delivery
+                from agent.modules.github import consume_webhook_delivery
 
                 await consume_webhook_delivery(session, github_delivery_id, github_delivery_token, normalized_task_id)
             stmt = select(BackgroundTaskRecord).where(

@@ -1,93 +1,54 @@
-import logging
-import asyncio
-import time
-from collections import deque
-from collections.abc import Sequence
+from __future__ import annotations
 
+import logging
+from typing import Any
+
+from agent.modules.channels.agent_bridge import (
+    MAX_VISIBLE_TOOL_CALLS,
+    STATUS_EDIT_INTERVAL_SECONDS,
+    format_status_text,
+    stream_agent_response,
+)
+from agent.modules.channels.contracts import InboundMessage, OutboundMessage
 from agent.modules.channels.telegram.sender import send_telegram_response
-from agent.shared.infrastructure.errors import classify_agent_error
 
 logger = logging.getLogger(__name__)
 
-STATUS_EDIT_INTERVAL_SECONDS = 1.0
-MAX_VISIBLE_TOOL_CALLS = 8
+_format_status_text = format_status_text
 
 
-def _format_status_text(tools_called: Sequence[str], total_tool_calls: int = 0) -> str:
-    if not tools_called:
-        return "Processing..."
-
-    tools_ui = "\n".join(f"- {tool}" for tool in tools_called)
-    hidden_count = total_tool_calls - len(tools_called)
-    if hidden_count > 0:
-        tools_ui = f"- {hidden_count} earlier tool call(s)\n{tools_ui}"
-    return f"Processing...\n{tools_ui}"
-
-
-async def handle_streaming_response(message, params) -> None:
+async def handle_streaming_response(message: Any, params: dict[str, Any]) -> None:
     """Handle agent execution and stream UI updates for tool calls to Telegram."""
-    from agent.modules.agent_runtime import run_agent_stream
-
-    status_text = _format_status_text([])
-    try:
-        status_msg = await message.answer(status_text)
-    except Exception as e:
-        logger.error("Failed to send initial status: %s", e)
-        return
-
-    tools_called = deque(maxlen=MAX_VISIBLE_TOOL_CALLS)
-    total_tool_calls = 0
-    final_response = ""
-    last_status_edit_at = 0.0
-
-    try:
-        async for event in run_agent_stream(**params):
-            if event["type"] == "tool_call":
-                tool_name = event["name"]
-                args = event.get("args", {})
-                arg_str = str(args) if args else ""
-                if len(arg_str) > 50:
-                    arg_str = arg_str[:47] + "..."
-
-                tools_called.append(f"{tool_name}({arg_str})")
-                total_tool_calls += 1
-
-                now = time.monotonic()
-                should_edit = (
-                    total_tool_calls == 1
-                    or now - last_status_edit_at >= STATUS_EDIT_INTERVAL_SECONDS
-                )
-                if not should_edit:
-                    continue
-
-                new_text = _format_status_text(tools_called, total_tool_calls)
-
-                try:
-                    await status_msg.edit_text(new_text)
-                    last_status_edit_at = now
-                except Exception as e:
-                    logger.warning("Failed to edit status message: %s", e)
-
-            elif event["type"] == "final":
-                final_response = event["content"]
-    except asyncio.CancelledError:
-        raise
-    except BaseException as exc:
-        logger.exception("Agent stream failed for Telegram message.")
-        agent_error = classify_agent_error(exc)
+    async def reply(outbound: OutboundMessage) -> Any:
+        if outbound.update_target is None:
+            return await message.answer(outbound.text)
+        if outbound.mode == "plain" and (
+            outbound.text == "Processing..." or outbound.text.startswith("Processing...\n-")
+        ):
+            try:
+                await outbound.update_target.edit_text(outbound.text)
+            except Exception as exc:
+                logger.warning("Failed to edit status message: %s", exc)
+            return outbound.update_target
         await send_telegram_response(
             message,
-            status_msg,
-            agent_error.message,
-            mode="plain",
+            outbound.update_target,
+            outbound.text,
+            mode=outbound.mode,
         )
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-            raise
-        return
+        return outbound.update_target
 
-    await send_telegram_response(
-        message,
-        status_msg,
-        final_response or "No response.",
-        mode="markdown",
+    from_user = getattr(message, "from_user", None)
+    chat = getattr(message, "chat", None)
+    chat_type = getattr(chat, "type", None)
+    chat_type_value = getattr(chat_type, "value", str(chat_type)) if chat_type is not None else "private"
+    inbound = InboundMessage(
+        platform="telegram",
+        user_id=str(getattr(from_user, "id", "") or ""),
+        channel_id=str(getattr(chat, "id", "") or ""),
+        text=str(getattr(message, "text", "") or params.get("user_input") or ""),
+        is_private=chat_type_value == "private",
+        raw=message,
+        reply=reply,
     )
+    await stream_agent_response(inbound, params)

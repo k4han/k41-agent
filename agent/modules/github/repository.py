@@ -461,7 +461,7 @@ class GitHubRepositoryStore:
             return row is not None
 
     async def recover_expired_deliveries(self) -> list[dict[str, Any]]:
-        from agent.modules.agent_runtime.models import BackgroundTaskRecord
+        from agent.modules.agent_runtime import BackgroundTaskRecord
 
         delivery = GitHubWebhookDelivery
         task = BackgroundTaskRecord
@@ -748,6 +748,7 @@ async def consume_webhook_delivery(session, delivery_id: str, token: str, task_i
 
 __all__ = [
     "GitHubRepositoryStore",
+    "consume_webhook_delivery",
     "get_github_repository_store",
     "load_allowed_skills",
     "load_allowed_tools",

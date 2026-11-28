@@ -531,3 +531,32 @@ async def test_schedule_task_tool_stores_the_conversation_browser_owner(monkeypa
         })
         await schedule_module.schedule_task.coroutine("Open a page.", "date", {"run_date": "x"}, runtime)
         assert captured["browser_owner_id"] == expected
+
+
+@pytest.mark.asyncio
+async def test_run_scheduled_agent_raises_cancelled_when_stream_session_cancelled(
+    isolated_container,
+    monkeypatch,
+):
+    import asyncio
+    from agent.modules.scheduler import service as scheduler_service
+
+    started = asyncio.Event()
+
+    async def hanging_protocol_stream(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+        yield {}  # pragma: no cover
+
+    monkeypatch.setattr(scheduler_service, "run_agent_protocol_stream", hanging_protocol_stream)
+
+    task = asyncio.create_task(
+        scheduler_service._run_scheduled_agent(thread_id="sched_test:1", user_input="run")
+    )
+    await asyncio.wait_for(started.wait(), timeout=2)
+    session = await isolated_container.chat_stream_manager.get_session("sched_test:1")
+    assert session is not None
+    session.cancel(force=True)
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=2)

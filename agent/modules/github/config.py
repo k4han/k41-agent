@@ -233,7 +233,11 @@ def get_github_settings(*, fresh_enabled: bool = False) -> GitHubSettings:
         default_backend = DEFAULT_WORKSPACE_BACKEND
 
     return GitHubSettings(
-        enabled=config.get_bool("channels.github.enabled", False, fresh=fresh_enabled),
+        enabled=(
+            config.get_bool("channels.github.enabled", False, fresh=True)
+            if fresh_enabled
+            else config.get_bool("channels.github.enabled", False)
+        ),
         app_id=_platform_value(GITHUB_APP_ID_ENV_VAR, "channels.github.app_id"),
         app_slug=_platform_value(GITHUB_APP_SLUG_ENV_VAR, "channels.github.app_slug"),
         private_key=_platform_value(

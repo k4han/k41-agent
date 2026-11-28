@@ -54,7 +54,9 @@ from agent.shared.thread_ids import SessionManager
 from agent.modules.agent_runtime.chat_stream_manager import (
     ChatStreamManager,
     ChatStreamSession,
+    StreamRunResult,
     get_chat_stream_manager,
+    run_idle_stream,
 )
 from agent.modules.agent_runtime.chat_message_queue import ChatQueueConflict, ChatQueueTurn
 from agent.modules.agent_runtime.protocol import (
@@ -122,9 +124,11 @@ __all__ = [
     "track_active_session",
     "ChatStreamManager",
     "ChatStreamSession",
+    "StreamRunResult",
     "ChatQueueConflict",
     "ChatQueueTurn",
     "get_chat_stream_manager",
+    "run_idle_stream",
     "protocol_event",
     "annotate_delegation_results",
     "copy_delegated_history",

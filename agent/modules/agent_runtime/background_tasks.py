@@ -25,7 +25,7 @@ from agent.modules.agent_runtime.active_sessions import (
     current_session_id_var,
     get_active_session_registry,
 )
-from agent.modules.agent_runtime.protocol import EventSequence, application_event, protocol_event
+from agent.modules.agent_runtime.protocol import application_event, protocol_event
 from agent.modules.notifications import send_notification as _send_notification
 from agent.modules.notifications import background_scope, report_failure
 from agent.modules.workspaces import (
@@ -117,7 +117,6 @@ class BackgroundTask:
     max_retries: int = 0
     retry_count: int = 0
     _async_task: asyncio.Task | None = field(default=None, repr=False)
-    _event_sequence: EventSequence = field(default_factory=EventSequence, repr=False)
 
     def elapsed_seconds(self) -> float:
         """Return elapsed time since creation."""
@@ -233,7 +232,7 @@ class BackgroundTaskManager:
             ]
             owned_github_tasks = set()
             if github_task_ids:
-                from agent.modules.github.repository import get_github_repository_store
+                from agent.modules.github import get_github_repository_store
 
                 owned_github_tasks = await get_github_repository_store().owned_delivery_task_ids(github_task_ids)
             new_tasks: dict[str, BackgroundTask] = {}
@@ -490,7 +489,6 @@ class BackgroundTaskManager:
 
         task.status = TaskStatus.RUNNING
         task.started_at = time.time()
-        task._event_sequence = EventSequence()
         try:
             await self._persist_task(task)
         except Exception as exc:
@@ -504,7 +502,7 @@ class BackgroundTaskManager:
 
         async def stream(**stream_params):
             nonlocal retrying, failure, cleanup_ran, terminal_persisted
-            task._event_sequence = EventSequence(stream_params.get("_run_id"))
+            stream_run_id = stream_params.get("_run_id")
             # Track one active session for the whole task lifecycle so the
             # dashboard running state stays stable through the agent run, the
             # completion hook (e.g. GitHub push/PR publishing), and cleanup.
@@ -523,9 +521,8 @@ class BackgroundTaskManager:
                     timeout = task.task_timeout if task.task_timeout and task.task_timeout > 0 else None
                     async with asyncio.timeout(timeout):
                         async for event in self._iter_streamed_task(
-                            task, run_fn, stream_run_id=task._event_sequence.run_id,
+                            task, run_fn, stream_run_id=stream_run_id,
                         ):
-                            self._publish_protocol_event(task, event)
                             projected = application_event(event)
                             if projected is not None:
                                 event_type = str(projected.get("type") or "")
@@ -573,7 +570,6 @@ class BackgroundTaskManager:
                     failure = exc
                     task.error = f"Task timed out after {task.task_timeout}s"
                     error_payload = {"type": "error", "content": task.error}
-                    self._publish_error_event(task, error_payload)
                     yield protocol_event("custom:k41", {**error_payload, "projection": "ui"})
                     logger.error(
                         "Background task %s timed out after %d retries.",
@@ -583,7 +579,6 @@ class BackgroundTaskManager:
                 except asyncio.CancelledError:
                     task.status = TaskStatus.CANCELLED
                     task.error = "Task was cancelled."
-                    self._publish_error_event(task, {"type": "error", "content": task.error})
                     logger.info("Background task %s was cancelled.", task.task_id)
                     raise
                 except BaseException as exc:
@@ -624,7 +619,6 @@ class BackgroundTaskManager:
                         "code": error_code,
                         "content": error_message,
                     }
-                    self._publish_error_event(task, error_payload)
                     yield protocol_event("custom:k41", {**error_payload, "projection": "ui"})
                     logger.error(
                         "Background task %s failed: %s",
@@ -815,7 +809,7 @@ class BackgroundTaskManager:
 
         async with aclosing(
             run_fn(
-                _run_id=stream_run_id or task._event_sequence.run_id,
+                **({"_run_id": stream_run_id} if stream_run_id else {}),
                 user_input=task.request,
                 thread_id=task.thread_id,
                 agent_name=task.agent_name,
@@ -1025,14 +1019,6 @@ class BackgroundTaskManager:
         excess = len(completed) - MAX_COMPLETED_TASKS
         for task in completed[:excess]:
             self._tasks.pop(task.task_id, None)
-
-    def _publish_error_event(self, task: BackgroundTask, event: dict[str, Any]) -> None:
-        self._publish_protocol_event(task, protocol_event(
-            "custom:k41", {**event, "projection": "ui"},
-        ))
-
-    def _publish_protocol_event(self, task: BackgroundTask, event: dict[str, Any]) -> None:
-        self._publish_event(task.thread_id, "agent", task._event_sequence.stamp(event))
 
     def _publish_task_event(self, task: BackgroundTask) -> None:
         self._publish_event(task.thread_id, "task", {"task": task.to_dict()})
