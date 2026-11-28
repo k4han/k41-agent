@@ -1,5 +1,6 @@
 from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String, Text, UniqueConstraint
 
+from agent.modules.github.config import DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS_JSON
 from agent.shared.infrastructure.db import BaseModel, utcnow
 
 
@@ -33,6 +34,8 @@ class GitHubRepositoryBinding(BaseModel):
     issue_label_enabled = Column(Boolean, default=True, nullable=False)
     issue_comment_enabled = Column(Boolean, default=True, nullable=False)
     pr_review_comment_enabled = Column(Boolean, default=True, nullable=False)
+    allowed_author_associations_json = Column(Text, nullable=False, default=DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS_JSON)
+    close_issue_on_merge = Column(Boolean, default=True, nullable=False)
     repository_instructions = Column(Text, nullable=False, default="")
     provider_name = Column(String(255), nullable=False, default="")
     model_name = Column(String(255), nullable=False, default="")

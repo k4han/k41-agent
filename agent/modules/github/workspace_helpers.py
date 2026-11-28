@@ -1,22 +1,17 @@
-"""Helpers for preparing GitHub workspaces across different backends.
-
-This module provides unified workspace preparation for GitHub automation,
-supporting local, Daytona, and Modal backends. It also provides remote
-git operations (commit, push) for non-local backends.
-"""
+"""Prepare GitHub task workspaces and run backend-managed sandbox Git operations."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
+import re
 import shlex
 from typing import TYPE_CHECKING
 
+from agent.modules.github.workspace import git_push_args
 from agent.modules.workspaces import WorkspaceRef, github_git_auth_args, workspace_ref_from_local_path
 
 if TYPE_CHECKING:
     from agent.modules.github.client import GitHubAppClient
-    from agent.modules.github.config import GitHubSettings
     from agent.modules.github.models import GitHubRepositoryBinding
     from agent.modules.github.workspace import GitHubWorkspaceManager
 
@@ -28,20 +23,15 @@ async def prepare_workspace_for_binding(
     *,
     workspace_manager: GitHubWorkspaceManager,
     client: GitHubAppClient,
-    settings: GitHubSettings,
     branch: str,
     default_branch: str | None = None,
     existing_branch: bool = False,
 ) -> WorkspaceRef:
     """Prepare a workspace based on the binding's backend choice.
 
-    For local backspaces, uses the existing GitHubWorkspaceManager to clone
-    to the local filesystem. For Daytona/Modal backends, uses the
-    github_clone adapter to clone inside the sandbox.
+    Local tasks use worktrees and remote tasks clone into their own sandbox.
 
-    When ``existing_branch`` is True, the workspace is prepared by checking
-    out the existing branch (for review comment tasks). Otherwise, a new
-    branch is created from the default branch (for issue tasks).
+    Existing PR tasks start from the head branch. New PR tasks start from the base branch.
 
     Returns a WorkspaceRef ready to be passed to BackgroundTaskManager.
     """
@@ -52,7 +42,8 @@ async def prepare_workspace_for_binding(
         backend = "local"
 
     installation_id = int(getattr(binding, "installation_id", 0) or 0)
-    token = await client.get_installation_token(installation_id)
+    repository_id = int(binding.repository_id)
+    token = await client.get_repository_read_token(installation_id, repository_id)
 
     if backend == "local":
         workspace = await _prepare_local_workspace(
@@ -63,14 +54,23 @@ async def prepare_workspace_for_binding(
             default_branch=default_branch,
             existing_branch=existing_branch,
         )
-
     else:
         workspace = await _prepare_remote_workspace(
-            binding=binding, backend=backend, client=client, token=token,
-            branch=branch, default_branch=default_branch,
+            binding=binding, backend=backend, token=token,
+            branch=branch, default_branch=default_branch, existing_branch=existing_branch,
         )
+        checkout_branch = branch if existing_branch else workspace.metadata["base_branch"]
+        tracking_ref = f"refs/remotes/origin/{checkout_branch}"
+        initial_commit = await _remote_git_output(
+            workspace,
+            shlex.join(["git", "checkout", "--quiet", "--detach", tracking_ref])
+            + " && git rev-parse --verify HEAD",
+        )
+        if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", initial_commit):
+            raise RuntimeError("Git did not return a starting commit for the task workspace.")
+        workspace.metadata["initial_commit"] = initial_commit
     workspace.metadata["workspace_kind"] = "github_task"
-    workspace.metadata["repository_id"] = int(getattr(binding, "repository_id", 0) or 0)
+    workspace.metadata["repository_id"] = repository_id
     workspace.metadata["default_branch"] = str(getattr(binding, "default_branch", "main") or "main")
     return workspace
 
@@ -108,6 +108,7 @@ async def _prepare_local_workspace(
             "installation_id": int(getattr(binding, "installation_id", 0) or 0),
             "branch": prepared.branch,
             "base_branch": prepared.base_branch,
+            "initial_commit": prepared.initial_commit,
         },
     )
 
@@ -116,10 +117,10 @@ async def _prepare_remote_workspace(
     *,
     binding: GitHubRepositoryBinding,
     backend: str,
-    client: GitHubAppClient,
     token: str,
     branch: str,
     default_branch: str | None = None,
+    existing_branch: bool = False,
 ) -> WorkspaceRef:
     """Clone repository inside a cloud sandbox and return WorkspaceRef."""
     from agent.modules.workspaces import (
@@ -131,10 +132,11 @@ async def _prepare_remote_workspace(
         get_workspace_backend_registry,
     )
 
+    base_branch = default_branch or binding.default_branch or "main"
     selection = GitHubRepositorySelection(
         repository_id=int(getattr(binding, "repository_id", 0) or 0),
         full_name=binding.full_name,
-        default_branch=default_branch or binding.default_branch or "main",
+        default_branch=branch if existing_branch else base_branch,
         installation_id=int(getattr(binding, "installation_id", 0) or 0),
         token=token,
     )
@@ -169,7 +171,7 @@ async def _prepare_remote_workspace(
     metadata["repository_full_name"] = binding.full_name
     metadata["installation_id"] = int(getattr(binding, "installation_id", 0) or 0)
     metadata["branch"] = branch
-    metadata["base_branch"] = default_branch or binding.default_branch or "main"
+    metadata["base_branch"] = base_branch
     return WorkspaceRef(
         backend=ref.backend,
         locator=ref.locator,
@@ -192,85 +194,76 @@ async def _create_modal_workspace(label: str) -> WorkspaceRef:
     return await create_workspace_backend(MODAL_BACKEND, label=label)
 
 
-async def remote_has_changes(ref: WorkspaceRef) -> bool:
-    """Check if there are uncommitted changes in a remote workspace."""
-    from agent.modules.workspaces import get_workspace_change_inspector
+async def _remote_git_output(ref: WorkspaceRef, command: str) -> str:
+    from agent.modules.workspaces import create_workspace_runtime_backend
 
-    inspector = await get_workspace_change_inspector(ref)
-    changes = await inspector.changes()
-    return bool(changes.get("changes"))
-
-
-async def remote_commit_all(ref: WorkspaceRef, message: str) -> None:
-    """Stage all changes and commit in a remote workspace."""
-    from agent.modules.workspaces import get_workspace_command_executor
-
-    executor = await get_workspace_command_executor(ref)
-    await executor.execute("git config user.email 'bot@k41-agent.local'")
-    await executor.execute("git config user.name 'Kai Agent'")
-    await executor.execute("git add -A")
-    result = await executor.execute(f"git commit -m '{_escape_shell(message)}'")
-    if result.exit_code != 0 and "nothing to commit" not in (result.output or ""):
-        logger.warning("Git commit returned non-zero: %s", result.output)
-
-
-async def remote_push_branch(
-    ref: WorkspaceRef,
-    branch: str,
-    token: str,
-) -> None:
-    """Push branch to remote in a remote workspace."""
-    from agent.modules.workspaces import get_workspace_command_executor
-
-    executor = await get_workspace_command_executor(ref)
-    result = await executor.execute(" && ".join(_remote_push_commands(ref, branch, token)))
+    backend = await create_workspace_runtime_backend(ref)
+    result = await backend.execute(command)
     if result.exit_code != 0:
-        logger.warning("Git push returned non-zero: %s", result.output)
+        raise RuntimeError(f"Git command failed in the task workspace: {result.output.strip()}")
+    return result.output.partition("\n[stderr]:")[0].strip()
 
 
-async def remote_publish_branch(ref: WorkspaceRef, message: str, branch: str, token: str) -> None:
+async def remote_has_changes(ref: WorkspaceRef, *, initial_commit: str = "") -> bool:
+    state = await _remote_git_output(
+        ref, "status=$(git status --porcelain) && "
+        "if [ -n \"$status\" ]; then printf 'dirty\\n'; else git rev-parse --verify HEAD; fi",
+    )
+    return state == "dirty" or bool(initial_commit and state != initial_commit)
+
+
+async def reset_remote_workspace(ref: WorkspaceRef, *, initial_commit: str) -> None:
+    from agent.modules.workspaces import get_workspace_command_executor
+
+    executor = await get_workspace_command_executor(ref)
+    checkout = shlex.join(["git", "-c", "core.hooksPath=/dev/null", "checkout", "--detach", "--force", initial_commit])
+    result = await executor.execute(f"{checkout} && git clean -ffdx -e .k41-agent/", timeout=120)
+    if result.exit_code != 0:
+        raise RuntimeError(f"Failed to reset the task workspace: {result.output.strip()}")
+
+
+async def remote_publish_branch(
+    ref: WorkspaceRef, message: str, branch: str, token: str, *, expected_head: str = "",
+) -> None:
     """Commit and push under one managed mutation and checkpoint."""
     from agent.modules.workspaces import get_workspace_command_executor
 
     executor = await get_workspace_command_executor(ref)
+    commit = shlex.join([
+        "git", "-c", "user.email=bot@k41-agent.local", "-c", "user.name=Kai Agent",
+        "-c", "core.hooksPath=/dev/null", "commit", "-m", message,
+    ])
     commands = [
-        "git config user.email 'bot@k41-agent.local'",
-        "git config user.name 'Kai Agent'",
         "git add -A",
-        "(git diff --cached --quiet || git commit -m " + shlex.quote(message) + ")",
-        *_remote_push_commands(ref, branch, token),
+        f"(git diff --cached --quiet || {commit})",
     ]
-    result = await executor.execute(" && ".join(commands), timeout=180)
-    if result.exit_code != 0:
-        raise RuntimeError("Git commit/push failed: " + (result.output or ""))
-    if result.persistence and not result.persistence["saved"]:
-        logger.warning("Published branch has unsaved project changes: %s", result.persistence.get("message", ""))
-
-
-def _remote_push_commands(ref: WorkspaceRef, branch: str, token: str) -> list[str]:
-    repo_full_name = str(
-        ref.metadata.get("repository_full_name") or ""
-    ).strip()
+    if expected_head:
+        commands.append(shlex.join(["git", "merge-base", "--is-ancestor", expected_head, "HEAD"]))
+    repo_full_name = str(ref.metadata.get("repository_full_name") or "").strip()
     if not repo_full_name:
         raise ValueError("Repository full name not found in workspace metadata")
-    return [
+    auth_args = github_git_auth_args(token)
+    commands.extend([
         shlex.join(["git", "remote", "set-url", "origin", f"https://github.com/{repo_full_name}.git"]),
-        shlex.join([
-            "git", *github_git_auth_args(token), "push", "origin",
-            f"HEAD:refs/heads/{branch}", "--force-with-lease",
-        ]),
-    ]
-
-
-def _escape_shell(value: str) -> str:
-    """Escape single quotes for shell commands."""
-    return value.replace("'", "'\\''")
+        shlex.join(["git", *auth_args, *git_push_args(branch, expected_head)]),
+    ])
+    try:
+        result = await executor.execute(" && ".join(commands), timeout=180)
+    except Exception as exc:
+        logger.warning("Remote Git operation failed with %s", type(exc).__name__)
+        raise RuntimeError("Git commit/push could not be executed in the task workspace.") from None
+    if result.exit_code != 0:
+        detail = result.output or ""
+        if auth_args:
+            detail = detail.replace(auth_args[-1].rsplit(" ", 1)[-1], "[REDACTED]").replace(token, "[REDACTED]")
+        raise RuntimeError(f"Git commit/push failed: {detail.strip()}")
+    if result.persistence and not result.persistence["saved"]:
+        logger.warning("Published branch has unsaved project changes: %s", result.persistence.get("message", ""))
 
 
 __all__ = [
     "prepare_workspace_for_binding",
     "remote_has_changes",
-    "remote_commit_all",
-    "remote_push_branch",
     "remote_publish_branch",
+    "reset_remote_workspace",
 ]

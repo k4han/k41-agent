@@ -24,6 +24,7 @@ class PreparedWorkspace:
     path: Path
     branch: str
     base_branch: str
+    initial_commit: str
 
 
 class GitHubWorkspaceManager:
@@ -87,22 +88,11 @@ class GitHubWorkspaceManager:
         branch: str,
         token: str,
     ) -> PreparedWorkspace:
-        repo_path = self.repository_path(full_name)
-        repo_url = f"https://github.com/{full_name}.git"
         base_branch = default_branch or "main"
-        safe_branch = sanitize_branch_name(branch)
-
-        async with self._lock_for(full_name):
-            await self._ensure_base_clone(repo_path=repo_path, repo_url=repo_url, token=token)
-            await _run_git(["fetch", "--prune", "origin"], cwd=repo_path, token=token)
-            worktree_path = self._new_worktree_path(full_name, safe_branch)
-            worktree_path.parent.mkdir(parents=True, exist_ok=True)
-            await _run_git(
-                ["worktree", "add", "--detach", str(worktree_path), f"origin/{base_branch}"],
-                cwd=repo_path,
-            )
-
-        return PreparedWorkspace(path=worktree_path, branch=safe_branch, base_branch=base_branch)
+        return await self._prepare_worktree(
+            full_name=full_name, branch=sanitize_branch_name(branch), base_branch=base_branch,
+            checkout_branch=base_branch, token=token,
+        )
 
     async def prepare_existing_branch(
         self,
@@ -112,26 +102,39 @@ class GitHubWorkspaceManager:
         base_branch: str,
         token: str,
     ) -> PreparedWorkspace:
-        repo_path = self.repository_path(full_name)
-        repo_url = f"https://github.com/{full_name}.git"
         branch_name = branch.strip()
         if not branch_name:
             raise ValueError("Branch name is required.")
 
+        return await self._prepare_worktree(
+            full_name=full_name, branch=branch_name, base_branch=base_branch or "main",
+            checkout_branch=branch_name, token=token,
+        )
+
+    async def _prepare_worktree(
+        self, *, full_name: str, branch: str, base_branch: str, checkout_branch: str, token: str,
+    ) -> PreparedWorkspace:
+        repo_path = self.repository_path(full_name)
+        repo_url = f"https://github.com/{full_name}.git"
         async with self._lock_for(full_name):
             await self._ensure_base_clone(repo_path=repo_path, repo_url=repo_url, token=token)
             await _run_git(["fetch", "--prune", "origin"], cwd=repo_path, token=token)
-            worktree_path = self._new_worktree_path(full_name, branch_name)
+            initial_commit = (await _run_git(
+                ["rev-parse", "--verify", f"refs/remotes/origin/{checkout_branch}^{{commit}}"],
+                cwd=repo_path, capture=True,
+            )).strip()
+            worktree_path = self._new_worktree_path(full_name, branch)
             worktree_path.parent.mkdir(parents=True, exist_ok=True)
             await _run_git(
-                ["worktree", "add", "--detach", str(worktree_path), f"origin/{branch_name}"],
+                ["worktree", "add", "--detach", str(worktree_path), initial_commit],
                 cwd=repo_path,
             )
 
         return PreparedWorkspace(
             path=worktree_path,
-            branch=branch_name,
-            base_branch=base_branch or "main",
+            branch=branch,
+            base_branch=base_branch,
+            initial_commit=initial_commit,
         )
 
     async def discard_worktree(self, *, full_name: str, path: Path) -> None:
@@ -230,38 +233,12 @@ class GitHubWorkspaceManager:
         """
         repo_path = self.repository_path(full_name)
         if not (repo_path / ".git").exists():
-            return
+            raise RuntimeError("The shared repository for the task worktree is missing.")
         safe_branch = sanitize_branch_name(backup_branch)
         async with self._lock_for(full_name):
-            await _run_git(["add", "-A"], cwd=path)
-            try:
-                await _run_git(
-                    [
-                        "-c",
-                        "user.name=Kai Agent",
-                        "-c",
-                        "user.email=k41-agent@users.noreply.github.com",
-                        "commit",
-                        "-m",
-                        f"Preserved agent changes from backup branch {safe_branch}",
-                    ],
-                    cwd=path,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "No uncommitted changes to preserve for %s: %s",
-                    path,
-                    exc,
-                )
-            try:
-                await _run_git(["branch", "-f", safe_branch, "HEAD"], cwd=path)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to create backup branch %s for %s: %s",
-                    safe_branch,
-                    path,
-                    exc,
-                )
+            await self.commit_all(path=path, message=f"Preserve agent changes for {safe_branch}")
+            commit = await _run_git(["rev-parse", "--verify", "HEAD"], cwd=path, capture=True)
+            await _run_git(["branch", "-f", safe_branch, commit.strip()], cwd=repo_path)
 
     def _new_worktree_path(self, full_name: str, branch: str) -> Path:
         owner, repo = _split_full_name(full_name)
@@ -273,18 +250,35 @@ class GitHubWorkspaceManager:
             / f"{dir_safe_branch}-{uuid.uuid4().hex[:8]}"
         )
 
-    async def has_changes(self, path: Path) -> bool:
+    async def has_changes(self, path: Path, *, initial_commit: str = "") -> bool:
         result = await _run_git(["status", "--porcelain"], cwd=path, capture=True)
-        return bool(result.strip())
+        if result.strip():
+            return True
+        if not initial_commit:
+            return False
+        head = await _run_git(["rev-parse", "--verify", "HEAD"], cwd=path, capture=True)
+        return head.strip() != initial_commit
+
+    async def reset_for_retry(self, *, path: Path, initial_commit: str) -> None:
+        git_root = await _run_git(["rev-parse", "--show-toplevel"], cwd=path, capture=True)
+        if Path(git_root.strip()).resolve() != path.resolve():
+            raise ValueError("Cannot reset a directory outside the task Git root.")
+        await _run_git(["-c", "core.hooksPath=/dev/null", "checkout", "--detach", "--force", initial_commit], cwd=path)
+        await _run_git(["clean", "-ffdx", "-e", ".k41-agent/"], cwd=path)
 
     async def commit_all(self, *, path: Path, message: str) -> None:
         await _run_git(["add", "-A"], cwd=path)
+        staged = await _run_git(["diff", "--cached", "--name-only"], cwd=path, capture=True)
+        if not staged.strip():
+            return
         await _run_git(
             [
                 "-c",
                 "user.name=Kai Agent",
                 "-c",
                 "user.email=k41-agent@users.noreply.github.com",
+                "-c",
+                "core.hooksPath=/dev/null",
                 "commit",
                 "-m",
                 message,
@@ -292,12 +286,20 @@ class GitHubWorkspaceManager:
             cwd=path,
         )
 
-    async def push_branch(self, *, path: Path, branch: str, token: str) -> None:
-        await _run_git(
-            ["push", "origin", f"HEAD:refs/heads/{branch}", "--force-with-lease"],
-            cwd=path,
-            token=token,
-        )
+    async def push_branch(
+        self, *, path: Path, branch: str, token: str, expected_head: str | None = None,
+    ) -> None:
+        if expected_head:
+            await _run_git(["merge-base", "--is-ancestor", expected_head, "HEAD"], cwd=path)
+        await _run_git(git_push_args(branch, expected_head), cwd=path, token=token)
+
+
+def git_push_args(branch: str, expected_head: str | None) -> list[str]:
+    ref = f"refs/heads/{branch}"
+    args = ["push", "--no-verify"]
+    if expected_head is not None:
+        args.append(f"--force-with-lease={ref}:{expected_head}")
+    return [*args, "origin", f"HEAD:{ref}"]
 
 
 def sanitize_branch_name(value: str) -> str:

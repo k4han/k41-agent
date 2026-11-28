@@ -68,6 +68,10 @@ class TaskStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class BackgroundTaskCompletionError(RuntimeError):
+    """A completion failure that must not rerun the agent."""
+
+
 @dataclass
 class NotifyChannel:
     """Destination for task completion notification."""
@@ -101,6 +105,7 @@ class BackgroundTask:
         default=None,
         repr=False,
     )
+    retry_hook: Callable[["BackgroundTask"], Awaitable[None]] | None = field(default=None, repr=False, kw_only=True)
     status: TaskStatus = TaskStatus.PENDING
     result: str = ""
     error: str = ""
@@ -352,6 +357,7 @@ class BackgroundTaskManager:
         max_retries: int = 0,
         github_webhook_repository_id: int | None = None,
         github_manual_repository_id: int | None = None,
+        retry_hook: Callable[[BackgroundTask], Awaitable[None]] | None = None,
     ) -> str:
         """Submit a new background task and start it.
 
@@ -384,6 +390,7 @@ class BackgroundTaskManager:
             notify_channel=notify_channel,
             completion_hook=completion_hook,
             cleanup_hook=cleanup_hook,
+            retry_hook=retry_hook,
             task_timeout=task_timeout,
             max_retries=max(0, max_retries),
             github_webhook_repository_id=github_webhook_repository_id,
@@ -473,6 +480,8 @@ class BackgroundTaskManager:
         ):
             try:
                 await admission.enter_async_context(workspace_run({"workspace": task.workspace, "thread_id": task.thread_id}))
+                if task.retry_count and task.retry_hook is not None:
+                    await task.retry_hook(task)
                 if task.task_timeout and task.task_timeout > 0:
                     result = await asyncio.wait_for(
                         self._run_streamed_task(task, run_fn),
@@ -529,11 +538,20 @@ class BackgroundTaskManager:
             except BaseException as exc:
                 from agent.shared.infrastructure.errors import classify_agent_error
 
-                agent_error = classify_agent_error(exc)
-                error_code = exc.code if isinstance(exc, ProjectWorkspaceError) else agent_error.code
-                error_message = str(exc) if isinstance(exc, ProjectWorkspaceError) else agent_error.message
-                task.retry_count += 1
-                if task.retry_count <= task.max_retries:
+                completion_failed = isinstance(exc, BackgroundTaskCompletionError)
+                if completion_failed:
+                    error_code = "completion_failed"
+                    error_message = str(exc)
+                elif isinstance(exc, ProjectWorkspaceError):
+                    error_code = exc.code
+                    error_message = str(exc)
+                else:
+                    agent_error = classify_agent_error(exc)
+                    error_code = agent_error.code
+                    error_message = agent_error.message
+                if not completion_failed:
+                    task.retry_count += 1
+                if not completion_failed and task.retry_count <= task.max_retries:
                     logger.warning(
                         "Background task %s failed (attempt %d/%d), retrying: %s",
                         task.task_id,
@@ -597,17 +615,21 @@ class BackgroundTaskManager:
                             task.task_id, "Background worker", task.thread_id, error=failure,
                             destination=(destination.platform, destination.external_id) if destination else None,
                         )
-                    if not covered:
-                        await self._notify_completion(task)
-                    if task.cleanup_hook is not None:
-                        try:
-                            await task.cleanup_hook(task)
-                        except Exception as exc:
-                            logger.warning(
-                                "Cleanup hook for background task %s failed: %s",
-                                task.task_id,
-                                exc,
-                            )
+                    try:
+                        if not covered:
+                            await self._notify_completion(task)
+                    except Exception:
+                        logger.warning("Failed to notify completion for background task %s.", task.task_id, exc_info=True)
+                    finally:
+                        if task.cleanup_hook is not None:
+                            try:
+                                await task.cleanup_hook(task)
+                            except Exception as exc:
+                                logger.warning(
+                                    "Cleanup hook for background task %s failed: %s",
+                                    task.task_id,
+                                    exc,
+                                )
                 with self._lock:
                     self._trim_completed()
                     if retrying and task.status == TaskStatus.PENDING:
@@ -633,6 +655,7 @@ class BackgroundTaskManager:
         except Exception as exc:
             task.status = TaskStatus.FAILED
             task.error = str(exc)
+            failure = exc
         finally:
             try:
                 await self._persist_task(task)

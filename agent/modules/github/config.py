@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,12 @@ from agent.shared.infrastructure.validation import is_placeholder_value
 DEFAULT_TRIGGER_LABEL = "k41-agent"
 DEFAULT_MENTION_TRIGGERS = ("@k41-agent", "/k41")
 DEFAULT_WORKSPACE_BACKEND = "local"
+DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
+DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS_JSON = json.dumps(DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS)
+GITHUB_AUTHOR_ASSOCIATIONS = frozenset({
+    *DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS,
+    "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "NONE",
+})
 
 # Platform-managed environment variables. These identify the GitHub App itself
 # and must be set by the operator (self-host). End users only install the App

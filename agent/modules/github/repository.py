@@ -10,7 +10,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
-from agent.modules.github.config import DEFAULT_MENTION_TRIGGERS, DEFAULT_TRIGGER_LABEL
+from agent.modules.github.config import (
+    DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS,
+    DEFAULT_MENTION_TRIGGERS,
+    DEFAULT_TRIGGER_LABEL,
+    GITHUB_AUTHOR_ASSOCIATIONS,
+)
 from agent.modules.github.models import (
     GitHubInstallation,
     GitHubIssueTaskClaim,
@@ -53,6 +58,16 @@ def load_allowed_skills(raw: str) -> list[str]:
     return load_allowed_tools(raw)
 
 
+def load_allowed_author_associations(raw: str | None) -> list[str]:
+    try:
+        parsed = json.loads(raw) if raw is not None else None
+    except json.JSONDecodeError:
+        parsed = None
+    if not isinstance(parsed, list):
+        return list(DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS)
+    return sorted({value for value in parsed if isinstance(value, str) and value in GITHUB_AUTHOR_ASSOCIATIONS})
+
+
 def _tool_policy_mode(mode: str, allowed_tools: list[str]) -> str:
     normalized = str(mode or "").strip().lower()
     if normalized == "custom" and allowed_tools:
@@ -91,6 +106,8 @@ def _serialize_binding(binding: GitHubRepositoryBinding) -> dict[str, Any]:
         "issue_label_enabled": getattr(binding, "issue_label_enabled", True),
         "issue_comment_enabled": getattr(binding, "issue_comment_enabled", True),
         "pr_review_comment_enabled": getattr(binding, "pr_review_comment_enabled", True),
+        "allowed_author_associations": load_allowed_author_associations(binding.allowed_author_associations_json),
+        "close_issue_on_merge": binding.close_issue_on_merge,
         "repository_instructions": binding.repository_instructions or "",
         "provider_name": binding.provider_name or "",
         "model_name": binding.model_name or "",
@@ -198,6 +215,8 @@ class GitHubRepositoryStore:
         issue_label_enabled: bool = True,
         issue_comment_enabled: bool = True,
         pr_review_comment_enabled: bool = True,
+        allowed_author_associations: list[str] | None = None,
+        close_issue_on_merge: bool | None = None,
         repository_instructions: str = "",
         provider_name: str = "",
         model_name: str = "",
@@ -228,6 +247,14 @@ class GitHubRepositoryStore:
             binding.issue_label_enabled = bool(issue_label_enabled)
             binding.issue_comment_enabled = bool(issue_comment_enabled)
             binding.pr_review_comment_enabled = bool(pr_review_comment_enabled)
+            if allowed_author_associations is not None:
+                associations = {value.strip().upper() for value in allowed_author_associations}
+                invalid = sorted(associations - GITHUB_AUTHOR_ASSOCIATIONS)
+                if invalid:
+                    raise ValueError(f"Unknown GitHub author association(s): {', '.join(invalid)}")
+                binding.allowed_author_associations_json = _json_list(sorted(associations))
+            if close_issue_on_merge is not None:
+                binding.close_issue_on_merge = close_issue_on_merge
             binding.repository_instructions = repository_instructions.strip()
             binding.provider_name = provider_name.strip()
             binding.model_name = model_name.strip()
@@ -289,7 +316,7 @@ class GitHubRepositoryStore:
         action: str,
         ttl_seconds: int,
     ) -> bool:
-        """Claim the right to submit a task for an issue.
+        """Claim the right to submit a task for an issue or pull request.
 
         Returns True for the first claim (or when the previous claim is older
         than ``ttl_seconds``), and False when a fresh claim already exists.
@@ -335,17 +362,16 @@ class GitHubRepositoryStore:
         self,
         repository_full_name: str,
         issue_number: int,
+        *,
+        delivery_id: str,
     ) -> None:
-        """Drop an issue-task claim so the issue can be triggered again.
-
-        Used to undo ``try_issue_task_claim`` when task submission fails,
-        keeping transient failures recoverable via a follow-up trigger.
-        """
+        """Release a claim only while it still belongs to this delivery."""
         session = await get_async_session()
         async with session:
             stmt = delete(GitHubIssueTaskClaim).where(
                 GitHubIssueTaskClaim.repository_full_name == repository_full_name,
                 GitHubIssueTaskClaim.issue_number == issue_number,
+                GitHubIssueTaskClaim.delivery_id == delivery_id,
             )
             await session.execute(stmt)
             await session.commit()

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
-from agent.modules.agent_runtime.background_tasks import BackgroundTask
-from agent.modules.github.service import GitHubAutomationService, verify_webhook_signature
+from agent.modules.agent_runtime.background_tasks import BackgroundTask, BackgroundTaskCompletionError, TaskStatus
+from agent.modules.github.service import GitHubAutomationService, GitHubTaskContext, verify_webhook_signature
 from agent.modules.github.workspace import PreparedWorkspace, GitHubWorkspaceManager, sanitize_branch_name
+
+INITIAL_COMMIT = "a" * 40
 
 
 @pytest_asyncio.fixture()
@@ -43,6 +47,10 @@ class FakeClient:
         self.comments: list[dict] = []
         self.pull_requests: list[dict] = []
         self.review_comment_replies: list[dict] = []
+        self.reactions: list[dict] = []
+        self.linked_pull_requests: list[dict] = []
+        self.open_pull_requests: list[dict] = []
+        self.get_repository_permission = AsyncMock(return_value="none")
         self.installations = [
             {"id": 10, "account": {"login": "octo", "type": "Organization"}}
         ]
@@ -58,6 +66,9 @@ class FakeClient:
 
     async def get_installation_token(self, installation_id: int) -> str:
         return f"token-{installation_id}"
+
+    async def get_repository_read_token(self, installation_id: int, repository_id: int) -> str:
+        return f"read-token-{installation_id}-{repository_id}"
 
     async def list_installations(self):
         return self.installations
@@ -76,6 +87,22 @@ class FakeClient:
     async def create_pull_request_review_comment_reply(self, **kwargs):
         self.review_comment_replies.append(kwargs)
         return {"html_url": "https://github.com/octo/example/pull/2#discussion_r123"}
+
+    async def list_issue_comments(self, **kwargs):
+        return []
+
+    async def list_pull_requests_for_issue(self, **kwargs):
+        return list(self.linked_pull_requests)
+
+    async def list_open_pull_requests(self, **kwargs):
+        return self.open_pull_requests
+
+    async def get_pull_request(self, *, pull_request_number, **kwargs):
+        pull_requests = [*self.open_pull_requests, review_comment_payload()["pull_request"]]
+        return next(pr for pr in pull_requests if pr["number"] == pull_request_number)
+
+    async def acknowledge_trigger(self, **kwargs):
+        self.reactions.append(kwargs)
 
 
 class FakeStore:
@@ -132,6 +159,7 @@ class FakeWorkspace:
             path=self.tmp_path,
             branch=sanitize_branch_name(kwargs["branch"]),
             base_branch=kwargs["default_branch"],
+            initial_commit=INITIAL_COMMIT,
         )
 
     async def prepare_existing_branch(self, **kwargs):
@@ -140,9 +168,10 @@ class FakeWorkspace:
             path=self.tmp_path,
             branch=kwargs["branch"],
             base_branch=kwargs["base_branch"],
+            initial_commit=INITIAL_COMMIT,
         )
 
-    async def has_changes(self, path: Path) -> bool:
+    async def has_changes(self, path: Path, *, initial_commit: str = "") -> bool:
         return self.has_changes_value
 
     async def commit_all(self, **kwargs) -> None:
@@ -200,8 +229,17 @@ def issue_payload(**overrides):
             "body": "The test fails.",
             "html_url": "https://github.com/octo/example/issues/7",
             "labels": [{"name": "k41-agent"}],
+            "user": {"login": "octocat"},
+            "author_association": "MEMBER",
         },
     }
+    payload.update(overrides)
+    return payload
+
+
+def issue_comment_payload(**overrides):
+    payload = issue_payload(action="created")
+    payload["comment"] = {"id": 77, "author_association": "MEMBER", "body": "@k41-agent please handle this"}
     payload.update(overrides)
     return payload
 
@@ -214,6 +252,7 @@ def review_comment_payload(**overrides):
         "sender": {"type": "User", "login": "reviewer"},
         "pull_request": {
             "number": 2,
+            "state": "open",
             "title": "Fix failing test",
             "html_url": "https://github.com/octo/example/pull/2",
             "head": {
@@ -225,6 +264,7 @@ def review_comment_payload(**overrides):
         },
         "comment": {
             "id": 123,
+            "author_association": "COLLABORATOR",
             "body": "Please handle the None case here.",
             "path": "agent/example.py",
             "line": 42,
@@ -301,7 +341,7 @@ async def test_issue_opened_and_labeled_pair_submits_single_task(
     import agent.modules.github.service as service_module
 
     monkeypatch.setattr(service_module, "get_background_task_manager", lambda: task_manager)
-    store = FakeStore(binding(), claim_ok=[True, False])
+    store = FakeStore(binding())
     service = make_service(tmp_path, store)
 
     opened = await service.handle_webhook(
@@ -318,9 +358,8 @@ async def test_issue_opened_and_labeled_pair_submits_single_task(
     assert opened == {"status": "submitted", "task_id": "task-1"}
     assert labeled == {"status": "ignored", "reason": "duplicate_issue_task"}
     assert len(task_manager.submissions) == 1
-    assert len(store.claims) == 2
+    assert len(store.claims) == 1
     assert store.claims[0][0] == ("octo/example", 7)
-    assert store.claims[1][0] == ("octo/example", 7)
 
 
 @pytest.mark.asyncio
@@ -337,7 +376,7 @@ async def test_issue_trigger_ignored_when_issue_task_already_claimed(tmp_path: P
 
 
 @pytest.mark.asyncio
-async def test_comment_trigger_does_not_consume_issue_task_claim(
+async def test_comment_trigger_claims_the_issue(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -347,19 +386,14 @@ async def test_comment_trigger_does_not_consume_issue_task_claim(
     monkeypatch.setattr(service_module, "get_background_task_manager", lambda: task_manager)
     store = FakeStore(binding())
     service = make_service(tmp_path, store)
-    payload = issue_payload(
-        action="created",
-        comment={"body": "@k41-agent please handle this"},
-    )
-
     result = await service.handle_webhook(
         event="issue_comment",
         delivery_id="comment-1",
-        payload=payload,
+        payload=issue_comment_payload(),
     )
 
     assert result == {"status": "submitted", "task_id": "task-1"}
-    assert store.claims == []
+    assert [args for args, _ in store.claims] == [("octo/example", 7)]
 
 
 @pytest.mark.asyncio
@@ -482,6 +516,14 @@ async def test_try_claim_issue_task_allows_takeover_after_expiry(github_store_db
 
     assert first is True
     assert expired is True
+    await store.release_issue_task_claim("octo/example", 7, delivery_id="d1")
+    assert not await store.try_claim_issue_task(
+        "octo/example", 7, delivery_id="d3", action="created", ttl_seconds=600,
+    )
+    await store.release_issue_task_claim("octo/example", 7, delivery_id="d2")
+    assert await store.try_claim_issue_task(
+        "octo/example", 7, delivery_id="d3", action="created", ttl_seconds=600,
+    )
 
 
 @pytest.mark.asyncio
@@ -509,9 +551,20 @@ async def test_issue_label_trigger_submits_agent_task(
     assert submission["workspace"].metadata["source"] == "github"
     assert submission["workspace"].metadata["repository_full_name"] == "octo/example"
     assert submission["workspace"].metadata["branch"] == "k41/default/issue-7-abcdef12"
+    assert submission["workspace"].metadata["initial_commit"] == INITIAL_COMMIT
+    assert service.workspace_manager.prepared[0]["token"] == "read-token-10-100"
+    assert service.client.reactions[0]["target"] == "issues/7"
     assert submission["github_webhook_repository_id"] == 100
     assert "`gh pr view`" in submission["request"]
     assert "Fix failing test" in submission["request"]
+
+    stopped = AsyncMock()
+    monkeypatch.setattr("agent.modules.tools.clear_conversation_storage", stopped)
+    service.workspace_manager.reset_for_retry = AsyncMock()
+    task = BackgroundTask(thread_id="bg:dashboard:task-1", workspace=submission["workspace"])
+    await submission["retry_hook"](task)
+    stopped.assert_awaited_once_with(task.thread_id)
+    service.workspace_manager.reset_for_retry.assert_awaited_once_with(path=tmp_path, initial_commit=INITIAL_COMMIT)
 
 
 @pytest.mark.asyncio
@@ -535,11 +588,14 @@ async def test_issue_task_cleanup_hook_discards_worktree(
     cleanup_hook = task_manager.submissions[0]["cleanup_hook"]
     assert cleanup_hook is not None
 
-    await cleanup_hook(BackgroundTask(request="work", agent_name="default"))
+    await cleanup_hook(BackgroundTask(status=TaskStatus.FAILED, error="Internal workspace path"))
 
     assert service.workspace_manager.discarded_worktrees == [
         {"full_name": "octo/example", "path": Path(str(tmp_path))}
     ]
+    assert service.store.released_claims == [("octo/example", 7)]
+    assert "could not finish" in service.client.comments[0]["body"]
+    assert "Internal workspace path" not in service.client.comments[0]["body"]
 
 
 @pytest.mark.asyncio
@@ -565,32 +621,85 @@ async def test_comment_mention_trigger_submits_agent_task(
 
     monkeypatch.setattr(service_module, "get_background_task_manager", lambda: task_manager)
     service = make_service(tmp_path, FakeStore(binding()))
-    payload = issue_payload(
-        action="created",
-        comment={"body": "@k41-agent please handle this"},
-    )
-
     result = await service.handle_webhook(
         event="issue_comment",
         delivery_id="comment-1",
-        payload=payload,
+        payload=issue_comment_payload(),
     )
 
     assert result == {"status": "submitted", "task_id": "task-1"}
+    assert service.client.reactions[0]["target"] == "issues/comments/77"
+
+
+@pytest.mark.asyncio
+async def test_issue_comment_waits_for_active_task_and_reuses_open_pull_request(tmp_path, monkeypatch):
+    task_manager = FakeTaskManager()
+    monkeypatch.setattr("agent.modules.github.service.get_background_task_manager", lambda: task_manager)
+    store = FakeStore(binding())
+    service = make_service(tmp_path, store)
+    await service.handle_webhook(event="issues", delivery_id="initial", payload=issue_payload())
+    queued = asyncio.create_task(service.handle_webhook(
+        event="issue_comment", delivery_id="follow-up", payload=issue_comment_payload(),
+    ))
+    await asyncio.sleep(0)
+    assert len(service.workspace_manager.prepared) == 1
+    assert not queued.done()
+
+    service.client.open_pull_requests = [review_comment_payload()["pull_request"]]
+    await task_manager.submissions[0]["cleanup_hook"](BackgroundTask())
+    assert (await asyncio.wait_for(queued, timeout=1))["status"] == "submitted"
+    assert service.workspace_manager.prepared[1]["branch"] == "k41/default/issue-7-delivery"
+    assert [args for args, _ in store.claims] == [("octo/example", 7), ("octo/example", 7), ("octo/example", 2)]
+    await task_manager.submissions[1]["completion_hook"](BackgroundTask(result="Updated"))
+    assert not service.client.pull_requests
+    assert service.client.comments[0]["issue_number"] == 7
+    assert "https://github.com/octo/example/pull/2" in service.client.comments[0]["body"]
+    await task_manager.submissions[1]["cleanup_hook"](BackgroundTask())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event, make_payload", [
+    ("issue_comment", issue_comment_payload), ("pull_request_review_comment", review_comment_payload),
+])
+async def test_webhook_rejects_untrusted_comment_authors(tmp_path, event, make_payload):
+    service = make_service(tmp_path, FakeStore(binding()))
+    payload = make_payload()
+    payload["comment"]["author_association"] = "NONE"
+
+    result = await service.handle_webhook(event=event, delivery_id="unauthorized", payload=payload)
+
+    assert result == {"status": "ignored", "reason": "unauthorized_sender"}
+    assert not service.workspace_manager.prepared
+    assert not service.client.reactions
+
+
+@pytest.mark.asyncio
+async def test_label_trigger_checks_labeling_sender_instead_of_issue_author(tmp_path, monkeypatch):
+    task_manager = FakeTaskManager()
+    monkeypatch.setattr("agent.modules.github.service.get_background_task_manager", lambda: task_manager)
+    service = make_service(tmp_path, FakeStore(binding()))
+    payload = issue_payload(
+        action="labeled", label={"name": "k41-agent"}, sender={"type": "User", "login": "maintainer"},
+    )
+    payload["issue"]["author_association"] = "NONE"
+    service.client.get_repository_permission.return_value = "write"
+
+    result = await service.handle_webhook(event="issues", delivery_id="authorized", payload=payload)
+
+    assert result["status"] == "submitted"
+    service.client.get_repository_permission.assert_awaited_once_with(
+        installation_id=10, full_name="octo/example", username="maintainer",
+    )
 
 
 @pytest.mark.asyncio
 async def test_comment_scope_can_disable_repository_automation(tmp_path: Path) -> None:
     service = make_service(tmp_path, FakeStore(binding(issue_comment_enabled=False)))
-    payload = issue_payload(
-        action="created",
-        comment={"body": "@k41-agent please handle this"},
-    )
 
     result = await service.handle_webhook(
         event="issue_comment",
         delivery_id="comment-1",
-        payload=payload,
+        payload=issue_comment_payload(),
     )
 
     assert result == {"status": "ignored", "reason": "issue_comment_disabled"}
@@ -628,6 +737,36 @@ async def test_review_comment_submits_agent_task_on_pr_branch(
     assert "Review comment:" in submission["request"]
     assert "Please handle the None case here." in submission["request"]
     assert "agent/example.py" in submission["request"]
+    task = BackgroundTask(result="Done")
+    await submission["completion_hook"](task)
+    assert service.client.review_comment_replies[0]["comment_id"] == 123
+    assert service.client.review_comment_replies[0]["pull_request_number"] == 2
+    assert service.workspace_manager.pushes[0]["expected_head"] == INITIAL_COMMIT
+    assert service.client.reactions[0]["target"] == "pulls/comments/123"
+
+
+@pytest.mark.asyncio
+async def test_review_comments_on_same_pr_run_in_order_and_reply_to_thread(tmp_path, monkeypatch):
+    task_manager = FakeTaskManager()
+    monkeypatch.setattr("agent.modules.github.service.get_background_task_manager", lambda: task_manager)
+    service = make_service(tmp_path, FakeStore(binding()))
+    event = "pull_request_review_comment"
+    await service.handle_webhook(event=event, delivery_id="first", payload=review_comment_payload())
+    follow_up = review_comment_payload()
+    follow_up["comment"].update(id=456, in_reply_to_id="123", body="Also cover the empty input.")
+    queued = asyncio.create_task(service.handle_webhook(event=event, delivery_id="second", payload=follow_up))
+    await asyncio.sleep(0)
+    assert not queued.done()
+    assert len(service.workspace_manager.prepared) == 1
+
+    await task_manager.submissions[0]["cleanup_hook"](BackgroundTask())
+    assert (await asyncio.wait_for(queued, timeout=1))["status"] == "submitted"
+    await task_manager.submissions[1]["completion_hook"](BackgroundTask(result="Done"))
+
+    assert "Also cover the empty input." in task_manager.submissions[1]["request"]
+    assert service.client.review_comment_replies[0]["comment_id"] == 123
+    assert service.client.reactions[1]["target"] == "pulls/comments/456"
+    await task_manager.submissions[1]["cleanup_hook"](BackgroundTask())
 
 
 @pytest.mark.asyncio
@@ -807,6 +946,8 @@ def test_github_migration_adds_repository_binding_columns(tmp_path: Path) -> Non
     assert "allowed_tools_json" in columns
     assert "allowed_skills_json" in columns
     assert "branch_prefix" in columns
+    assert "allowed_author_associations_json" in columns
+    assert "close_issue_on_merge" in columns
 
 
 @pytest.mark.asyncio
@@ -829,14 +970,55 @@ async def test_push_branch_creates_remote_branch_from_detached_worktree(tmp_path
     manager = GitHubWorkspaceManager(root=tmp_path)
     await manager.commit_all(path=checkout, message="Base")
     await _run_git(["worktree", "add", "--detach", str(worktree), "HEAD"], cwd=checkout)
+    initial = (await _run_git(["rev-parse", "HEAD"], cwd=worktree, capture=True)).strip()
+    assert not await manager.has_changes(worktree, initial_commit=initial)
     (worktree / "app.py").write_text("print('fixed')\n", encoding="utf-8")
     await manager.commit_all(path=worktree, message="Fix issue")
+    assert not await manager.has_changes(worktree)
+    assert await manager.has_changes(worktree, initial_commit=initial)
+    await manager.commit_all(path=worktree, message="Extra commit")
 
     await manager.push_branch(path=worktree, branch=branch, token="")
 
     head = await _run_git(["rev-parse", "HEAD"], cwd=worktree, capture=True)
     published = await _run_git(["rev-parse", f"refs/heads/{branch}"], cwd=origin, capture=True)
     assert published.strip() == head.strip()
+
+    (worktree / "app.py").write_text("partial edits", encoding="utf-8")
+    (worktree / "tmp.txt").write_text("partial output", encoding="utf-8")
+    await manager.reset_for_retry(path=worktree, initial_commit=initial)
+    assert (worktree / "app.py").read_text(encoding="utf-8") == "print('base')\n"
+    assert not (worktree / "tmp.txt").exists()
+    assert not await manager.has_changes(worktree, initial_commit=initial)
+
+
+@pytest.mark.asyncio
+async def test_pr_branch_push_refuses_new_remote_head_after_fetch(tmp_path):
+    from agent.modules.github.workspace import _run_git
+
+    origin = tmp_path / "origin.git"
+    checkout = tmp_path / "checkout"
+    other = tmp_path / "other"
+    await _run_git(["init", "--bare", str(origin)], cwd=tmp_path)
+    await _run_git(["init", str(checkout)], cwd=tmp_path)
+    await _run_git(["remote", "add", "origin", str(origin)], cwd=checkout)
+    manager = GitHubWorkspaceManager(root=tmp_path)
+    (checkout / "app.py").write_text("initial", encoding="utf-8")
+    await manager.commit_all(path=checkout, message="Initial PR")
+    await manager.push_branch(path=checkout, branch="topic", token="", expected_head="")
+    initial = (await _run_git(["rev-parse", "HEAD"], cwd=checkout, capture=True)).strip()
+    await _run_git(["worktree", "add", "--detach", str(other), initial], cwd=checkout)
+    (other / "app.py").write_text("new remote change", encoding="utf-8")
+    await manager.commit_all(path=other, message="Update PR")
+    await manager.push_branch(path=other, branch="topic", token="", expected_head=initial)
+
+    (checkout / "app.py").write_text("stale agent change", encoding="utf-8")
+    await manager.commit_all(path=checkout, message="Agent changes")
+    await _run_git(["fetch", "origin"], cwd=checkout)
+    with pytest.raises(RuntimeError, match="stale info"):
+        await manager.push_branch(path=checkout, branch="topic", token="", expected_head=initial)
+    remote_head = await _run_git(["rev-parse", "refs/heads/topic"], cwd=origin, capture=True)
+    assert remote_head == await _run_git(["rev-parse", "HEAD"], cwd=other, capture=True)
 
 
 @pytest.mark.asyncio
@@ -848,7 +1030,7 @@ async def test_workspace_prepare_uses_isolated_worktree_per_task(
 
     async def fake_run_git(args, *, cwd, token=None, capture=False):
         calls.append({"args": args, "cwd": cwd, "token": token})
-        return ""
+        return INITIAL_COMMIT if capture else ""
 
     import agent.modules.github.workspace as workspace_module
 
@@ -870,10 +1052,11 @@ async def test_workspace_prepare_uses_isolated_worktree_per_task(
     assert calls[0]["args"][0] == "clone"
     assert calls[0]["token"] == "secret-token"
     assert calls[1]["args"] == ["fetch", "--prune", "origin"]
-    worktree_add = calls[2]
+    assert calls[2]["args"] == ["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]
+    worktree_add = calls[3]
     assert worktree_add["args"][:3] == ["worktree", "add", "--detach"]
     assert worktree_add["args"][3] == str(prepared.path)
-    assert worktree_add["args"][4] == "origin/main"
+    assert worktree_add["args"][4] == prepared.initial_commit == INITIAL_COMMIT
     assert worktree_add["cwd"] == tmp_path / "octo" / "example"
 
 
@@ -916,7 +1099,7 @@ async def test_workspace_prepare_existing_branch_uses_remote_pr_branch(
 
     async def fake_run_git(args, *, cwd, token=None, capture=False):
         calls.append({"args": args, "cwd": cwd, "token": token})
-        return ""
+        return INITIAL_COMMIT if capture else ""
 
     import agent.modules.github.workspace as workspace_module
 
@@ -934,9 +1117,10 @@ async def test_workspace_prepare_existing_branch_uses_remote_pr_branch(
     assert prepared.path.name.startswith("k41-default-issue-7-delivery-")
     assert prepared.branch == "k41/default/issue-7-delivery"
     assert calls[0]["args"][0] == "clone"
-    worktree_add = calls[2]
+    assert calls[2]["args"][-1] == "refs/remotes/origin/k41/default/issue-7-delivery^{commit}"
+    worktree_add = calls[3]
     assert worktree_add["args"][:3] == ["worktree", "add", "--detach"]
-    assert worktree_add["args"][4] == "origin/k41/default/issue-7-delivery"
+    assert worktree_add["args"][4] == prepared.initial_commit == INITIAL_COMMIT
 
 
 @pytest.mark.asyncio
@@ -998,7 +1182,7 @@ async def test_publish_task_result_opens_pr_when_diff_exists(tmp_path: Path) -> 
     client = FakeClient()
     workspace = FakeWorkspace(tmp_path, has_changes=True)
     service = GitHubAutomationService(client=client, workspace_manager=workspace)
-    context = SimpleNamespace(
+    context = GitHubTaskContext(
         installation_id=10,
         repository_full_name="octo/example",
         issue_number=7,
@@ -1008,13 +1192,19 @@ async def test_publish_task_result_opens_pr_when_diff_exists(tmp_path: Path) -> 
         base_branch="main",
         workspace_path=tmp_path,
     )
-    task = BackgroundTask(request="work", agent_name="default", result="Done")
+    task = BackgroundTask(result=(
+        '<publish_metadata>{"outcome":"ready_for_pr","commit_message":"feat: add validation",'
+        '"pr_title":"Add input validation","pr_body":"Validate inputs before saving."}</publish_metadata>\nDone'
+    ))
 
     await service.publish_task_result(task, context)
 
-    assert workspace.commits
+    assert workspace.commits[0]["message"] == "feat: add validation"
     assert workspace.pushes
     assert client.pull_requests[0]["head"] == "k41/default/issue-7-delivery"
+    assert client.pull_requests[0]["title"] == "Add input validation"
+    assert client.pull_requests[0]["body"] == "Closes #7\n\nValidate inputs before saving.\n"
+    assert "publish_metadata" not in task.result
     assert "Pull request:" in task.result
 
 
@@ -1039,8 +1229,64 @@ async def test_remote_publish_persists_only_the_public_origin_url(monkeypatch):
     push_args = shlex.split(push)
     assert push_args[:2] == ["git", "-c"]
     assert push_args[2].startswith("http.https://github.com/.extraHeader=Authorization: Basic ")
-    assert push_args[3:] == ["push", "origin", "HEAD:refs/heads/topic", "--force-with-lease"]
+    assert push_args[3:] == ["push", "--no-verify", "--force-with-lease=refs/heads/topic:", "origin", "HEAD:refs/heads/topic"]
     assert "backend-write-token" not in command
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["daytona", "modal", "instabox"])
+async def test_remote_review_workspace_checks_out_pr_head_and_tracks_changes(monkeypatch, backend):
+    from agent.modules import workspaces
+    from agent.modules.github.workspace_helpers import prepare_workspace_for_binding, remote_has_changes
+
+    raw = workspaces.WorkspaceRef(backend=backend, locator="sandbox", metadata={"root": "/workspace"})
+    clone = AsyncMock(return_value="example")
+    execute = AsyncMock(side_effect=[
+        workspaces.CommandResult(exit_code=0, output=INITIAL_COMMIT + "\n"),
+        workspaces.CommandResult(exit_code=0, output=INITIAL_COMMIT),
+        workspaces.CommandResult(exit_code=0, output="b" * 40),
+        workspaces.CommandResult(exit_code=0, output="dirty\n"),
+    ])
+    monkeypatch.setattr(workspaces, "create_workspace_backend", AsyncMock(return_value=raw))
+    monkeypatch.setattr(workspaces, "create_workspace_runtime_backend", AsyncMock(return_value=SimpleNamespace(execute=execute)))
+    monkeypatch.setattr(
+        "agent.modules.workspaces.service.get_workspace_repository_cloner",
+        AsyncMock(return_value=SimpleNamespace(clone_repository=clone)),
+    )
+
+    ref = await prepare_workspace_for_binding(
+        binding(workspace_backend=backend), workspace_manager=None, client=FakeClient(),
+        branch="topic/review", default_branch="release", existing_branch=True,
+    )
+
+    clone.assert_awaited_once_with(owner="octo", repo="example", default_branch="topic/review", token="read-token-10-100")
+    assert "refs/remotes/origin/topic/review" in execute.call_args_list[0].args[0]
+    assert ref.metadata["base_branch"] == "release"
+    assert ref.metadata["initial_commit"] == INITIAL_COMMIT
+    assert not await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
+    assert await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
+    assert await remote_has_changes(ref, initial_commit=INITIAL_COMMIT)
+
+
+@pytest.mark.asyncio
+async def test_pr_publication_failure_reports_pushed_branch(tmp_path):
+    client = FakeClient()
+    client.create_pull_request = AsyncMock(side_effect=RuntimeError("GitHub unavailable"))
+    workspace = FakeWorkspace(tmp_path)
+    service = GitHubAutomationService(client=client, workspace_manager=workspace)
+    context = GitHubTaskContext(
+        installation_id=10, repository_full_name="octo/example", issue_number=7, issue_title="Validate input",
+        issue_url="https://github.com/octo/example/issues/7", branch="topic", base_branch="main", workspace_path=tmp_path,
+        close_issue_on_merge=False,
+    )
+    task = BackgroundTask(result="Fixes #7\n\nValidated inputs.")
+
+    with pytest.raises(BackgroundTaskCompletionError, match="Changes were pushed to topic"):
+        await service.publish_task_result(task, context)
+
+    assert len(workspace.pushes) == 1
+    assert client.create_pull_request.call_args.kwargs["body"].startswith(f"Automated changes for {context.issue_url}")
+    assert "Fixes #7" not in client.create_pull_request.call_args.kwargs["body"]
 
 
 @pytest.mark.asyncio
@@ -1048,7 +1294,7 @@ async def test_publish_task_result_updates_existing_pr_for_review_comment(tmp_pa
     client = FakeClient()
     workspace = FakeWorkspace(tmp_path, has_changes=True)
     service = GitHubAutomationService(client=client, workspace_manager=workspace)
-    context = SimpleNamespace(
+    context = GitHubTaskContext(
         installation_id=10,
         repository_full_name="octo/example",
         issue_number=2,
@@ -1059,6 +1305,9 @@ async def test_publish_task_result_updates_existing_pr_for_review_comment(tmp_pa
         workspace_path=tmp_path,
         completion_mode="update_pull_request",
         review_comment_id=123,
+        initial_commit=INITIAL_COMMIT,
+        pull_request_number=2,
+        pull_request_url="https://github.com/octo/example/pull/2",
     )
     task = BackgroundTask(request="work", agent_name="default", result="Done")
 
@@ -1076,7 +1325,7 @@ async def test_publish_task_result_comments_when_no_diff(tmp_path: Path) -> None
     client = FakeClient()
     workspace = FakeWorkspace(tmp_path, has_changes=False)
     service = GitHubAutomationService(client=client, workspace_manager=workspace)
-    context = SimpleNamespace(
+    context = GitHubTaskContext(
         installation_id=10,
         repository_full_name="octo/example",
         issue_number=7,
@@ -1147,7 +1396,7 @@ async def test_issue_claim_released_when_task_submission_fails(
 
 
 @pytest.mark.asyncio
-async def test_comment_trigger_failure_does_not_release_issue_claim(
+async def test_comment_trigger_failure_releases_its_issue_claim(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -1162,19 +1411,14 @@ async def test_comment_trigger_failure_does_not_release_issue_claim(
         raise RuntimeError("clone failed")
 
     service.workspace_manager.prepare = failing_prepare
-    payload = issue_payload(
-        action="created",
-        comment={"body": "@k41-agent please handle this"},
-    )
-
     with pytest.raises(RuntimeError):
         await service.handle_webhook(
             event="issue_comment",
             delivery_id="comment-1",
-            payload=payload,
+            payload=issue_comment_payload(),
         )
 
-    assert store.released_claims == []
+    assert store.released_claims == [("octo/example", 7)]
 
 
 @pytest.mark.asyncio
@@ -1189,7 +1433,7 @@ async def test_publish_task_result_preserves_changes_when_push_fails(
 
     workspace = PushFailsWorkspace(tmp_path, has_changes=True)
     service = GitHubAutomationService(client=client, workspace_manager=workspace)
-    context = SimpleNamespace(
+    context = GitHubTaskContext(
         installation_id=10,
         repository_full_name="octo/example",
         issue_number=7,
@@ -1201,7 +1445,8 @@ async def test_publish_task_result_preserves_changes_when_push_fails(
     )
     task = BackgroundTask(request="work", agent_name="default", result="Done")
 
-    await service.publish_task_result(task, context)
+    with pytest.raises(BackgroundTaskCompletionError, match=f"backup/kai-{task.task_id}"):
+        await service.publish_task_result(task, context)
 
     assert workspace.preserved == [
         {
@@ -1210,9 +1455,7 @@ async def test_publish_task_result_preserves_changes_when_push_fails(
             "backup_branch": f"backup/kai-{task.task_id}",
         }
     ]
-    assert client.comments
-    assert "Failed to commit/push changes" in task.result
-    assert f"backup/kai-{task.task_id}" in task.result
+    assert not client.pull_requests
 
 
 @pytest.mark.asyncio

@@ -37,6 +37,7 @@ from agent.modules.agent_runtime.async_subagents.repository import encode, job_d
 
 from agent.modules.agent_runtime.background_tasks import (
     BackgroundTask,
+    BackgroundTaskCompletionError,
     BackgroundTaskManager,
     MAX_COMPLETED_TASKS,
     NotifyChannel,
@@ -93,6 +94,7 @@ __all__ = [
     "ActiveSessionRegistry",
     "ThreadMutationConflictError",
     "BackgroundTask",
+    "BackgroundTaskCompletionError",
     "BackgroundTaskManager",
     "BackgroundTaskRecord",
     "BackgroundTaskRepository",

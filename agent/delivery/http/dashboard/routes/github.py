@@ -132,6 +132,8 @@ class GitHubRepositoryBindingBody(BaseModel):
     issue_label_enabled: bool = Field(default=True, description="Whether to respond to issue label triggers.")
     issue_comment_enabled: bool = Field(default=True, description="Whether to respond to issue comment triggers.")
     pr_review_comment_enabled: bool = Field(default=True, description="Whether to respond to PR review comment triggers.")
+    allowed_author_associations: list[str] | None = Field(default=None, description="GitHub author associations allowed to trigger automation.")
+    close_issue_on_merge: bool | None = Field(default=None, description="Link new pull requests to close the issue on merge.")
     repository_instructions: str = Field(default="", description="Custom instructions appended to agent prompts for this repo.")
     provider_name: str = Field(default="", description="LLM provider name override.")
     model_name: str = Field(default="", description="LLM model name override.")
@@ -214,6 +216,8 @@ async def update_dashboard_github_repository_binding(
             issue_label_enabled=body.issue_label_enabled,
             issue_comment_enabled=body.issue_comment_enabled,
             pr_review_comment_enabled=body.pr_review_comment_enabled,
+            allowed_author_associations=body.allowed_author_associations,
+            close_issue_on_merge=body.close_issue_on_merge,
             repository_instructions=body.repository_instructions,
             provider_name=body.provider_name,
             model_name=body.model_name,

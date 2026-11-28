@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import inspect, text
 
+from agent.modules.github.config import DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS_JSON
 from agent.shared.infrastructure.db.engine import create_sync_engine as create_engine
 
 
@@ -9,6 +10,8 @@ GITHUB_REPOSITORY_BINDING_COLUMNS: dict[str, str] = {
     "issue_label_enabled": "BOOLEAN NOT NULL DEFAULT TRUE",
     "issue_comment_enabled": "BOOLEAN NOT NULL DEFAULT TRUE",
     "pr_review_comment_enabled": "BOOLEAN NOT NULL DEFAULT TRUE",
+    "allowed_author_associations_json": f"TEXT NOT NULL DEFAULT '{DEFAULT_ALLOWED_AUTHOR_ASSOCIATIONS_JSON}'",
+    "close_issue_on_merge": "BOOLEAN NOT NULL DEFAULT TRUE",
     "repository_instructions": "TEXT NOT NULL DEFAULT ''",
     "provider_name": "VARCHAR(255) NOT NULL DEFAULT ''",
     "model_name": "VARCHAR(255) NOT NULL DEFAULT ''",

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -14,6 +16,32 @@ GITHUB_API_URL = "https://api.github.com"
 GITHUB_WEB_URL = "https://github.com"
 GITHUB_API_VERSION = "2022-11-28"
 TOKEN_REFRESH_SKEW_SECONDS = 60
+GITHUB_BODY_LIMIT = 65_536
+GITHUB_TITLE_LIMIT = 240
+MAX_RETRY_DELAY = 120
+RETRYABLE_SERVER_ERRORS = {500, 502, 503, 504}
+
+LINKED_PULL_REQUESTS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      closedByPullRequestsReferences(first: 50, after: $after, includeClosedPrs: true) {
+        nodes {
+          number
+          title
+          url
+          state
+          headRefName
+          headRepository { nameWithOwner }
+          baseRefName
+          repository { nameWithOwner }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
 
 
 @dataclass(slots=True)
@@ -82,14 +110,12 @@ class GitHubAppClient:
     async def _create_installation_token(
         self, installation_id: int, *, scope: dict[str, Any] | None = None,
     ) -> InstallationToken:
-        headers = self._headers(self.app_jwt())
         async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.post(
-                f"{GITHUB_API_URL}/app/installations/{installation_id}/access_tokens",
-                headers=headers,
+            response = await self._request(
+                client, "POST", f"/app/installations/{installation_id}/access_tokens",
+                token=self.app_jwt(),
                 json=scope,
             )
-            response.raise_for_status()
             data = response.json()
 
         expires_at = _parse_github_datetime(data["expires_at"])
@@ -124,7 +150,7 @@ class GitHubAppClient:
         return await self._post_json(
             f"/repos/{full_name}/issues/{issue_number}/comments",
             token=token,
-            json={"body": body},
+            json={"body": _limit_body(body)},
         )
 
     async def create_pull_request(
@@ -138,17 +164,33 @@ class GitHubAppClient:
         body: str,
     ) -> dict[str, Any]:
         token = await self.get_installation_token(installation_id)
-        return await self._post_json(
-            f"/repos/{full_name}/pulls",
-            token=token,
-            json={
-                "title": title,
-                "head": head,
-                "base": base,
-                "body": body,
-                "maintainer_can_modify": True,
-            },
-        )
+        try:
+            return await self._post_json(
+                f"/repos/{full_name}/pulls",
+                token=token,
+                json={
+                    "title": title[:GITHUB_TITLE_LIMIT],
+                    "head": head,
+                    "base": base,
+                    "body": _limit_body(body),
+                    "maintainer_can_modify": True,
+                },
+                retry_server_errors=True,
+            )
+        except (httpx.HTTPStatusError, httpx.TransportError) as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (RETRYABLE_SERVER_ERRORS | {422}):
+                raise
+            owner = full_name.split("/", 1)[0]
+            try:
+                existing = await self._get_all_pages(
+                    f"/repos/{full_name}/pulls", token=token,
+                    params={"state": "open", "head": f"{owner}:{head}", "base": base},
+                )
+            except httpx.HTTPError:
+                raise exc from None
+            if existing:
+                return existing[0]
+            raise
 
     async def create_pull_request_review_comment_reply(
         self,
@@ -163,8 +205,22 @@ class GitHubAppClient:
         return await self._post_json(
             f"/repos/{full_name}/pulls/{pull_request_number}/comments/{comment_id}/replies",
             token=token,
-            json={"body": body},
+            json={"body": _limit_body(body)},
         )
+
+    async def acknowledge_trigger(self, *, installation_id: int, full_name: str, target: str) -> None:
+        token = await self.get_installation_token(installation_id)
+        await self._post_json(
+            f"/repos/{full_name}/{target}/reactions", token=token, json={"content": "eyes"},
+            retry_server_errors=True,
+        )
+
+    async def get_repository_permission(self, *, installation_id: int, full_name: str, username: str) -> str:
+        token = await self.get_installation_token(installation_id)
+        response = await self._get_json(
+            f"/repos/{full_name}/collaborators/{quote(username, safe='')}/permission", token=token,
+        )
+        return str(response.get("permission") or "")
 
     async def list_issue_comments(
         self,
@@ -187,10 +243,44 @@ class GitHubAppClient:
         issue_number: int,
     ) -> list[dict[str, Any]]:
         token = await self.get_installation_token(installation_id)
-        # GitHub REST API does not have an endpoint to list PRs linked to an issue.
-        # Use the Search API to find PRs that reference this issue number.
-        query = f"repo:{full_name} type:pr {issue_number} in:title"
-        return await self._search_issues(query=query, token=token)
+        owner, name = full_name.split("/", 1)
+        variables = {"owner": owner, "name": name, "number": issue_number, "after": None}
+        pull_requests = []
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            while True:
+                response = await self._request(
+                    client, "POST", "/graphql", token=token, retry_server_errors=True,
+                    json={"query": LINKED_PULL_REQUESTS_QUERY, "variables": variables},
+                )
+                data = response.json()
+                if data.get("errors"):
+                    raise RuntimeError("GitHub could not query the pull requests linked to this issue.")
+                repository = data["data"].get("repository") or {}
+                issue = repository.get("issue") or {}
+                connection = issue.get("closedByPullRequestsReferences") or {}
+                for pr in connection.get("nodes") or []:
+                    if pr is None:
+                        continue
+                    pull_requests.append({
+                        "number": pr["number"], "title": pr["title"],
+                        "html_url": pr["url"], "state": pr["state"].lower(),
+                        "head": {
+                            "ref": pr["headRefName"],
+                            "repo": {"full_name": (pr.get("headRepository") or {}).get("nameWithOwner")},
+                        },
+                        "base": {
+                            "ref": pr["baseRefName"],
+                            "repo": {"full_name": pr["repository"]["nameWithOwner"]},
+                        },
+                    })
+                page_info = connection.get("pageInfo") or {}
+                if not page_info.get("hasNextPage"):
+                    return pull_requests
+                variables["after"] = page_info["endCursor"]
+
+    async def list_open_pull_requests(self, *, installation_id: int, full_name: str) -> list[dict[str, Any]]:
+        token = await self.get_installation_token(installation_id)
+        return await self._get_all_pages(f"/repos/{full_name}/pulls", token=token, params={"state": "open"})
 
     async def get_pull_request(
         self,
@@ -213,14 +303,11 @@ class GitHubAppClient:
         pull_request_number: int,
     ) -> str:
         token = await self.get_installation_token(installation_id)
-        headers = self._headers(token)
-        headers["Accept"] = "application/vnd.github.diff"
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(
-                f"{GITHUB_API_URL}/repos/{full_name}/pulls/{pull_request_number}",
-                headers=headers,
+            response = await self._request(
+                client, "GET", f"/repos/{full_name}/pulls/{pull_request_number}",
+                token=token, accept="application/vnd.github.diff",
             )
-            response.raise_for_status()
             return response.text
 
     async def _get_json(
@@ -230,11 +317,7 @@ class GitHubAppClient:
         token: str,
     ) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(
-                f"{GITHUB_API_URL}{path}",
-                headers=self._headers(token),
-            )
-            response.raise_for_status()
+            response = await self._request(client, "GET", path, token=token)
             return response.json()
 
     async def _get_all_pages(
@@ -243,45 +326,18 @@ class GitHubAppClient:
         *,
         token: str,
         envelope_key: str | None = None,
+        params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         page = 1
         async with httpx.AsyncClient(timeout=30.0) as client:
             while True:
-                response = await client.get(
-                    f"{GITHUB_API_URL}{path}",
-                    headers=self._headers(token),
-                    params={"per_page": 100, "page": page},
+                response = await self._request(
+                    client, "GET", path, token=token,
+                    params={**(params or {}), "per_page": 100, "page": page},
                 )
-                response.raise_for_status()
                 data = response.json()
                 page_items = data.get(envelope_key, []) if envelope_key else data
-                if not page_items:
-                    break
-                items.extend(page_items)
-                if len(page_items) < 100:
-                    break
-                page += 1
-        return items
-
-    async def _search_issues(
-        self,
-        *,
-        query: str,
-        token: str,
-    ) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        page = 1
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            while True:
-                response = await client.get(
-                    f"{GITHUB_API_URL}/search/issues",
-                    headers=self._headers(token),
-                    params={"q": query, "per_page": 100, "page": page},
-                )
-                response.raise_for_status()
-                data = response.json()
-                page_items = data.get("items", [])
                 if not page_items:
                     break
                 items.extend(page_items)
@@ -296,15 +352,38 @@ class GitHubAppClient:
         *,
         token: str,
         json: dict[str, Any],
+        retry_server_errors: bool = False,
     ) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{GITHUB_API_URL}{path}",
-                headers=self._headers(token),
-                json=json,
+            response = await self._request(
+                client, "POST", path, token=token, json=json, retry_server_errors=retry_server_errors,
             )
-            response.raise_for_status()
             return response.json()
+
+    async def _request(
+        self, client: httpx.AsyncClient, method: str, path: str, *, token: str,
+        accept: str | None = None, retry_server_errors: bool = False, **kwargs: Any,
+    ) -> httpx.Response:
+        headers = self._headers(token)
+        if accept:
+            headers["Accept"] = accept
+        request = client.get if method == "GET" else client.post
+        retry_server_errors = retry_server_errors or method == "GET"
+        for attempt in range(3):
+            try:
+                response = await request(f"{GITHUB_API_URL}{path}", headers=headers, **kwargs)
+            except httpx.TransportError:
+                if not retry_server_errors or attempt == 2:
+                    raise
+                await asyncio.sleep(2 ** attempt)
+                continue
+            delay = _retry_delay(response, attempt, retry_server_errors, graphql=path == "/graphql")
+            if attempt < 2 and delay is not None and delay <= MAX_RETRY_DELAY:
+                await asyncio.sleep(delay)
+                continue
+            response.raise_for_status()
+            return response
+        raise AssertionError("GitHub request retry loop exhausted.")
 
     @staticmethod
     def _headers(token: str) -> dict[str, str]:
@@ -321,6 +400,47 @@ def _parse_github_datetime(value: str) -> datetime:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+def _limit_body(body: str) -> str:
+    if len(body) <= GITHUB_BODY_LIMIT:
+        return body
+    suffix = "\n\n[Truncated]"
+    return body[:GITHUB_BODY_LIMIT - len(suffix)] + suffix
+
+
+def _retry_delay(
+    response: httpx.Response, attempt: int, retry_server_errors: bool, *, graphql: bool,
+) -> float | None:
+    status = response.status_code
+    headers = response.headers
+    throttled = status == 429
+    if status == 403:
+        throttled = (
+            "retry-after" in headers
+            or headers.get("x-ratelimit-remaining") == "0"
+            or "rate limit" in response.text.lower()
+        )
+    elif graphql and status == 200:
+        # GraphQL can report exhausted quotas in a successful HTTP response.
+        throttled = any(
+            error.get("type") == "RATE_LIMITED" or "rate limit" in str(error.get("message", "")).lower()
+            for error in response.json().get("errors") or []
+        )
+    if not throttled and not (retry_server_errors and status in RETRYABLE_SERVER_ERRORS):
+        return None
+    delays = []
+    try:
+        if "retry-after" in headers:
+            delays.append(max(0, int(headers["retry-after"])))
+    except ValueError:
+        pass
+    try:
+        if throttled and headers.get("x-ratelimit-remaining") == "0":
+            delays.append(max(0, int(headers["x-ratelimit-reset"]) - time.time()))
+    except (KeyError, ValueError):
+        pass
+    return max(delays) if delays else (60 if throttled else 1) * (2 ** attempt)
 
 
 __all__ = [

@@ -51,6 +51,8 @@ type RepositoryDraft = {
   issue_label_enabled: boolean;
   issue_comment_enabled: boolean;
   pr_review_comment_enabled: boolean;
+  allowed_author_associations_text: string;
+  close_issue_on_merge: boolean;
   repository_instructions: string;
   provider_name: string;
   model_name: string;
@@ -80,6 +82,8 @@ function toDraft(repo: GitHubRepositoryBinding): RepositoryDraft {
     issue_label_enabled: repo.issue_label_enabled ?? true,
     issue_comment_enabled: repo.issue_comment_enabled ?? true,
     pr_review_comment_enabled: repo.pr_review_comment_enabled ?? true,
+    allowed_author_associations_text: (repo.allowed_author_associations ?? ["OWNER", "MEMBER", "COLLABORATOR"]).join(", "),
+    close_issue_on_merge: repo.close_issue_on_merge ?? true,
     repository_instructions: repo.repository_instructions || "",
     provider_name: repo.provider_name || "",
     model_name: repo.model_name || "",
@@ -145,6 +149,8 @@ function bindingPayload(draft: RepositoryDraft) {
     issue_label_enabled: draft.issue_label_enabled,
     issue_comment_enabled: draft.issue_comment_enabled,
     pr_review_comment_enabled: draft.pr_review_comment_enabled,
+    allowed_author_associations: splitList(draft.allowed_author_associations_text),
+    close_issue_on_merge: draft.close_issue_on_merge,
     repository_instructions: draft.repository_instructions,
     provider_name: draft.provider_name,
     model_name: draft.model_name,
@@ -875,7 +881,16 @@ function RepositoryAutomation(props: {
                 || `Run agent using the ${props.draft.workspace_backend} backend.`}
             </span>
           </div>
-          <div />
+          <div class="field">
+            <label for="github-author-associations">Allowed GitHub author associations</label>
+            <input
+              id="github-author-associations"
+              class="input"
+              value={props.draft.allowed_author_associations_text}
+              onInput={(event) => props.onChange("allowed_author_associations_text", event.currentTarget.value)}
+            />
+            <span class="hint">Separate roles with commas. Leave empty to disable all webhook triggers.</span>
+          </div>
         </div>
 
         <div class="grid-2">
@@ -932,6 +947,18 @@ function RepositoryAutomation(props: {
             </span>
           </label>
         </div>
+
+        <label class="repository-toggle-panel">
+          <input
+            type="checkbox"
+            checked={props.draft.close_issue_on_merge}
+            onChange={(event) => props.onChange("close_issue_on_merge", event.currentTarget.checked)}
+          />
+          <span>
+            <strong>Close issue when the pull request merges</strong>
+            <span class="hint">Add a closing reference to new pull requests targeting the default branch.</span>
+          </span>
+        </label>
 
         <div class="field">
           <label>Completion notification</label>

@@ -794,6 +794,8 @@ export type GitHubRepositoryBinding = {
   issue_label_enabled: boolean;
   issue_comment_enabled: boolean;
   pr_review_comment_enabled: boolean;
+  allowed_author_associations: string[];
+  close_issue_on_merge: boolean;
   repository_instructions: string;
   provider_name: string;
   model_name: string;

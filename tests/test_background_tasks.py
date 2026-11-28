@@ -10,6 +10,7 @@ import pytest_asyncio
 
 from agent.modules.agent_runtime.background_tasks import (
     BackgroundTask,
+    BackgroundTaskCompletionError,
     BackgroundTaskManager,
     MAX_COMPLETED_TASKS,
     NotifyChannel,
@@ -840,6 +841,39 @@ async def test_background_task_cleanup_hook_waits_for_final_retry(
     await _wait_for_task_status(manager, task_id, "completed")
 
     assert cleaned == [task_id]
+
+
+@pytest.mark.asyncio
+async def test_background_task_resets_on_agent_retry_and_reports_terminal_publish_failure(background_task_db, monkeypatch):
+    events = []
+
+    async def run(**kwargs):
+        events.append("agent")
+        if len(events) == 1:
+            raise RuntimeError("Agent failed before completing")
+        yield {"type": "final", "content": "done"}
+
+    async def reset(task):
+        events.append("reset")
+
+    async def publish(task):
+        events.append("publish")
+        raise BackgroundTaskCompletionError("Could not push changes to GitHub.")
+
+    async def cleanup(task):
+        events.append("cleanup")
+
+    report = AsyncMock(return_value=False)
+    monkeypatch.setattr("agent.modules.agent_runtime.runner.run_agent_stream", run)
+    monkeypatch.setattr("agent.modules.agent_runtime.background_tasks.report_failure", report)
+    manager = BackgroundTaskManager()
+    task_id = await manager.submit("work", max_retries=2, retry_hook=reset, completion_hook=publish, cleanup_hook=cleanup)
+    task = await _wait_for_task_status(manager, task_id, "failed")
+
+    assert events == ["agent", "reset", "agent", "publish", "cleanup"]
+    assert task["retry_count"] == 1
+    assert task["error"] == "Could not push changes to GitHub."
+    report.assert_awaited_once()
 
 
 @pytest.mark.asyncio
