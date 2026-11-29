@@ -3,18 +3,19 @@ import { createSignal } from "solid-js";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { STORAGE_KEYS } from "@/lib/uiConstants";
 
-/** Model reasoning is shown unless the viewer turned it off in this browser. */
-function readShowThinking(): boolean {
+function readPreference(key: string, fallback: boolean): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEYS.SHOW_THINKING) !== "false";
+    const saved = window.localStorage.getItem(key);
+    return fallback ? saved !== "false" : saved === "true";
   } catch {
-    return true;
+    return fallback;
   }
 }
 
-const [showThinking, setShowThinkingSignal] = createSignal(
-  typeof window === "undefined" ? true : readShowThinking(),
-);
+const readShowThinking = () => readPreference(STORAGE_KEYS.SHOW_THINKING, true);
+const readAutoExpandThinking = () => readPreference(STORAGE_KEYS.AUTO_EXPAND_THINKING, false);
+const [showThinking, setShowThinkingSignal] = createSignal(readShowThinking());
+const [autoExpandThinking, setAutoExpandThinkingSignal] = createSignal(readAutoExpandThinking());
 
 if (typeof window !== "undefined") {
   const refresh = () => setShowThinkingSignal(readShowThinking());
@@ -22,6 +23,9 @@ if (typeof window !== "undefined") {
   // Keep other tabs of the dashboard in sync with the latest choice.
   window.addEventListener("storage", (event) => {
     if (event.key === STORAGE_KEYS.SHOW_THINKING || event.key === null) refresh();
+    if (event.key === STORAGE_KEYS.AUTO_EXPAND_THINKING || event.key === null) {
+      setAutoExpandThinkingSignal(readAutoExpandThinking());
+    }
   });
 }
 
@@ -35,11 +39,23 @@ function setShowThinking(next: boolean): void {
   window.dispatchEvent(new Event(CUSTOM_DOM_EVENTS.SHOW_THINKING_CHANGED));
 }
 
-/** Shared per-browser preference controlling whether thinking blocks render. */
+function toggleAutoExpandThinking(): void {
+  const next = !autoExpandThinking();
+  setAutoExpandThinkingSignal(next);
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.AUTO_EXPAND_THINKING, String(next));
+  } catch {
+    // Keep the in-memory preference when browser storage is unavailable.
+  }
+}
+
+/** Shared per-browser preferences for displaying model thinking. */
 export function useShowThinking() {
   return {
     showThinking,
     setShowThinking,
     toggleShowThinking: () => setShowThinking(!showThinking()),
+    autoExpandThinking,
+    toggleAutoExpandThinking,
   };
 }

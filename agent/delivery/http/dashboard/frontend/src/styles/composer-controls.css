@@ -752,17 +752,6 @@
   font-size: var(--font-size-chat);
 }
 
-.agent-model-badge-caret {
-  color: var(--muted);
-  transition: transform 150ms ease;
-  flex-shrink: 0;
-  margin-left: 1px;
-}
-
-.agent-model-badge-caret.is-open {
-  transform: rotate(180deg);
-}
-
 .chat-composer-more-menu--portal {
   position: fixed;
   left: auto;
@@ -1203,14 +1192,6 @@
     display: grid !important;
   }
 
-  .agent-model-badge-effort {
-    display: none !important;
-  }
-
-  .agent-model-badge-caret {
-    display: none !important;
-  }
-
   .agent-model-badge-agent {
     flex: 0 1 auto;
     max-width: 68px;
@@ -1238,10 +1219,6 @@
 
   .chat-composer .permission-mode-picker .select-control-icon {
     left: 4px;
-  }
-
-  .chat-composer .permission-mode-picker .select-control-caret {
-    display: none !important;
   }
 
   .chat-composer .permission-mode-picker .select-control-value--full {
@@ -1277,10 +1254,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .agent-model-badge-model {
-    display: none !important;
   }
 
   .chat-composer .permission-mode-picker .select-control-trigger {
@@ -1349,10 +1322,6 @@
     font-size: 12px;
   }
 
-  .agent-model-badge-effort {
-    display: none !important;
-  }
-
   .chat-composer-shortcut-hint {
     display: none !important;
   }
@@ -1376,14 +1345,6 @@
 
   .agent-model-badge-icon {
     display: grid !important;
-  }
-
-  .agent-model-badge-effort {
-    display: none !important;
-  }
-
-  .agent-model-badge-caret {
-    display: none !important;
   }
 
   .agent-model-badge-agent {
@@ -1413,10 +1374,6 @@
 
   .chat-composer .permission-mode-picker .select-control-icon {
     left: 4px;
-  }
-
-  .chat-composer .permission-mode-picker .select-control-caret {
-    display: none !important;
   }
 
   .chat-composer .permission-mode-picker .select-control-value--full {

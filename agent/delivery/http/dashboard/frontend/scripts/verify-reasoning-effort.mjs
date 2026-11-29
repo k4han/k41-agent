@@ -204,6 +204,13 @@ try {
     throw error;
   }
   assert.equal(await currentEffort(), 'high');
+  const autoExpandToggle = `document.querySelectorAll('.model-effort-panel [role="menuitemcheckbox"]')[1]`;
+  await openModels();
+  assert.equal(await js(`(${autoExpandToggle}).previousElementSibling.textContent.trim()`), 'Show thinking');
+  assert.equal(await js(`(${autoExpandToggle}).getAttribute('aria-checked')`), 'false');
+  await js(`(${autoExpandToggle}).click()`);
+  assert.equal(await js(`(${autoExpandToggle}).getAttribute('aria-checked')`), 'true');
+  await js('document.querySelector(".agent-model-popover-close").click()');
   const choosePermission = async label => {
     await js(`document.querySelector('[aria-label="Permission mode"]').click()`);
     await until(() => js('!!document.querySelector(".select-control-menu")'), 'permission menu');
@@ -246,6 +253,9 @@ try {
   ]);
   await navigate('/chat');
   await until(() => js('!!document.querySelector(".model-picker-trigger")'), 'chat reloaded');
+  await openModels();
+  assert.equal(await js(`(${autoExpandToggle}).getAttribute('aria-checked')`), 'true', 'thinking auto-expand survives reload');
+  await js(`(${autoExpandToggle}).click(); document.querySelector('.agent-model-popover-close').click()`);
   await openFavoriteMenu();
   assert.equal(await js('document.querySelectorAll(\'.model-item-favorite[aria-pressed="true"]\').length'), 2, 'favorites survive reload');
   await navigate('/settings/agents/effort-agent');
@@ -312,8 +322,10 @@ try {
     button.focus(); button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   })()`);
   assert.equal(await js(`document.activeElement?.matches('.model-effort-option[aria-checked="true"]')`), true);
-  await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
-  assert.equal(await js(`document.activeElement.textContent.toLowerCase()`), 'auto');
+  for (const label of ['show thinking', 'auto-expand thinking', 'auto']) {
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
+    assert.equal(await js('document.activeElement.textContent.toLowerCase()'), label);
+  }
   await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
   assert.equal(await js(`document.activeElement?.matches('.model-item-select')`), true);
   await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);

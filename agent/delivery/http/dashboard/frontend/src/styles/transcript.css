@@ -288,6 +288,17 @@
   animation: thinking-pulse 1.6s ease-in-out infinite;
 }
 
+.thinking-block-preview {
+  margin: 0 0 0 11px;
+  padding-left: 18px;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: calc(var(--font-size-chat) * 0.93);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .thinking-block-body {
   box-sizing: border-box;
   min-width: 0;

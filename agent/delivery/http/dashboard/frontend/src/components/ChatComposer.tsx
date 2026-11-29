@@ -573,6 +573,7 @@ export function ChatComposer(props: ChatComposerProps) {
             onReasoningEffortChange={props.onReasoningEffortChange}
             disabled={props.composerDisabled}
           />
+          <span class="agent-model-divider" aria-hidden="true" />
           <PermissionModePicker value={props.permissionMode} onChange={props.onPermissionModeChange}
             disabled={props.composerDisabled} acp={props.hideModelPicker} />
         </div>

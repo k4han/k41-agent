@@ -50,7 +50,10 @@ const fixtures = {
   '/dashboard-api/sandboxes': { sandboxes: [{ sandbox_id: 'composer-sandbox', label: 'Composer sandbox', backend: 'daytona', root: '/workspace' }] },
   '/dashboard-api/workspace/browse': { path: root, parent: path.dirname(root), entries: [], roots: [], truncated: false },
   '/dashboard-api/agents/cards': { cards: [{ name: 'default', display_name: 'Default agent with a long display name', provider: 'test', model: modelName, valid: true }] },
-  '/dashboard-api/agents/providers': { provider_names: ['test'], default_provider: 'test', default_model: modelName, model_catalogs: [{ provider: 'test', provider_type: 'openai', default_model: modelName, models: [{ id: modelName, label: 'Demo model', source: 'config' }] }] },
+  '/dashboard-api/agents/providers': { provider_names: ['test'], default_provider: 'test', default_model: modelName, model_catalogs: [{
+    provider: 'test', provider_type: 'openai', default_model: modelName,
+    models: [{ id: modelName, label: 'Demo model', source: 'config', reasoning_effort_levels: ['low', 'high'], reasoning_effort_default: 'high' }],
+  }] },
   '/dashboard-api/chat-history/workspace-chat': {
     thread_id: 'workspace-chat',
     messages: Array.from({ length: 30 }, (_, index) => ({
@@ -305,10 +308,29 @@ try {
             const element = composer.querySelector(selector);
             return !element || getComputedStyle(element).fontSize === (selector === '.agent-model-badge-effort' ? '10px' : '12px');
           }),
-          divider: (() => {
-            const divider = composer.querySelector('.agent-model-divider').getBoundingClientRect();
-            return divider.width === 1 && divider.height === 16 && divider.left >= rects[1].right && divider.right <= rects[2].left;
+          plainEffort: (() => {
+            const model = composer.querySelector('.agent-model-badge-model');
+            const effort = composer.querySelector('.agent-model-badge-effort');
+            if (!effort) return false;
+            const modelRect = model.getBoundingClientRect();
+            const effortRect = effort.getBoundingClientRect();
+            return model.parentElement.textContent === model.textContent + ' High'
+              && modelRect.width > 0 && effortRect.left >= modelRect.right
+              && effortRect.width > 0 && effort.scrollWidth <= effort.clientWidth
+              && effortRect.right <= rects[2].right;
           })(),
+          dividers: (() => {
+            const permission = composer.querySelector('.permission-mode-picker .select-control-trigger').getBoundingClientRect();
+            const neighbors = [[rects[1], rects[2]], [rects[2], permission]];
+            const dividers = Array.from(composer.querySelectorAll('.agent-model-divider'));
+            return dividers.length === neighbors.length && dividers.every((element, index) => {
+              const divider = element.getBoundingClientRect();
+              const [previous, next] = neighbors[index];
+              return divider.width === 1 && divider.height === 16 && divider.left >= previous.right && divider.right <= next.left;
+            });
+          })(),
+          noPickerCarets: Array.from(bar.querySelectorAll('.agent-picker-trigger svg, .model-picker-trigger svg, .permission-mode-picker .select-control-trigger svg'))
+            .every(icon => !icon.classList.contains('lucide-chevron-down') || getComputedStyle(icon).display === 'none'),
           contentWidth: composer.clientWidth,
           grouped: composer.querySelector('.agent-picker-trigger').parentElement === composer.querySelector('.model-picker-trigger').parentElement,
           packed: rects.slice(1, -1).every((r, index) => r.left >= rects[index].right && r.left - rects[index].right <= 20),
@@ -323,10 +345,11 @@ try {
       assert.equal(bounds.fits && bounds.row && !bounds.overflow, true, `single-row composer at ${width}px, dark=${dark}: ${JSON.stringify(bounds)}`);
       assert.equal(bounds.grouped && bounds.packed && bounds.sendRight && bounds.contextBesideSend, true, `grouped left controls and right send at ${width}px: ${JSON.stringify(bounds)}`);
       assert.equal(bounds.separateEffort, false);
+      assert.equal(bounds.plainEffort, true, `plain effort label fits next to the model at ${width}px: ${JSON.stringify(bounds)}`);
       assert.equal(await js('document.querySelector(".agent-model-badge-model").textContent'), modelName, 'model name must not be shortened before layout');
       if (width === 960) assert.deepEqual(bounds.namesClipped, [false, false], 'wide composer shows full agent and model names');
       if (width === 320) assert.ok(bounds.namesClipped.some(Boolean), 'narrow composer truncates names to keep controls visible');
-      assert.equal(bounds.projectInHeader && bounds.settingsFontSize && bounds.divider, true, `header project and compact settings at ${width}px: ${JSON.stringify(bounds)}`);
+      assert.equal(bounds.projectInHeader && bounds.settingsFontSize && bounds.dividers && bounds.noPickerCarets, true, `header project and compact settings at ${width}px: ${JSON.stringify(bounds)}`);
       await click('.agent-picker-trigger');
       await until(() => js('!!document.querySelector(".agent-card-item")'), 'independent agent menu');
       assert.equal(await js('!!document.querySelector(".model-item-row")'), false);

@@ -1,0 +1,907 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Kai Console · Thinking concepts</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --canvas: light-dark(#f6f6f5, #111111);
+    --surface: light-dark(#ffffff, #171717);
+    --raised: light-dark(#f3f3f2, #232323);
+    --border: light-dark(#dededd, #353535);
+    --text: light-dark(#1b1b1a, #f4f4f2);
+    --muted: light-dark(#5e5e59, #ababaa);
+    --accent: light-dark(#275ed1, #8cb4ff);
+    --selected: light-dark(#e9effc, #202e48);
+    --shadow: 0 12px 32px light-dark(rgb(20 20 20 / .12), rgb(0 0 0 / .45));
+    font: 14px/1.55 Inter, system-ui, sans-serif;
+    background: var(--canvas);
+    color: var(--text);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  body,
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  button {
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .page {
+    width: min(100% - 40px, 820px);
+    margin: clamp(24px, 7vw, 72px) auto;
+  }
+
+  h1 {
+    font-size: clamp(26px, 4vw, 38px);
+    font-weight: 650;
+    letter-spacing: -.045em;
+    line-height: 1.15;
+  }
+
+  .intro {
+    margin-top: 8px;
+    color: var(--muted);
+  }
+
+  .variants {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 24px 0 12px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--raised);
+  }
+
+  .variants button,
+  .phases button {
+    min-height: 36px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .variants button[aria-pressed="true"],
+  .phases button[aria-pressed="true"] {
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .demo {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .demo-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .demo-header h2 {
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  .phases {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--raised);
+  }
+
+  .phases button {
+    min-height: 28px;
+    font-size: 12px;
+  }
+
+  .thread {
+    display: grid;
+    gap: 18px;
+    min-height: 200px;
+    align-content: start;
+    padding: 24px clamp(16px, 5vw, 48px);
+  }
+
+  .user-message {
+    justify-self: end;
+    max-width: min(100%, 440px);
+    padding: 8px 12px;
+    border-radius: 12px 12px 4px 12px;
+    background: var(--raised);
+  }
+
+  .assistant-message {
+    min-width: 0;
+  }
+
+  .thinking {
+    position: relative;
+    margin-bottom: 8px;
+  }
+
+  .thinking-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 2px 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .thinking-toggle:hover,
+  .thinking-toggle[aria-expanded="true"] {
+    color: var(--text);
+  }
+
+  .indicator {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .thinking[data-phase="live"] .indicator {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--selected);
+  }
+
+  .time {
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .chevron {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    margin: 0 3px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+  }
+
+  .thinking-toggle[aria-expanded="true"] .chevron {
+    transform: rotate(45deg);
+  }
+
+  .peek {
+    margin-left: 3px;
+    padding-left: 10px;
+    overflow: hidden;
+    border-left: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .details {
+    display: grid;
+    gap: 6px;
+    margin: 4px 0 6px 3px;
+    padding: 3px 0 3px 10px;
+    border-left: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  [data-variant="pill"] .thinking-toggle {
+    padding-inline: 9px;
+    border-color: var(--border);
+    border-radius: 999px;
+    background: var(--raised);
+  }
+
+  [data-variant="pill"] .details {
+    position: absolute;
+    z-index: 1;
+    inset: 100% auto auto 0;
+    width: min(100%, 360px);
+    margin: 5px 0 0;
+    padding: 11px 13px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  [data-variant="activity"] .thinking-toggle {
+    justify-content: flex-start;
+    width: 100%;
+    padding: 3px 8px;
+    background: var(--raised);
+  }
+
+  [data-variant="activity"] .chevron {
+    margin-left: auto;
+  }
+
+  [data-variant="activity"] .details {
+    margin-left: 11px;
+  }
+
+  .thinking-text {
+    display: grid;
+    gap: 4px;
+  }
+
+  .events {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .events strong {
+    color: var(--text);
+    font-weight: 550;
+  }
+
+  .answer {
+    color: var(--text);
+  }
+
+  .working {
+    color: var(--muted);
+  }
+
+  .variant-note {
+    padding: 12px 2px 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  @media (max-width: 490px) {
+    .page {
+      width: calc(100% - 24px);
+    }
+
+    .variants {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+
+    .variants button,
+    .phases button,
+    .thinking-toggle {
+      min-height: 44px;
+    }
+  }
+</style>
+</head>
+
+<body>
+  <main class="page">
+    <h1>Thinking concepts</h1>
+    <p class="intro">Four ways to show model activity in the chat transcript.</p>
+
+    <div class="variants" role="group" aria-label="Thinking design">
+      <button type="button" data-design="row" aria-pressed="false">Compact row</button>
+      <button type="button" data-design="preview" aria-pressed="true">Live preview</button>
+      <button type="button" data-design="pill" aria-pressed="false">Status pill</button>
+      <button type="button" data-design="activity" aria-pressed="false">Activity group</button>
+    </div>
+
+    <section class="demo" aria-labelledby="demo-label">
+      <header class="demo-header">
+        <h2 id="demo-label">Chat preview</h2>
+        <div class="phases" role="group" aria-label="Response state">
+          <button type="button" data-state="live" aria-pressed="true">Streaming</button>
+          <button type="button" data-state="done" aria-pressed="false">Completed</button>
+        </div>
+      </header>
+
+      <div class="thread">
+        <p class="user-message">Can you simplify the controls in the chat input?</p>
+        <div class="assistant-message">
+          <div class="thinking" data-variant="preview" data-phase="live">
+            <button type="button" class="thinking-toggle" aria-expanded="false" aria-controls="thinking-details">
+              <span class="indicator" aria-hidden="true"></span>
+              <span class="status-label">Thinking…</span>
+              <span class="time">8s</span>
+              <span class="chevron" aria-hidden="true"></span>
+            </button>
+            <p class="peek">Checking how long model names fit on small screens.</p>
+            <div class="details" id="thinking-details" role="region" aria-label="Thinking details" hidden>
+              <div class="thinking-text">
+                <p>Located the agent, model, and permission selectors in the composer.</p>
+                <p>Checking how long model names fit on small screens.</p>
+              </div>
+              <ol class="events" hidden>
+                <li><strong>Thinking</strong> · Reviewed the chat controls</li>
+                <li><strong>Tool</strong> · Checked the composer layout</li>
+                <li><strong>Thinking</strong> · <span class="last-event">Checking narrow widths</span></li>
+              </ol>
+            </div>
+          </div>
+          <p class="working">Preparing the answer…</p>
+          <p class="answer" hidden>The picker row now reads <strong>Agent | Model | Permissions</strong>. You can still
+            open each menu by clicking its label.</p>
+        </div>
+      </div>
+    </section>
+    <p class="variant-note" aria-live="polite">Shows the latest line while streaming. Completion reduces it to one status line.</p>
+  </main>
+
+  <script>
+    const designs = {
+      row: 'One status line. Click it to expand the full text in the transcript.',
+      preview: 'Shows the latest line while streaming. Completion reduces it to one status line.',
+      pill: 'A small pill opens a floating panel and keeps the answer in place.',
+      activity: 'Combines thinking blocks and tool calls into one expandable timeline.',
+    };
+
+    const variantButtons = document.querySelectorAll('[data-design]');
+    const phaseButtons = document.querySelectorAll('[data-state]');
+    const thinking = document.querySelector('.thinking');
+    const toggle = thinking.querySelector('.thinking-toggle');
+    const statusLabel = thinking.querySelector('.status-label');
+    const duration = thinking.querySelector('.time');
+    const peek = thinking.querySelector('.peek');
+    const details = thinking.querySelector('.details');
+    const thinkingText = details.querySelector('.thinking-text');
+    const thinkingTail = thinkingText.lastElementChild;
+    const events = details.querySelector('.events');
+    const lastEvent = events.querySelector('.last-event');
+    const working = document.querySelector('.working');
+    const answer = document.querySelector('.answer');
+    const note = document.querySelector('.variant-note');
+    const expanded = new Set();
+    let variant = 'preview';
+    let phase = 'live';
+
+    function render() {
+      const live = phase === 'live';
+      const open = expanded.has(variant);
+      const grouped = variant === 'activity';
+
+      thinking.dataset.variant = variant;
+      thinking.dataset.phase = phase;
+      toggle.setAttribute('aria-expanded', String(open));
+      statusLabel.textContent = grouped ? (live ? 'Working…' : 'Activity · 3 events') : (live ? 'Thinking…' : 'Thought');
+      duration.textContent = live ? '8s' : '12s';
+      peek.hidden = variant !== 'preview' || !live || open;
+      details.hidden = !open;
+      events.hidden = !grouped;
+      thinkingText.hidden = grouped;
+      thinkingTail.textContent = live ? peek.textContent : 'Verified that the controls fit at narrow widths with separators.';
+      lastEvent.textContent = live ? 'Checking narrow widths' : 'Verified narrow widths';
+      working.hidden = !live;
+      answer.hidden = live;
+    }
+
+    for (const button of variantButtons) {
+      button.addEventListener('click', () => {
+        variant = button.dataset.design;
+        for (const option of variantButtons) option.setAttribute('aria-pressed', String(option === button));
+        note.textContent = designs[variant];
+        render();
+      });
+    }
+
+    for (const button of phaseButtons) {
+      button.addEventListener('click', () => {
+        phase = button.dataset.state;
+        for (const option of phaseButtons) option.setAttribute('aria-pressed', String(option === button));
+        render();
+      });
+    }
+
+    toggle.addEventListener('click', () => {
+      if (expanded.has(variant)) expanded.delete(variant);
+      else expanded.add(variant);
+      render();
+    });
+
+    document.addEventListener('click', (event) => {
+      if (variant === 'pill' && !thinking.contains(event.target) && expanded.delete('pill')) render();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !expanded.delete(variant)) return;
+      render();
+      toggle.focus();
+    });
+
+    render();
+  </script>
+</body>
+
+</html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Kai Console · Composer reasoning effort</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#f8f8f7, #111111);
+    --surface: light-dark(#ffffff, #171717);
+    --raised: light-dark(#f1f1ef, #252525);
+    --border: light-dark(#dcddd8, #363636);
+    --divider: light-dark(#c6c8c1, #505050);
+    --text: light-dark(#1b1c19, #f3f3ef);
+    --muted: light-dark(#5f625a, #aaa9a3);
+    --accent: light-dark(#3149a2, #b4c2ff);
+    --accent-surface: light-dark(#edf0ff, #252d4b);
+    font: 14px/1.5 Inter, system-ui, sans-serif;
+    background: var(--page);
+    color: var(--text);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  body,
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .page {
+    width: min(100% - 32px, 840px);
+    margin: clamp(24px, 6vw, 60px) auto;
+  }
+
+  h1 {
+    font-size: clamp(26px, 4vw, 36px);
+    font-weight: 650;
+    letter-spacing: -.045em;
+    line-height: 1.15;
+  }
+
+  .intro {
+    margin-top: 7px;
+    color: var(--muted);
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin: 22px 0 10px;
+    padding: 12px 0 18px;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .controls label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .controls select {
+    width: 100%;
+    min-height: 38px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+
+  .controls select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .example {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.8fr);
+    align-items: center;
+    gap: 10px 18px;
+    padding: 15px 0;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .example h2 {
+    font-size: 14px;
+    font-weight: 620;
+  }
+
+  .description {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .composer {
+    container: composer / inline-size;
+    width: 100%;
+    min-width: 0;
+    padding: 9px 9px 7px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--surface);
+  }
+
+  .examples[data-width="narrow"] .composer {
+    width: min(100%, 320px);
+  }
+
+  .prompt {
+    padding: 0 4px 7px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+
+  .action {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .send {
+    margin-inline-start: auto;
+    background: var(--text);
+    color: var(--surface);
+    font-size: 16px;
+  }
+
+  .divider {
+    width: 1px;
+    height: 13px;
+    flex: none;
+    background: var(--divider);
+  }
+
+  .agent,
+  .model,
+  .permission {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding-inline: 4px;
+  }
+
+  .agent,
+  .permission,
+  .effort {
+    flex: none;
+  }
+
+  .model {
+    min-width: 0;
+  }
+
+  .model-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .model-icon {
+    flex: none;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .permission-short {
+    display: none;
+  }
+
+  .effort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  [data-option="dot"] .effort::before {
+    content: "·";
+  }
+
+  [data-option="short"] .effort {
+    font-weight: 620;
+  }
+
+  [data-option="badge"] .effort {
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: var(--accent-surface);
+    color: var(--accent);
+  }
+
+  .meter {
+    display: inline-flex;
+    align-items: end;
+    gap: 2px;
+  }
+
+  .meter i {
+    width: 2px;
+    height: var(--height);
+    border-radius: 1px;
+    background: var(--divider);
+  }
+
+  .meter i[data-active] {
+    background: var(--accent);
+  }
+
+  .meter i:nth-child(1) {
+    --height: 3px;
+  }
+
+  .meter i:nth-child(2) {
+    --height: 5px;
+  }
+
+  .meter i:nth-child(3) {
+    --height: 7px;
+  }
+
+  .meter i:nth-child(4) {
+    --height: 9px;
+  }
+
+  .meter i:nth-child(5) {
+    --height: 11px;
+  }
+
+  .meter i:nth-child(6) {
+    --height: 13px;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @container composer (max-width: 350px) {
+    .permission-full {
+      display: none;
+    }
+
+    .permission-short {
+      display: inline;
+    }
+
+    .toolbar {
+      gap: 3px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .example {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .controls select {
+      min-height: 44px;
+    }
+  }
+</style>
+</head>
+
+<body>
+  <main class="page">
+    <h1>Reasoning effort in the composer</h1>
+    <p class="intro">Compare four ways to show the effort level next to the model.</p>
+
+    <div class="controls">
+      <label>
+        Reasoning effort
+        <select id="reasoning-effort">
+          <option value="auto">Auto</option>
+          <option value="minimal">Minimal</option>
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high" selected>High</option>
+          <option value="xhigh">Xhigh</option>
+          <option value="max">Max</option>
+          <option value="unavailable">Unavailable</option>
+        </select>
+      </label>
+      <label>
+        Model name
+        <select id="model-name">
+          <option>gpt-6.1-sol</option>
+          <option>claude-opus-5-5</option>
+          <option>example-model-with-a-long-name</option>
+        </select>
+      </label>
+      <label>
+        Composer width
+        <select id="composer-width">
+          <option value="full">Full width</option>
+          <option value="narrow">320 px</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="examples" id="effort-examples">
+      <section class="example" data-option="dot">
+        <div>
+          <h2>Middle dot</h2>
+          <p class="description">A quiet separator before the full label.</p>
+        </div>
+      </section>
+      <section class="example" data-option="short">
+        <div>
+          <h2>Short label</h2>
+          <p class="description">Abbreviates longer levels to fit tight spaces.</p>
+        </div>
+      </section>
+      <section class="example" data-option="badge">
+        <div>
+          <h2>Mini badge</h2>
+          <p class="description">Makes the full level easier to spot.</p>
+        </div>
+      </section>
+      <section class="example" data-option="meter">
+        <div>
+          <h2>Level bars</h2>
+          <p class="description">Shows the level by height. Hover for the exact label.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <template id="composer-preview">
+    <div class="composer">
+      <p class="prompt">What would you like to work on?</p>
+      <div class="toolbar">
+        <span class="action" aria-hidden="true">+</span>
+        <span class="agent">Default</span>
+        <span class="divider" aria-hidden="true"></span>
+        <span class="model">
+          <span class="model-icon" aria-hidden="true">✦</span>
+          <span class="model-name"></span>
+          <span class="effort">
+            <span class="effort-label" aria-hidden="true"></span>
+            <span class="meter" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="effort-accessible sr-only"></span>
+          </span>
+        </span>
+        <span class="divider" aria-hidden="true"></span>
+        <span class="permission">
+          <span class="permission-full">Approve for me</span>
+          <span class="permission-short" aria-label="Approve for me">Auto</span>
+        </span>
+        <span class="action send" aria-hidden="true">↑</span>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    const effortSelect = document.getElementById('reasoning-effort');
+    const modelSelect = document.getElementById('model-name');
+    const widthSelect = document.getElementById('composer-width');
+    const examples = document.getElementById('effort-examples');
+    const template = document.getElementById('composer-preview');
+    const levels = {
+      auto: { label: 'Auto', short: 'A', bars: 0 },
+      minimal: { label: 'Minimal', short: 'Min', bars: 1 },
+      low: { label: 'Low', short: 'Lo', bars: 2 },
+      medium: { label: 'Medium', short: 'Med', bars: 3 },
+      high: { label: 'High', short: 'Hi', bars: 4 },
+      xhigh: { label: 'Xhigh', short: 'XHi', bars: 5 },
+      max: { label: 'Max', short: 'Max', bars: 6 },
+    };
+
+    const previews = Array.from(examples.querySelectorAll('.example'), example => {
+      example.append(template.content.cloneNode(true));
+      return {
+        option: example.dataset.option,
+        name: example.querySelector('.model-name'),
+        effort: example.querySelector('.effort'),
+        label: example.querySelector('.effort-label'),
+        accessible: example.querySelector('.effort-accessible'),
+        meter: example.querySelector('.meter'),
+        bars: example.querySelectorAll('.meter i'),
+      };
+    });
+
+    function updatePreviews() {
+      const model = modelSelect.value;
+      const level = levels[effortSelect.value];
+      examples.dataset.width = widthSelect.value;
+      for (const preview of previews) {
+        preview.name.textContent = model;
+        preview.name.title = model;
+        preview.effort.hidden = !level;
+        if (!level) continue;
+
+        const showBars = preview.option === 'meter' && level.bars > 0;
+        const fullLabel = 'Reasoning effort: ' + level.label;
+        preview.effort.title = fullLabel;
+        preview.accessible.textContent = fullLabel;
+        preview.label.textContent = preview.option === 'short' ? level.short : level.label;
+        preview.label.hidden = showBars;
+        preview.meter.hidden = !showBars;
+        preview.bars.forEach((bar, index) => bar.toggleAttribute('data-active', index < level.bars));
+      }
+    }
+
+    effortSelect.addEventListener('change', updatePreviews);
+    modelSelect.addEventListener('change', updatePreviews);
+    widthSelect.addEventListener('change', updatePreviews);
+    updatePreviews();
+  </script>
+</body>
+
+</html>

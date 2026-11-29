@@ -94,6 +94,15 @@
   right: 6px;
 }
 
+.chat-composer .acp-session-option--model .select-control-trigger {
+  padding-right: 8px;
+}
+
+.chat-composer .acp-session-option--model .select-control-caret,
+.chat-composer .permission-mode-picker .select-control-caret {
+  display: none;
+}
+
 /* Permission mode picker in chat composer - borderless */
 .chat-composer .permission-mode-picker {
   width: auto;
@@ -111,7 +120,7 @@
 .chat-composer .permission-mode-picker .select-control-trigger {
   min-height: 28px;
   height: 28px;
-  padding: 0 20px 0 24px;
+  padding: 0 8px 0 24px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -140,11 +149,6 @@
   color: var(--warning);
 }
 
-.chat-composer .permission-mode-picker .select-control-caret {
-  right: 6px;
-  color: var(--muted);
-}
-
 .chat-composer .permission-mode-picker .hint {
   display: none;
 }
@@ -159,11 +163,22 @@
   color: var(--fg);
 }
 
+.agent-model-badge-labels {
+  display: inline-flex;
+  align-items: baseline;
+  gap: inherit;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .agent-model-badge-effort {
   flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--muted);
   font-size: 10px;
   font-weight: 400;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -548,14 +563,6 @@
     display: grid !important;
   }
 
-  .chat-composer .agent-model-badge-effort {
-    display: none !important;
-  }
-
-  .chat-composer .agent-model-badge-caret {
-    display: none !important;
-  }
-
   .chat-composer .agent-model-badge-agent {
     max-width: 68px;
     font-size: var(--font-size-xs, 0.75rem);
@@ -579,10 +586,6 @@
 
   .chat-composer .permission-mode-picker .select-control-icon {
     left: 4px;
-  }
-
-  .chat-composer .permission-mode-picker .select-control-caret {
-    display: none !important;
   }
 
   .chat-composer .permission-mode-picker .select-control-value--full {
@@ -633,10 +636,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .chat-composer .agent-model-badge-model {
-    display: none !important;
   }
 
   .chat-composer .permission-mode-picker .select-control-trigger {

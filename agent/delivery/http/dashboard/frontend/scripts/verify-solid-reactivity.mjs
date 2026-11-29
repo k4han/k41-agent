@@ -437,8 +437,19 @@ try {
   const thinkingParagraphs = label => Array.from({ length: 30 }, (_, index) => `${label} ${index}.`).join('\n\n');
   const sendThinking = label => send({ type: 'thinking', content: '\n\n' + thinkingParagraphs(label) });
   sendThinking('Initial reasoning');
-  await until(() => js('!!document.querySelector(".thinking-block.is-live .thinking-block-body")'), 'live thinking block');
+  await until(() => js('document.querySelector(".thinking-block.is-live .thinking-block-preview")?.textContent === "Initial reasoning 29."'), 'latest reasoning in the live preview');
+  assert.equal(await js('document.querySelector(".thinking-block-body").hidden'), true);
+  const longPreview = 'A long reasoning line '.repeat(100) + 'ending here.';
+  send({ type: 'thinking', content: `\n\n${longPreview}\n\n` });
+  await until(() => js(`document.querySelector('.thinking-block-preview')?.textContent === ${JSON.stringify(longPreview)}`), 'live preview updates through trailing blank lines');
+  assert.equal(await js(`(() => {
+    const preview = document.querySelector('.thinking-block-preview');
+    const style = getComputedStyle(preview);
+    return preview.scrollWidth > preview.clientWidth && style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis';
+  })()`), true, 'Long previews must truncate on one line.');
   await js(`
+    window.thinkingToggle = document.querySelector('.thinking-block-summary');
+    thinkingToggle.click();
     window.thinkingBody = document.querySelector('.thinking-block-body');
     window.thinkingAtBottom = () => thinkingBody.scrollHeight - thinkingBody.clientHeight - thinkingBody.scrollTop <= 2;
     window.scrollThinkingTo = top => new Promise(resolve => {
@@ -446,6 +457,7 @@ try {
       thinkingBody.scrollTop = top;
     });
   `);
+  assert.equal(await js('!!document.querySelector(".thinking-block-preview")'), false);
   await until(() => js('thinkingBody.scrollTop > 0 && thinkingAtBottom()'), 'initial thinking follows the bottom');
   assert.equal(await js(`
     thinkingBody.clientHeight <= Math.min(16 * parseFloat(getComputedStyle(document.documentElement).fontSize), innerHeight * 0.4) + 1
@@ -463,6 +475,17 @@ try {
   sendThinking('Reasoning after returning');
   await until(() => js('thinkingBody.textContent.includes("Reasoning after returning 29.") && thinkingAtBottom()'), 'thinking resumes following at the bottom');
   console.log('PASS: long thinking stays within its height limit and follows new reasoning only while at the bottom.');
+
+  await js('thinkingToggle.click()');
+  assert.equal(await js('document.querySelector(".thinking-block-preview")?.textContent'), 'Reasoning after returning 29.');
+  send({ type: 'message', content: 'Answer after thinking.' });
+  await until(() => js('!document.querySelector(".thinking-block.is-live") && document.body.textContent.includes("Answer after thinking.")'), 'answer after thinking');
+  assert.equal(await js('!!document.querySelector(".thinking-block-preview")'), false);
+  assert.equal(await js('thinkingBody.hidden'), true);
+  assert.match(await js('thinkingToggle.textContent'), /^Thought/);
+  await js('thinkingToggle.click()');
+  assert.equal(await js('!thinkingBody.hidden && thinkingBody.textContent.includes("Initial reasoning 0.")'), true);
+  console.log('PASS: thinking previews the latest line, settles to a summary, and can be expanded again.');
 
   chatResponse.end();
   await until(() => js(`!document.querySelector('button[aria-label="Stop generating"]')`), 'next turn completion');

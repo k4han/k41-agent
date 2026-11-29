@@ -1,9 +1,10 @@
 import { Brain, ChevronRight } from "lucide-solid";
-import { createEffect, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, Show, untrack } from "solid-js";
 
 import { Markdown } from "@/components/Markdown";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { formatThinkingLabel } from "@/lib/thinkingDurations";
+import { useShowThinking } from "@/lib/useShowThinking";
 
 export interface TranscriptThinkingBlockProps {
   text: string;
@@ -14,16 +15,15 @@ export interface TranscriptThinkingBlockProps {
 }
 
 /**
- * Collapsible model reasoning. It opens while the model thinks and follows the
- * newest text, then collapses into a short summary once the model moves on.
- * Historical blocks start collapsed, and a manual toggle always wins.
+ * Shows the latest reasoning line while streaming and a duration label when done.
+ * Expanding the block reveals the full reasoning and follows new text.
  */
 export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
-  // null means "follow the automatic state".
-  const [userOpen, setUserOpen] = createSignal<boolean | null>(null);
-  const open = () => userOpen() ?? props.live;
+  const { autoExpandThinking } = useShowThinking();
+  const autoExpand = untrack(autoExpandThinking);
+  const [userOpen, setUserOpen] = createSignal<boolean>();
+  const open = () => userOpen() ?? (autoExpand && props.live);
   const [visited, setVisited] = createSignal(open());
-  const mounted = () => visited() || open();
   const bodyId = createUniqueId();
   let blockRef: HTMLDivElement | undefined;
   let bodyRef: HTMLDivElement | undefined;
@@ -60,11 +60,12 @@ export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
   };
 
   createEffect(() => {
-    if (open()) setVisited(true);
-    if (props.live && open()) scheduleFollow();
+    if (!open()) return;
+    setVisited(true);
+    scheduleFollow();
   });
   createEffect(() => {
-    if (!mounted()) return;
+    if (!visited()) return;
     // Observe the content, since the viewport stops growing at its height cap.
     const observer = new ResizeObserver(scheduleFollow);
     if (bodyRef) observer.observe(bodyRef);
@@ -84,6 +85,12 @@ export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
   };
 
   const label = () => props.live ? "Thinking…" : formatThinkingLabel(props.durationMs);
+  const latestLine = () => {
+    if (!props.live || open()) return "";
+    const text = props.text.trimEnd();
+    const lineBreak = Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r"));
+    return text.slice(lineBreak + 1).trimStart();
+  };
 
   return (
     <div
@@ -103,6 +110,9 @@ export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
         <Brain size={14} class="thinking-block-icon" />
         <span class="thinking-block-label">{label()}</span>
       </button>
+      <Show when={latestLine()}>
+        {(line) => <p class="thinking-block-preview">{line()}</p>}
+      </Show>
       <div
         id={bodyId}
         ref={bodyRef}
@@ -136,7 +146,7 @@ export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
         }}
         onScroll={handleBodyScroll}
       >
-        <Show when={mounted()}>
+        <Show when={visited()}>
           <div class="thinking-block-content" ref={contentRef}>
             <Markdown
               text={props.text}

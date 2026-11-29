@@ -1,4 +1,4 @@
-import { Bot, Check, ChevronDown, ChevronRight, Search, Sparkles, Star, X } from "lucide-solid";
+import { Bot, Check, ChevronRight, Search, Sparkles, Star, X } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
@@ -83,7 +83,7 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
   let modelTriggerRef: HTMLButtonElement | undefined;
   let menuRef: HTMLDivElement | undefined;
   let effortMenuRef: HTMLDivElement | undefined;
-  const { showThinking, toggleShowThinking } = useShowThinking();
+  const { showThinking, toggleShowThinking, autoExpandThinking, toggleAutoExpandThinking } = useShowThinking();
   let searchInputRef: HTMLInputElement | undefined;
   const triggerRef = () => activePicker() === "agent" ? agentTriggerRef : modelTriggerRef;
 
@@ -168,7 +168,6 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     formatShortModelName(resolvedSelection().provider, resolvedSelection().model)
   );
   const effortLabel = (value: string) => value ? value.charAt(0).toUpperCase() + value.slice(1) : "Auto";
-  const selectedEffortLabel = createMemo(() => props.reasoningEffortLevels.length ? effortLabel(props.reasoningEffort) : "");
 
   const isAcp = createMemo(() => Boolean(props.hideModel));
 
@@ -228,6 +227,12 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     if (val) return effortLabel(val);
     return "";
   });
+
+  const modelEffortLabel = createMemo(() => {
+    if (isAcp()) return acpThinkingLabel();
+    return props.reasoningEffortLevels.length ? effortLabel(props.reasoningEffort) : "";
+  });
+  const qualifiedModelLabel = () => isAcp() ? acpModelLabel() : `${resolvedSelection().provider}/${resolvedSelection().model}`;
 
   const [previewAcpModel, setPreviewAcpModel] = createSignal<string>();
 
@@ -302,8 +307,8 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
       left = parent.left - width - gap;
       if (left < 16) left = window.innerWidth - width - 16;
     }
-    // Effort levels, the Auto option, and the thinking toggle below them.
-    const height = effortMenuRef?.offsetHeight || (target.levels.length + 2) * 40 + 48;
+    // Effort levels, the Auto option, and the thinking controls below them.
+    const height = effortMenuRef?.offsetHeight || (target.levels.length + 3) * 40 + 48;
     const top = Math.max(8, Math.min(anchor.top, window.innerHeight - height - 8));
     setEffortPos({ top, left, width });
   };
@@ -469,7 +474,6 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
           <Bot size={14} />
         </span>
         <span class="agent-model-badge-agent">{currentAgentName()}</span>
-        <ChevronDown size={13} class={`agent-model-badge-caret ${open() && activePicker() === "agent" ? "is-open" : ""}`} />
       </button>
       <Show when={!props.hideModel || isAcpModel()} fallback={props.externalOptions}>
       <span class="agent-model-divider" aria-hidden="true" />
@@ -479,27 +483,20 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
         type="button"
         onClick={() => togglePicker("model")}
         disabled={props.disabled}
-        title={
-          isAcp()
-            ? `Model: ${acpModelLabel()}${acpThinkingLabel() ? ` · ${acpThinkingLabel()}` : ""}`
-            : `Model: ${resolvedSelection().provider}/${resolvedSelection().model}${selectedEffortLabel() ? ` · ${selectedEffortLabel()}` : ""}`
-        }
-        aria-label={
-          isAcp()
-            ? `Select model: ${acpModelLabel()}${acpThinkingLabel() ? `, effort: ${acpThinkingLabel()}` : ""}`
-            : `Select model: ${resolvedSelection().provider}/${resolvedSelection().model}${selectedEffortLabel() ? `, effort: ${selectedEffortLabel()}` : ""}`
-        }
+        title={`Model: ${qualifiedModelLabel()}${modelEffortLabel() ? ` ${modelEffortLabel()}` : ""}`}
+        aria-label={`Select model: ${qualifiedModelLabel()}${modelEffortLabel() ? `, effort: ${modelEffortLabel()}` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open() && activePicker() === "model"}
       >
         <span class="agent-model-badge-icon">
           <Sparkles size={14} />
         </span>
-        <span class="agent-model-badge-model">{isAcp() ? shortAcpModelLabel() : shortModelLabel()}</span>
-        <Show when={isAcp() ? acpThinkingLabel() : selectedEffortLabel()}>
-          <span class="agent-model-badge-effort">{isAcp() ? acpThinkingLabel() : selectedEffortLabel()}</span>
-        </Show>
-        <ChevronDown size={13} class={`agent-model-badge-caret ${open() && activePicker() === "model" ? "is-open" : ""}`} />
+        <span class="agent-model-badge-labels">
+          <span class="agent-model-badge-model">{isAcp() ? shortAcpModelLabel() : shortModelLabel()}</span>
+          <Show when={modelEffortLabel()}>
+            {" "}<span class="agent-model-badge-effort">{modelEffortLabel()}</span>
+          </Show>
+        </span>
       </button>
       <Show when={acpOtherOptions().length > 0}>
         <AcpSessionOptions
@@ -848,21 +845,21 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
           </div>
         </div>
         <Show when={effortOpen()}>
-          <div ref={effortMenuRef} class="model-effort-panel" role="group" aria-label="Reasoning effort"
-            style={{ top: `${effortPos().top}px`, left: `${effortPos().left}px`, width: `${effortPos().width}px` }}>
+          <div ref={effortMenuRef} class="model-effort-panel" role="menu" aria-label="Reasoning effort and thinking display"
+            style={{ top: `${effortPos().top}px`, left: `${effortPos().left}px`, width: `${effortPos().width}px` }}
+            onKeyDown={(event) => {
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+              const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+              } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                menuRef?.querySelector<HTMLButtonElement>(".model-item-row.is-previewed .model-item-select")?.focus();
+              }
+            }}>
             <div class="model-effort-heading">{effortTarget().name}</div>
-            <div class="model-effort-options" role="menu" aria-label="Reasoning effort"
-              onKeyDown={(event) => {
-                const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
-                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-                } else if (event.key === "ArrowLeft") {
-                  event.preventDefault();
-                  menuRef?.querySelector<HTMLButtonElement>(".model-item-row.is-previewed .model-item-select")?.focus();
-                }
-              }}>
+            <div class="model-effort-options" role="group" aria-label="Reasoning effort">
               <Show when={effortTarget().levels.length} fallback={
                 <p class="model-effort-unavailable">No configurable effort for this model.</p>
               }>
@@ -900,6 +897,13 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
               onClick={toggleShowThinking}>
               <span>Show thinking</span>
               <Show when={showThinking()}><Check size={13} /></Show>
+            </button>
+            <button type="button" class="model-effort-option model-effort-thinking-toggle" role="menuitemcheckbox"
+              aria-checked={autoExpandThinking()}
+              title="Open new thinking blocks while the model is reasoning. Saved in this browser."
+              onClick={toggleAutoExpandThinking}>
+              <span>Auto-expand thinking</span>
+              <Show when={autoExpandThinking()}><Check size={13} /></Show>
             </button>
           </div>
         </Show>

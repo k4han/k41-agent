@@ -344,6 +344,27 @@ try {
   await js('setStreaming(false)');
   console.log('PASS: Search tools use ordinary tool rows and display only names for successful matches.');
 
+  await js(`
+    setStreaming(true);
+    setItems([{ id: 4000, type: 'thinking', text: 'First line.\\nLatest line.' }]);
+  `);
+  await until(() => js('document.querySelector(".thinking-block-preview")?.textContent === "Latest line."'), 'thinking preview by default');
+  await js(`
+    const key = 'k41-dashboard-auto-expand-thinking';
+    localStorage.setItem(key, 'true');
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  `);
+  assert.equal(await js('document.querySelector(".thinking-block-summary").getAttribute("aria-expanded")'), 'false');
+  await js(`setItems([{ id: 4001, type: 'thinking', text: 'Automatically opened.' }])`);
+  await until(() => js('document.querySelector(".thinking-block.is-live .thinking-block-summary")?.getAttribute("aria-expanded") === "true"'), 'new thinking opens automatically');
+  await js(`setItems(rows => [...rows, { id: 4002, type: 'message', role: 'assistant', text: 'Answer.' }])`);
+  await until(() => js('document.querySelector(".thinking-block-summary")?.getAttribute("aria-expanded") === "false"'), 'automatically opened thinking closes on completion');
+  await js(`setItems([{ id: 4003, type: 'thinking', text: 'Manually opened.' }])`);
+  await until(() => js('document.querySelector(".thinking-block.is-live.is-open") !== null'), 'another new thinking block');
+  await js('const toggle = document.querySelector(".thinking-block-summary"); toggle.click(); toggle.click(); setStreaming(false)');
+  assert.equal(await js('document.querySelector(".thinking-block-summary").getAttribute("aria-expanded")'), 'true', 'manual expansion survives completion');
+  console.log('PASS: thinking follows the saved default for new blocks and retains manual overrides on completion.');
+
   await js('setItems([])');
   await until(() => js('document.querySelectorAll(".transcript-virtual-row").length === 0'), 'empty history');
   console.log('PASS: 2000 variable-height messages mount fewer than 40 rows; scrolling, offscreen turn anchors, streaming, paused reading and thread changes work.');
