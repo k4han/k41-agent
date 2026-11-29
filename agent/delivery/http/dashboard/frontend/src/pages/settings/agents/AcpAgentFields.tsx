@@ -1,5 +1,6 @@
 import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { SelectControl } from "@/components/SelectControl";
 import type { AcpAgentStatus } from "@/lib/acp";
 import { apiFetch } from "@/lib/api";
@@ -49,7 +50,17 @@ export function AcpAgentFields(props: {
   return (
     <div class="stack" style="gap: 16px;">
       <div class="field">
-        <label>ACP Agent Runtime</label>
+        <label class="settings-label-row">
+          ACP Agent Runtime
+          <InfoTooltip
+            text={
+              settings().agent === "opencode"
+                ? "Configure this card's system prompt, tools, MCP and permissions in their tabs. OpenCode runs its native coding tools and accepts K41 MCP tools. Card instructions and selected options are sent each time a new session starts."
+                : "Configure this card's system prompt, tools, MCP and permissions in their tabs. Native AGY tools are grouped under ACP in Tools. Card instructions and selected tools are sent each time a new session starts."
+            }
+            label="About ACP Agent Runtime"
+          />
+        </label>
         <SelectControl
           value={settings().agent}
           options={ACP_AGENT_OPTIONS}
@@ -58,14 +69,6 @@ export function AcpAgentFields(props: {
           onChange={setAgent}
         />
       </div>
-      <Show
-        when={settings().agent === "opencode"}
-        fallback={
-          <p class="hint">Configure this card's system prompt, tools, MCP and permissions in their tabs. Native AGY tools are grouped under ACP in Tools. Card instructions and selected tools are sent each time a new session starts.</p>
-        }
-      >
-        <p class="hint">Configure this card's system prompt, tools, MCP and permissions in their tabs. OpenCode runs its native coding tools and accepts K41 MCP tools. Card instructions and selected options are sent each time a new session starts.</p>
-      </Show>
       <Show when={status.error}>
         <p class="hint" role="alert">Could not load this agent's settings.</p>
       </Show>

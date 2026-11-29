@@ -1,6 +1,7 @@
 import { ArrowDownToLine, FileText, RefreshCw } from "lucide-solid";
 import { For, Show } from "solid-js";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useLogViewer } from "@/lib/useLogViewer";
 import { SettingsLayout } from "./SettingsLayout";
 
@@ -17,12 +18,18 @@ export function LogsPage() {
       <div class="stack settings-page-stack logs-page">
         <section class="panel settings-section-card">
           <div class="panel-header split logs-toolbar">
-            <label class="row-wrap" for="log-source">
-              <FileText size={16} /> Log source
-              <select id="log-source" class="input" value={logs.source()} onChange={event => logs.selectSource(event.currentTarget.value)}>
-                <For each={logs.sources()}>{source => <option value={source.id}>{source.label}</option>}</For>
-              </select>
-            </label>
+            <div class="row-wrap" style={{ "align-items": "center", gap: "8px" }}>
+              <label class="row-wrap" for="log-source">
+                <FileText size={16} /> Log source
+                <select id="log-source" class="input" value={logs.source()} onChange={event => logs.selectSource(event.currentTarget.value)}>
+                  <For each={logs.sources()}>{source => <option value={source.id}>{source.label}</option>}</For>
+                </select>
+              </label>
+              <InfoTooltip
+                text="Updates every 2 seconds. Files rotate at 10 MiB, with up to 5 backups per source."
+                label="About log retention"
+              />
+            </div>
             <button class="btn btn-secondary btn-sm" type="button" onClick={logs.latest}>
               <ArrowDownToLine size={14} /> Latest logs
             </button>
@@ -51,7 +58,6 @@ export function LogsPage() {
               <pre class="logs-output"><For each={logs.chunks()}>{chunk => <span data-log-chunk={chunk.id}>{chunk.page.text}</span>}</For></pre>
             </Show>
           </div>
-          <div class="logs-footer hint">Updates every 2 seconds. Files rotate at 10 MiB, with up to 5 backups per source.</div>
         </section>
       </div>
     </SettingsLayout>

@@ -4,6 +4,7 @@ import { Bot, Copy, Edit3, Eye, Loader2, MessageSquare, Plus, RefreshCw, Trash2 
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DashboardTable } from "@/components/DashboardTable";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { deleteJson, postJson } from "@/lib/api";
@@ -127,18 +128,21 @@ export function AgentListPage() {
       <DataGate data={data()} error={error()} onRetry={load}>
         {() => (
           <div class="stack agent-list">
-            <div class="agent-list-category">
+            <div class="agent-list-category settings-label-row">
               <SettingsTabBar
                 items={categoryTabs()}
                 value={category()}
                 ariaLabel="Agent category"
                 onChange={(value) => setSearchParams({ tab: value })}
               />
-              <p class="hint">
-                {category() === "internal"
-                  ? "System-only agents. Clone a built-in agent to customize its configuration."
-                  : "Agents available in the chat agent picker. They can also be used by other agents and workflows."}
-              </p>
+              <InfoTooltip
+                text={
+                  category() === "internal"
+                    ? "System-only agents. Clone a built-in agent to customize its configuration."
+                    : "Agents available in the chat agent picker. They can also be used by other agents and workflows."
+                }
+                label="About agent categories"
+              />
             </div>
 
             <SettingsResourceToolbar

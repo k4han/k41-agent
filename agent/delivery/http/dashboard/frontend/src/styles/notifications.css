@@ -79,8 +79,8 @@
 }
 
 .notification-row-title {
-  font-size: 0.8125rem;
-  font-weight: 650;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: var(--fg);
 }
 

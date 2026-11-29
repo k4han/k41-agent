@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { RotateCcw } from "lucide-solid";
 import { useLocation, useNavigate } from "@solidjs/router";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ModelPicker } from "@/components/ModelPicker";
 import type { AgentsPayload, ToolConfigField, ToolConfigSchema } from "@/types";
 import type { AgentForm, ToolConfigValue } from "./agentForm";
@@ -120,10 +121,17 @@ export function AgentToolConfig(props: Props) {
 
   return (
     <div class="agent-tool-config">
-      <h4>Configuration</h4>
-      <p class="hint">
-        Inherit workspace settings or override them for this agent.
-      </p>
+      <div class="settings-label-row">
+        <h4>Configuration</h4>
+        <InfoTooltip
+          text={
+            props.tool === "web_search" && provider() === "duckduckgo"
+              ? "Inherit workspace settings or override them for this agent. DuckDuckGo operates without API credentials."
+              : "Inherit workspace settings or override them for this agent."
+          }
+          label="About tool configuration"
+        />
+      </div>
       <Show when={isWebTool()}>
         <button
           class="btn btn-sm"
@@ -144,18 +152,20 @@ export function AgentToolConfig(props: Props) {
             <Show when={visible(field)}>
               <div class="agent-tool-field">
                 <div class="agent-tool-field-heading">
-                  <label
-                    for={`agent-tool-${props.tool}-${field.name}`}
-                    title={field.description || undefined}
-                  >
-                    {field.label}
-                    <Show when={field.required}>
-                      <span class="setting-required" title="Required">
-                        {" "}
-                        *
-                      </span>
+                  <div class="settings-label-row">
+                    <label for={`agent-tool-${props.tool}-${field.name}`}>
+                      {field.label}
+                      <Show when={field.required}>
+                        <span class="setting-required" title="Required">
+                          {" "}
+                          *
+                        </span>
+                      </Show>
+                    </label>
+                    <Show when={field.description}>
+                      <InfoTooltip text={field.description!} label={`About ${field.label}`} />
                     </Show>
-                  </label>
+                  </div>
                   <Show when={hasOverride(field.name)}>
                     <span class="agent-tools-badge">Override</span>
                   </Show>
@@ -286,9 +296,6 @@ export function AgentToolConfig(props: Props) {
                     </button>
                   </div>
                 </Show>
-                <Show when={field.description}>
-                  <p class="agent-tool-field-note">{field.description}</p>
-                </Show>
                 <Show when={!hasOverride(field.name)}>
                   <p class="agent-tool-field-note">
                     {isCredential(field)
@@ -311,9 +318,6 @@ export function AgentToolConfig(props: Props) {
         >
           Advanced credential overrides
         </button>
-      </Show>
-      <Show when={props.tool === "web_search" && provider() === "duckduckgo"}>
-        <p class="hint">DuckDuckGo operates without API credentials.</p>
       </Show>
     </div>
   );

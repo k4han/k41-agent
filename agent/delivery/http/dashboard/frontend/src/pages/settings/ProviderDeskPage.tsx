@@ -178,7 +178,6 @@ export function ProviderDeskPage() {
             </Show>
           </Show>
           <ProviderPagination page={page()} total={total()} size={pageSize()} onChange={(value) => setQuery({ page: String(value) })} />
-          <p class="hint provider-desk-note">Each saved configuration keeps its own credentials. Catalog models describe provider offerings; account access is checked separately.</p>
         </>}>
           <ProviderDefaults sources={sources()} connections={connections()} busy={Boolean(busy())} unavailable={errors()} onSave={saveDefault} onClear={(source, label, type) => setClearTarget({ kind: source, label, type })} />
         </Show>

@@ -5,6 +5,7 @@ import { apiFetch, postJson, putJson } from "@/lib/api";
 import { decisionProviderFields, suggestProviderName } from "@/lib/providerConnections";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { DataGate } from "@/components/State";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { ProviderSettingsLayout } from "./ProviderSettingsLayout";
 import { ProviderFormPanel, ProviderEditorTabs } from "./ProviderConnections";
@@ -180,10 +181,16 @@ export function DecisionProvidersPage(props: {
                 </Show>
                 <For each={(service()?.fields || []).filter((field) => fieldTab(field.name) === tab.value)}>{(field) => (
                   <Show when={field.input_type !== "password" || !editing() || replacedSecrets().includes(field.name)}>
-                    <label class="stack">{field.label}<input class="input" type={field.input_type} min={field.min} step={field.step ?? (field.input_type === "number" ? "any" : undefined)}
+                    <label class="stack">
+                      <span class="settings-label-row">
+                        {field.label}
+                        <Show when={field.input_type === "password"}>
+                          <InfoTooltip text="Leave empty to use the environment credential." label={`About ${field.label}`} />
+                        </Show>
+                      </span>
+                      <input class="input" type={field.input_type} min={field.min} step={field.step ?? (field.input_type === "number" ? "any" : undefined)}
                       required={field.input_type !== "password" && field.required} onInvalid={() => setEditorTab(tab.value)} autocomplete={field.input_type === "password" ? "new-password" : undefined}
                       value={form().fields[field.name] ?? ""} onInput={(event) => setForm({ ...form(), fields: { ...form().fields, [field.name]: event.currentTarget.value } })} />
-                      <Show when={field.input_type === "password"}><span class="hint">Leave empty to use the environment credential.</span></Show>
                     </label>
                   </Show>
                 )}</For>

@@ -6,6 +6,7 @@ import { ChevronDown, Download, Globe, RefreshCw, RotateCcw, ShieldCheck } from 
 import { DataGate } from "@/components/State";
 import { BrowserProfiles } from "@/components/BrowserProfiles";
 import { FormInput } from "@/components/FormInput";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch, postJson } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { SettingsLayout } from "./SettingsLayout";
@@ -173,7 +174,13 @@ export function BrowserPage() {
           <div class="stack">
             <section class="panel browser-setup-card" aria-busy={busy()}>
               <div class="panel-header">
-                <h2 class="panel-title"><Globe size={17} /> Browser setup</h2>
+                <h2 class="panel-title">
+                  <Globe size={17} /> Browser setup
+                  <InfoTooltip
+                    text="Automatic installation needs root or passwordless sudo on the server."
+                    label="About Browser setup"
+                  />
+                </h2>
                 <button class="btn btn-secondary btn-sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
                   <RefreshCw size={13} class={refreshing() ? "spinner-animate" : ""} /> Refresh
                 </button>
@@ -205,9 +212,6 @@ export function BrowserPage() {
                   </div>
                   <Show when={!value().installation_supported && value().installation_unavailable_reason}>
                     {reason => <p class="hint">{reason()}</p>}
-                  </Show>
-                  <Show when={!value().installed && value().installation_supported && !busy()}>
-                    <p class="hint">Automatic installation needs root or passwordless sudo on the server.</p>
                   </Show>
                   <Show when={value().job}>{(job) =>
                     <div class="browser-setup-result" aria-live="polite">

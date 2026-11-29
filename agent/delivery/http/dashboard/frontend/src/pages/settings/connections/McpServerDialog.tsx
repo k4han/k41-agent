@@ -1,6 +1,7 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 
 import { Dialog } from "@/components/Dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { SelectControl } from "@/components/SelectControl";
 import { useToast } from "@/components/Toast";
 import { postJson } from "@/lib/api";
@@ -227,9 +228,9 @@ export function McpServerDialog(props: {
               }>
                 <div style={{ display: "flex", "align-items": "center", gap: "10px", "margin-bottom": "8px", "padding": "12px", "background-color": "rgba(0, 0, 0, 0.02)", "border": "1px solid #e2e8f0", "border-radius": "8px" }}>
                   {getServerIcon(props.initial?.name ?? "")}
-                  <div>
+                  <div class="settings-label-row">
                     <div style={{ "font-weight": "bold", "font-size": "var(--font-size-base)" }}>{props.initial?.name}</div>
-                    <div class="hint" style={{ "font-size": "0.6875rem", "margin-top": "2px" }}>Exposed tools can be used by selecting them in Agent settings.</div>
+                    <InfoTooltip text="Exposed tools can be used by selecting them in Agent settings." label="About exposed tools" />
                   </div>
                 </div>
                 <div style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
@@ -239,16 +240,16 @@ export function McpServerDialog(props: {
                         <div style={{ display: "flex", "align-items": "center", "justify-content": "space-between", "flex-wrap": "wrap", gap: "8px" }}>
                           <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
                             {getToolIcon(tool.name, props.initial?.name ?? "")}
-                            <span class="mono" style={{ "font-weight": "bold", "font-size": "0.8125rem", color: "var(--color-primary-light, #0076ff)" }}>
+                            <span class="mono" style={{ "font-weight": "bold", "font-size": "0.875rem", color: "var(--color-primary-light, #0076ff)" }}>
                               {tool.name}
                             </span>
                           </div>
-                          <span class="hint mono" style={{ "font-size": "0.6875rem", opacity: 0.8 }}>
+                          <span class="hint mono" style={{ "font-size": "0.75rem", opacity: 0.85 }}>
                             {tool.prefixed_name}
                           </span>
                         </div>
                         <Show when={tool.description}>
-                          <div class="hint" style={{ "font-size": "0.75rem", "margin-top": "2px" }}>
+                          <div class="hint" style={{ "font-size": "0.8125rem", "margin-top": "2px" }}>
                             {tool.description}
                           </div>
                         </Show>
@@ -271,7 +272,10 @@ export function McpServerDialog(props: {
         >
           <div class="grid-2">
             <div class="field">
-              <label>Name</label>
+              <label class="settings-label-row">
+                Name
+                <InfoTooltip text="Letters, numbers, underscores, hyphens." label="About server name" />
+              </label>
               <input
                 class="input mono"
                 placeholder="my-server"
@@ -279,7 +283,6 @@ export function McpServerDialog(props: {
                 disabled={props.mode === "edit"}
                 onInput={(event) => setName(event.currentTarget.value)}
               />
-              <div class="hint">Letters, numbers, underscores, hyphens.</div>
             </div>
             <div class="field">
               <label>Transport</label>

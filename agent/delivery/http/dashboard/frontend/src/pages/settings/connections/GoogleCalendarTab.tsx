@@ -10,6 +10,7 @@ import {
 } from "lucide-solid";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { API_PATHS } from "@/lib/endpoints";
@@ -245,10 +246,13 @@ export function GoogleCalendarTab() {
                   {/* Toggle integration active state */}
                   <div class="gcal-toggle-row">
                     <div class="gcal-toggle-desc">
-                      <span id="gcal-enabled-label" class="gcal-toggle-title">Enable Calendar Tools</span>
-                      <span id="gcal-enabled-desc" class="hint">
-                        Allow AI agents to read, schedule, and update events on this calendar.
-                      </span>
+                      <div class="settings-label-row">
+                        <span id="gcal-enabled-label" class="gcal-toggle-title">Enable Calendar Tools</span>
+                        <InfoTooltip
+                          text="Allow AI agents to read, schedule, and update events on this calendar."
+                          label="About Enable Calendar Tools"
+                        />
+                      </div>
                     </div>
                     <button
                       id="gcal-enabled"
@@ -257,7 +261,6 @@ export function GoogleCalendarTab() {
                       role="switch"
                       aria-checked={data().enabled}
                       aria-labelledby="gcal-enabled-label"
-                      aria-describedby="gcal-enabled-desc"
                       disabled={busy() === "toggle"}
                       onClick={() => void toggleEnabled(!data().enabled)}
                     >
@@ -292,9 +295,6 @@ export function GoogleCalendarTab() {
                 <details class="gcal-details-dropdown">
                   <summary class="gcal-details-summary">
                     <span>OAuth & Technical Details</span>
-                    <span class="hint" style={{ "font-weight": "400" }}>
-                      Redirect URI, Client ID, Scopes
-                    </span>
                   </summary>
                   <div class="gcal-details-content">
                     {/* Redirect URI with copy button */}
@@ -396,7 +396,7 @@ export function GoogleCalendarTab() {
             </button>
           </div>
           <Show when={payload()?.updated_at}>
-            <span class="hint" style={{ "font-size": "0.6875rem" }}>
+            <span class="hint" style={{ "font-size": "0.75rem" }}>
               Synced: {formatUpdatedTime(payload()?.updated_at)}
             </span>
           </Show>

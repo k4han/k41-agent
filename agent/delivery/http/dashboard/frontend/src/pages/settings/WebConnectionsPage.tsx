@@ -4,6 +4,7 @@ import { RefreshCw, Sparkles } from "lucide-solid";
 import { apiFetch, postJson, putJson } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { DataGate } from "@/components/State";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { connectionReturnTo } from "@/lib/providerRoutes";
 import type { WebConnectionsPayload } from "@/types";
@@ -148,7 +149,6 @@ export function WebConnectionsPage() {
       <DataGate data={data()} error={error()} onRetry={load}>
         {(payload) => (
           <div class="stack settings-page-stack">
-            <p class="hint">Manage credentials once. Tools and agents can use a shared default or a named connection. Empty fields fall back to the service environment variables.</p>
             <Show when={service()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><button class="btn" onClick={() => navigate(ROOT)}>Back to Providers</button></div>}>
             <ProviderFormPanel
               title={isEditing() ? "Edit connection" : `Add ${service()?.label || "connection"}`}
@@ -195,7 +195,7 @@ export function WebConnectionsPage() {
                 <p class="hint">API key: {current()?.has_api_key ? "Stored" : "Not stored"}. Effective source: {current()?.sources.api_key || "default"}.</p>
                 <label><input type="checkbox" checked={changeKey()} onChange={(event) => setChangeKey(event.currentTarget.checked)} /> Replace or clear the API key</label>
               </Show>
-              <Show when={!isEditing() || changeKey()}><label class="stack">API key<input class="input" type="password" autocomplete="new-password" value={form().api_key} onInput={(event) => setForm({ ...form(), api_key: event.currentTarget.value })} /><span class="hint">Leave empty to use the environment credential.</span></label></Show>
+              <Show when={!isEditing() || changeKey()}><label class="stack"><span class="settings-label-row">API key<InfoTooltip text="Leave empty to fall back to the environment credential." label="About API key" /></span><input class="input" type="password" autocomplete="new-password" value={form().api_key} onInput={(event) => setForm({ ...form(), api_key: event.currentTarget.value })} /></label></Show>
               <For each={(service()?.fields || []).filter((field) => field !== "api_key")}>{(field) => (
                 <label class="stack">{field === "cse_id" ? "Google CSE ID" : "Base URL"}<input class="input" type={field === "base_url" ? "url" : "text"} value={form()[field as "cse_id" | "base_url"]} onInput={(event) => setForm({ ...form(), [field]: event.currentTarget.value })} /></label>
               )}</For>

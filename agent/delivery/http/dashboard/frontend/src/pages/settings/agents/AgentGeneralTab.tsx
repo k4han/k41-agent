@@ -1,4 +1,5 @@
 import { createMemo, Show } from "solid-js";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ModelPicker } from "@/components/ModelPicker";
 import { SelectControl } from "@/components/SelectControl";
 import type { AgentsPayload } from "@/types";
@@ -43,7 +44,19 @@ export function AgentGeneralTab(props: {
   return (
     <div class="stack agent-general-stack">
       <div class="field">
-        <label for="agent-general-type">Agent Type</label>
+        <label class="settings-label-row" for="agent-general-type">
+          Agent Type
+          <InfoTooltip
+            text={
+              props.form.internal
+                ? "Used only by the system. Clone the built-in agent to customize its configuration."
+                : isAcpCard(props.form)
+                  ? "Available in the chat agent picker. An external agent runs this card, so other agents cannot call it."
+                  : "Available in the chat agent picker. Can also be used by other agents and workflows."
+            }
+            label="About Agent Type"
+          />
+        </label>
         <input
           id="agent-general-type"
           class="input"
@@ -51,13 +64,6 @@ export function AgentGeneralTab(props: {
           readOnly
           aria-label="Agent type"
         />
-        <p class="hint">
-          {props.form.internal
-            ? "Used only by the system. Clone the built-in agent to customize its configuration."
-            : isAcpCard(props.form)
-              ? "Available in the chat agent picker. An external agent runs this card, so other agents cannot call it."
-              : "Available in the chat agent picker. Can also be used by other agents and workflows."}
-        </p>
       </div>
       <div class="grid-2">
         <div class="field">
@@ -125,7 +131,19 @@ export function AgentGeneralTab(props: {
             }}
           />
           <div class="field agent-general-effort-field">
-            <label for="agent-general-reasoning-effort">Reasoning Effort</label>
+            <label class="settings-label-row" for="agent-general-reasoning-effort">
+              Reasoning Effort
+              <InfoTooltip
+                text={
+                  isPool()
+                    ? "Pools use each member model's default reasoning effort."
+                    : effortLevels()?.length === 0
+                      ? "This model has no configurable effort. Choose Auto to clear a saved override."
+                      : "Default reasoning effort for this agent. Auto uses the model's default."
+                }
+                label="About Reasoning Effort"
+              />
+            </label>
             <Show
               when={effortLevels() != null}
               fallback={
@@ -149,18 +167,19 @@ export function AgentGeneralTab(props: {
                 onChange={(value) => props.onUpdate("reasoning_effort", value || null)}
               />
             </Show>
-            <p class="hint">
-              {isPool() ? "Pools use each member model's default reasoning effort." : effortLevels()?.length === 0
-                ? "This model has no configurable effort. Choose Auto to clear a saved override."
-                : "Default reasoning effort for this agent. Auto uses the model's default."}
-            </p>
           </div>
         </div>
         </Show>
       </div>
       <Show when={isAcpCard(props.form)} fallback={
       <div class="field">
-        <label for="agent-general-compact-threshold">Context Compact Threshold (%)</label>
+        <label class="settings-label-row" for="agent-general-compact-threshold">
+          Context Compact Threshold (%)
+          <InfoTooltip
+            text="Automatically summarize older context before each model call when this percentage of the model context window is reached. Default: 75%."
+            label="About Context Compact Threshold"
+          />
+        </label>
         <input
           id="agent-general-compact-threshold"
           class="input"
@@ -174,7 +193,6 @@ export function AgentGeneralTab(props: {
             props.onUpdate("context_compact_threshold", Number(event.currentTarget.value))
           }
         />
-        <p class="hint">Automatically summarize older context before each model call when this percentage of the model context window is reached. Default: 75%.</p>
       </div>
       }>
         <AcpAgentFields form={props.form} readOnly={props.readOnly} onUpdate={props.onUpdate} />

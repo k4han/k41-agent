@@ -20,6 +20,7 @@ import {
 } from "lucide-solid";
 
 import { DataGate } from "@/components/State";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { WorkspaceDesktop } from "@/components/WorkspaceDesktop";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { useToast } from "@/components/Toast";
@@ -286,7 +287,14 @@ export function InstaboxMachinePage() {
               <section class="instabox-panel">
                 <div class="instabox-form">
                   <label>Port<input type="number" min="1024" max="65535" value={portNumber()} onInput={(e) => setPortNumber(e.currentTarget.value)} /></label>
-                  <label>Access
+                  <label>
+                    <span class="settings-label-row">
+                      Access
+                      <InfoTooltip
+                        text="Private links carry an access token. Anyone with the link can open the port until you rotate the token."
+                        label="About port access"
+                      />
+                    </span>
                     <select value={portAccess()} onChange={(e) => setPortAccess(e.currentTarget.value as "private" | "public")}>
                       <option value="private">Private (token link)</option>
                       <option value="public">Public</option>
@@ -294,7 +302,6 @@ export function InstaboxMachinePage() {
                   </label>
                   <button class="btn btn-sm btn-primary" type="button" disabled={!!busy()} onClick={() => void publishPort()}>Publish</button>
                 </div>
-                <p class="instabox-hint">Private links carry an access token. Anyone with the link can open the port until you rotate the token.</p>
                 <Show when={ports().length > 0} fallback={<p class="instabox-hint">No published ports.</p>}>
                   <div class="instabox-table-wrap">
                     <table class="instabox-table">
@@ -385,7 +392,13 @@ export function InstaboxMachinePage() {
 
             <Show when={tab() === "desktop"}>
               <section class="instabox-panel">
-                <p class="instabox-hint">You watch by default. Take control to pause the agent's desktop tools; control returns to the agent when you hand back or stop sending heartbeats for 30 seconds.</p>
+                <div class="settings-label-row" style={{ "margin-bottom": "8px" }}>
+                  <span class="hint">Interactive desktop</span>
+                  <InfoTooltip
+                    text="You watch by default. Take control to pause the agent's desktop tools; control returns to the agent when you hand back or stop sending heartbeats for 30 seconds."
+                    label="About desktop control"
+                  />
+                </div>
                 <div class="instabox-desktop-page">
                   <WorkspaceDesktop backend="instabox" locator={machineId()} active={tab() === "desktop" && state() === "running"} />
                 </div>

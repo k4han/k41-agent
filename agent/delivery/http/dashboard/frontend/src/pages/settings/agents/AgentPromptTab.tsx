@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { PromptVariableTextarea } from "@/components/PromptVariableTextarea";
 import type { PromptVariable } from "@/types";
 
@@ -21,11 +22,12 @@ export function AgentPromptTab(props: {
           "min-height": "420px",
         }}
       >
-        <label>System Prompt</label>
-        <p class="hint" style="margin-bottom: 4px;">
-          Use prompt variables with double braces, for example <span class="mono">{"{{common_rules}}"}</span>.
-          Type <span class="mono">{"{{"}</span> to see suggestions.
-        </p>
+        <label class="settings-label-row">
+          System Prompt
+          <InfoTooltip label="About System Prompt">
+            Use prompt variables with double braces, for example <code>{"{{common_rules}}"}</code>. Type <code>{"{{"}</code> to see suggestions.
+          </InfoTooltip>
+        </label>
         <PromptVariableTextarea
           ref={props.textareaRef}
           containerClass="full-height"
@@ -46,19 +48,21 @@ export function AgentPromptTab(props: {
         }}
       >
         <label
+          class="settings-label-row"
           style={{
             color: "var(--muted)",
-            "font-size": "0.6875rem",
+            "font-size": "0.75rem",
             "font-weight": "650",
             "text-transform": "uppercase",
             "letter-spacing": "0.05em",
           }}
         >
           Prompt Variables
+          <InfoTooltip
+            text="Click a variable to insert it at the cursor position."
+            label="About Prompt Variables"
+          />
         </label>
-        <p class="hint" style="margin-bottom: 4px; font-size: 0.6875rem;">
-          Click a variable to insert it at the cursor position.
-        </p>
         <div
           style={{
             display: "flex",
@@ -78,7 +82,7 @@ export function AgentPromptTab(props: {
                   "justify-content": "space-between",
                   "text-align": "left",
                   "font-family": "monospace",
-                  "font-size": "0.6875rem",
+                  "font-size": "0.8125rem",
                   width: "100%",
                   overflow: "hidden",
                   "text-overflow": "ellipsis",
@@ -105,12 +109,12 @@ export function AgentPromptTab(props: {
                 <Show when={variable.is_system}>
                   <span
                     style={{
-                      "font-size": "0.5625rem",
+                      "font-size": "0.75rem",
                       opacity: "0.75",
                       "text-transform": "uppercase",
                       "font-weight": "bold",
                       background: "var(--surface-3)",
-                      padding: "1px 4px",
+                      padding: "1px 5px",
                       "border-radius": "3px",
                       border: "1px solid var(--border)",
                       "flex-shrink": "0",

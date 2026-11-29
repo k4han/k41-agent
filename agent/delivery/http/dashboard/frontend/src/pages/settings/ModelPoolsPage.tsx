@@ -8,7 +8,6 @@ import {
   ChevronUp,
   Clock,
   CornerDownRight,
-  Info,
   Layers,
   List,
   Plus,
@@ -23,6 +22,7 @@ import {
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ModelPicker } from "@/components/ModelPicker";
 import { useToast } from "@/components/Toast";
 import { apiFetch, deleteJson, postJson, putJson } from "@/lib/api";
@@ -212,6 +212,7 @@ export function ModelPoolsPage() {
   return (
     <ProviderSettingsLayout
       title="Model Pools"
+      description="Group models under one name and use them in priority order. If a model encounters rate limits or downtime, requests automatically fall back to the next member."
       contentWidth="wide"
       actions={
         <button class="btn btn-primary" disabled={busy()} onClick={() => select("new")}>
@@ -219,10 +220,6 @@ export function ModelPoolsPage() {
         </button>
       }
     >
-      <p class="hint">
-        Group models under one name and use them in priority order. If a model encounters rate limits or downtime, requests automatically fall back to the next member.
-      </p>
-
       <Show when={error()}>
         <div class="panel">
           <p role="alert">{error()}</p>
@@ -431,7 +428,13 @@ export function ModelPoolsPage() {
 
               {/* Pool Name */}
               <div class="field">
-                <label for="model-pool-name">Name</label>
+                <label class="settings-label-row" for="model-pool-name">
+                  Name
+                  <InfoTooltip
+                    text="Use lowercase letters, numbers, underscores or hyphens. The name cannot be changed after creation."
+                    label="About pool name"
+                  />
+                </label>
                 <div class="model-pool-name-input-wrap">
                   <span class="model-pool-name-prefix">@pool/</span>
                   <input
@@ -449,15 +452,17 @@ export function ModelPoolsPage() {
                     }}
                   />
                 </div>
-                <p class="hint">Use lowercase letters, numbers, underscores or hyphens. The name cannot be changed after creation.</p>
               </div>
 
               {/* Priority Fallback Chain */}
               <div class="model-pool-cascade-section">
                 <div class="model-pool-section-header">
-                  <div>
+                  <div class="settings-label-row">
                     <h3 class="model-pool-section-title">Priority models</h3>
-                    <p class="hint">The first available model handles the request. The next model is used when an availability error occurs.</p>
+                    <InfoTooltip
+                      text="The first available model handles the request. The next model is used when an availability error occurs."
+                      label="About priority models"
+                    />
                   </div>
                   <button
                     class="btn btn-sm"
@@ -612,12 +617,21 @@ export function ModelPoolsPage() {
                   <div class="model-pool-details-title">
                     <SlidersHorizontal size={14} />
                     <span>Retry and recovery settings</span>
+                    <InfoTooltip
+                      text="Configure failure thresholds and recovery cooldowns. Pools use automatic reasoning effort; recovery state is held in memory and resets on restart."
+                      label="About retry and recovery settings"
+                    />
                   </div>
-                  <span class="hint">Failure thresholds & recovery cooldowns</span>
                 </summary>
                 <div class="model-pool-settings-grid">
                   <div class="field">
-                    <label for="pool-retry_count">Retries before fallback</label>
+                    <label class="settings-label-row" for="pool-retry_count">
+                      Retries before fallback
+                      <InfoTooltip
+                        text="Retries on active model before switching to next fallback (0 to 5)."
+                        label="About retries before fallback"
+                      />
+                    </label>
                     <input
                       class="input"
                       id="pool-retry_count"
@@ -630,10 +644,15 @@ export function ModelPoolsPage() {
                       disabled={busy()}
                       onInput={(event) => update({ retry_count: event.currentTarget.valueAsNumber })}
                     />
-                    <p class="hint">Retries on active model before switching to next fallback (0 to 5).</p>
                   </div>
                   <div class="field">
-                    <label for="pool-cooldown_seconds">Recovery delay (seconds)</label>
+                    <label class="settings-label-row" for="pool-cooldown_seconds">
+                      Recovery delay ({formatDuration(form().cooldown_seconds)})
+                      <InfoTooltip
+                        text="Transient error cooldown in seconds before retrying a failed model."
+                        label="About recovery delay"
+                      />
+                    </label>
                     <input
                       class="input"
                       id="pool-cooldown_seconds"
@@ -645,10 +664,15 @@ export function ModelPoolsPage() {
                       disabled={busy()}
                       onInput={(event) => update({ cooldown_seconds: event.currentTarget.valueAsNumber })}
                     />
-                    <p class="hint">Transient error cooldown ({formatDuration(form().cooldown_seconds)}).</p>
                   </div>
                   <div class="field">
-                    <label for="pool-quota_cooldown_seconds">Quota recovery delay (seconds)</label>
+                    <label class="settings-label-row" for="pool-quota_cooldown_seconds">
+                      Quota recovery ({formatDuration(form().quota_cooldown_seconds)})
+                      <InfoTooltip
+                        text="Rate limit or quota exhaustion cooldown in seconds before retrying."
+                        label="About quota recovery delay"
+                      />
+                    </label>
                     <input
                       class="input"
                       id="pool-quota_cooldown_seconds"
@@ -660,20 +684,9 @@ export function ModelPoolsPage() {
                       disabled={busy()}
                       onInput={(event) => update({ quota_cooldown_seconds: event.currentTarget.valueAsNumber })}
                     />
-                    <p class="hint">Rate limit / quota exhaustion cooldown ({formatDuration(form().quota_cooldown_seconds)}).</p>
                   </div>
                 </div>
               </details>
-
-              {/* Architecture info */}
-              <div class="model-pool-notice">
-                <Info size={15} class="model-pool-notice-icon" />
-                <div class="model-pool-notice-body">
-                  <p class="hint">
-                    Pools use automatic reasoning effort. Recovery state is held in memory and resets when the application restarts.
-                  </p>
-                </div>
-              </div>
 
               {/* Action Buttons */}
               <div class="model-pool-actions">

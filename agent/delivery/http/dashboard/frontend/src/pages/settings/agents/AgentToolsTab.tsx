@@ -33,6 +33,7 @@ import {
 } from "lucide-solid";
 
 import { Dialog } from "@/components/Dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { PermissionModePicker } from "@/components/PermissionModePicker";
 import { isAcpCard } from "@/lib/acp";
 import type { AgentMcpInstall, AgentsPayload, ToolConfigSchema } from "@/types";
@@ -652,14 +653,16 @@ export function AgentToolsTab(props: {
                 }}
               </For>
             </div>
-            <p class="agent-tools-catalog-note">
-              <Info size={14} />
-              Choose a tool to see its details and configuration.
-            </p>
           </Show>
           <Show when={section() === "mcp"}>
             <div class="agent-tools-subheading">
-              <h3>Connect external tools</h3>
+              <div class="settings-label-row">
+                <h3>Connect external tools</h3>
+                <InfoTooltip
+                  text="Server changes apply immediately. Save the agent to apply tool selections."
+                  label="About MCP servers"
+                />
+              </div>
               <p>
                 {discovery()
                   ? "On enabled servers, checked tools are preloaded and unchecked tools are available on demand."
@@ -766,13 +769,6 @@ export function AgentToolsTab(props: {
                 }}
               </For>
             </div>
-            <Show when={props.mcpServerOptions.length}>
-              <p class="agent-tools-catalog-note">
-                <Info size={14} />
-                Server changes apply immediately. Save the agent to apply tool
-                selections.
-              </p>
-            </Show>
           </Show>
           <Show when={section() === "delegation" && !isAcpCard(props.form)}>
             <div class="agent-tools-subheading">
@@ -782,12 +778,12 @@ export function AgentToolsTab(props: {
             <div class="agent-tools-panels">
               <section class="agent-config-section">
                 <div class="agent-config-section-header">
-                  <div>
+                  <div class="settings-label-row">
                     <h3>Sub-agents</h3>
-                    <p class="hint">
-                      Delegation is enabled automatically when at least one
-                      selected sub-agent is available.
-                    </p>
+                    <InfoTooltip
+                      text="Delegation is enabled automatically when at least one selected sub-agent is available."
+                      label="About Sub-agents"
+                    />
                   </div>
                   <span class="agent-tools-badge">
                     {props.form.sub_agents.length}
@@ -803,11 +799,12 @@ export function AgentToolsTab(props: {
               </section>
               <section class="agent-config-section">
                 <div class="agent-config-section-header">
-                  <div>
+                  <div class="settings-label-row">
                     <h3>Plan approval targets</h3>
-                    <p class="hint">
-                      Agents that can review a plan before execution.
-                    </p>
+                    <InfoTooltip
+                      text="Agents that can review a plan before execution."
+                      label="About Plan approval targets"
+                    />
                   </div>
                   <span class="agent-tools-badge">
                     {props.form.plan_approval_targets.length}
@@ -833,10 +830,13 @@ export function AgentToolsTab(props: {
                 class="agent-tools-permissions"
                 disabled={props.readOnly}
               >
-                <legend>Permission mode</legend>
-                <p class="hint">
-                  Choose a mode for this agent, or inherit the global settings.
-                </p>
+                <legend>
+                  Permission mode
+                  <InfoTooltip
+                    text="Choose a mode for this agent, or inherit the global settings."
+                    label="About Permission mode"
+                  />
+                </legend>
                 <PermissionModePicker
                   value={props.form.permission_mode}
                   disabled={props.readOnly}
@@ -851,12 +851,13 @@ export function AgentToolsTab(props: {
                 class="agent-tools-permissions"
                 disabled={props.readOnly}
               >
-                <legend>Permission exceptions</legend>
-                <p class="hint">
-                  Deny always wins. Otherwise the last matching rule applies.
-                  Full access ignores Ask exceptions. Inherit uses global rules;
-                  an empty override uses the mode defaults.
-                </p>
+                <legend>
+                  Permission exceptions
+                  <InfoTooltip
+                    text="Deny always wins. Otherwise the last matching rule applies. Full access ignores Ask exceptions. Inherit uses global rules; an empty override uses the mode defaults."
+                    label="About Permission exceptions"
+                  />
+                </legend>
                 <label class="agent-tools-override">
                   <input
                     type="checkbox"

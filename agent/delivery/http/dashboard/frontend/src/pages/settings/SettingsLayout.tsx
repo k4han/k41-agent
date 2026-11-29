@@ -33,6 +33,7 @@ import {
 import { createMemo, createSignal, For, JSX, onCleanup, onMount, Show } from "solid-js";
 
 import { CommandPaletteButton, useShortcutAction } from "@/components/KeyboardShortcutsProvider";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { hasOpenDialog, ignoreGlobalShortcut, SHORTCUT_SETTINGS_PATH } from "@/lib/keyboardShortcuts";
 import { STORAGE_KEYS } from "@/lib/uiConstants";
 import { useMobileDrawer } from "@/lib/useMobileDrawer";
@@ -427,11 +428,6 @@ export function SettingsLayout(props: {
             </Show>
           </div>
         </nav>
-        <Show when={!collapsed() && !isMobileViewport()}>
-          <div class="settings-sidebar-footer-hint">
-            <span class="hint">Press <span class="kbd">/</span> to search</span>
-          </div>
-        </Show>
       </aside>
       <main class="main">
         <header class="topbar settings-topbar">
@@ -482,10 +478,12 @@ export function SettingsLayout(props: {
           <Show when={!props.hideHeading}>
             <div class="settings-page-heading">
               <div class="settings-page-heading-text">
-                <h1 class="page-title">{props.title}</h1>
-                <Show when={props.description}>
-                  <p class="settings-page-description">{props.description}</p>
-                </Show>
+                <div class="settings-page-title-row">
+                  <h1 class="page-title">{props.title}</h1>
+                  <Show when={props.description}>
+                    <InfoTooltip text={props.description} label={`About ${props.title}`} size={16} />
+                  </Show>
+                </div>
               </div>
             </div>
           </Show>

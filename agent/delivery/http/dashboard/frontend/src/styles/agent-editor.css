@@ -30,7 +30,7 @@
     border: 0;
     background: transparent;
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 500;
     white-space: nowrap;
   }
@@ -59,11 +59,11 @@
   }
   .agent-editor-tab-count {
     min-width: 18px;
-    padding: 0 4px;
+    padding: 0 5px;
     border-radius: 4px;
     background: var(--surface-2);
     color: var(--muted);
-    font-size: 0.5625rem;
+    font-size: 0.75rem;
     line-height: 18px;
   }
   .agent-editor-tab[aria-selected="true"] .agent-editor-tab-count {
@@ -119,7 +119,7 @@
       justify-content: flex-start;
       min-height: 44px;
       padding-inline: 3px;
-      font-size: 0.6875rem;
+      font-size: 0.75rem;
     }
     .agent-editor-tab > svg {
       width: 14px;

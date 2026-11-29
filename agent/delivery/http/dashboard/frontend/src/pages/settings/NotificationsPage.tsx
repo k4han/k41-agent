@@ -7,6 +7,7 @@ import {
 } from "lucide-solid";
 import { batch, createMemo, createResource, createSignal, For, Show } from "solid-js";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch, putJson } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { SettingsLayout } from "./SettingsLayout";
@@ -124,7 +125,12 @@ export function NotificationsPage() {
                 <section class="panel" aria-labelledby="notification-recipients-title">
                   <header class="panel-header notification-panel-header">
                     <span class="notification-panel-icon"><Users size={16} aria-hidden="true" /></span>
-                    <h2 class="panel-title" id="notification-recipients-title">Recipients</h2>
+                    <div class="settings-label-row">
+                      <h2 class="panel-title" id="notification-recipients-title">Recipients</h2>
+                      <InfoTooltip label="About Recipients">
+                        Manage paired accounts in <A href="/settings/channels?tab=pairing">Settings → Channels</A>.
+                      </InfoTooltip>
+                    </div>
                     <span class="badge">{current().recipient_identity_ids.length} selected</span>
                   </header>
                   <div class="panel-body notification-recipients">
@@ -153,9 +159,14 @@ export function NotificationsPage() {
                         </div>
                       )}</For>
                     </div>
-                    <p class="hint">Manage paired accounts in <A href="/settings/channels?tab=pairing">Settings → Channels</A>.</p>
                     <div class="notification-field notification-dashboard-url">
-                      <label class="form-field-label" for="notification-dashboard-url">Dashboard URL</label>
+                      <label class="form-field-label settings-label-row" for="notification-dashboard-url">
+                        Dashboard URL
+                        <InfoTooltip
+                          text="Used in notification links. Required when a recipient is selected."
+                          label="About Dashboard URL"
+                        />
+                      </label>
                       <input
                         class="input"
                         id="notification-dashboard-url"
@@ -164,14 +175,10 @@ export function NotificationsPage() {
                         spellcheck={false}
                         maxLength={2048}
                         placeholder="https://agent.example.com"
-                        aria-describedby="notification-dashboard-url-hint"
                         required={current().recipient_identity_ids.length > 0}
                         value={current().dashboard_base_url}
                         onInput={event => edit("dashboard_base_url", event.currentTarget.value)}
                       />
-                      <p class="hint" id="notification-dashboard-url-hint">
-                        Used in notification links. Required when a recipient is selected.
-                      </p>
                     </div>
                   </div>
                 </section>
@@ -179,9 +186,9 @@ export function NotificationsPage() {
                 <section class="panel" aria-labelledby="notification-events-title">
                   <header class="panel-header notification-panel-header">
                     <span class="notification-panel-icon"><Bell size={16} aria-hidden="true" /></span>
-                    <div>
+                    <div class="settings-label-row">
                       <h2 class="panel-title" id="notification-events-title">Events</h2>
-                      <p class="hint">Send alerts for the selected events.</p>
+                      <InfoTooltip text="Send alerts for the selected events." label="About Events" />
                     </div>
                     <span class="badge">
                       {filters.filter(([name]) => current().events.includes(name)).length} of {filters.length} on
@@ -198,7 +205,7 @@ export function NotificationsPage() {
                           role="switch"
                           aria-checked={enabled()}
                           aria-labelledby={`notification-event-${name}`}
-                          aria-describedby={`notification-event-${name}-hint`}
+                          title={description}
                           onClick={() => edit("events", enabled()
                             ? current().events.filter(item => item !== name)
                             : [...current().events, name])}
@@ -206,7 +213,6 @@ export function NotificationsPage() {
                           <span class="notification-row-icon"><Icon size={14} aria-hidden="true" /></span>
                           <span class="notification-row-copy">
                             <span class="notification-row-title" id={`notification-event-${name}`}>{label}</span>
-                            <span class="hint" id={`notification-event-${name}-hint`}>{description}</span>
                           </span>
                           <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb" /></span>
                         </button>
@@ -218,9 +224,9 @@ export function NotificationsPage() {
                 <section class="panel notification-timeout" aria-labelledby="notification-timeout-title">
                   <header class="panel-header notification-panel-header">
                     <span class="notification-panel-icon"><Timer size={16} aria-hidden="true" /></span>
-                    <div>
+                    <div class="settings-label-row">
                       <h2 class="panel-title" id="notification-timeout-title">Response timeout</h2>
-                      <p class="hint">Set what Kai does when a reply is overdue.</p>
+                      <InfoTooltip text="Set what Kai does when a reply is overdue." label="About Response timeout" />
                     </div>
                   </header>
                   <div class="panel-body notification-timeout-fields">
@@ -244,20 +250,21 @@ export function NotificationsPage() {
                       </div>
                     </div>
                     <div class="notification-field">
-                      <label class="form-field-label" for="notification-fallback-prompt">Fallback prompt</label>
+                      <label class="form-field-label settings-label-row" for="notification-fallback-prompt">
+                        Fallback prompt
+                        <InfoTooltip label="About Fallback prompt">
+                          Use <code>{"{timeout_minutes}"}</code> to insert the deadline. Leave blank to restore the default.
+                        </InfoTooltip>
+                      </label>
                       <textarea
                         class="textarea"
                         id="notification-fallback-prompt"
                         name="fallback_prompt"
                         rows={2}
                         maxLength={16000}
-                        aria-describedby="notification-fallback-hint"
                         value={current().fallback_prompt}
                         onInput={event => edit("fallback_prompt", event.currentTarget.value)}
                       />
-                      <p class="hint" id="notification-fallback-hint">
-                        Use <code>{"{timeout_minutes}"}</code> to insert the deadline. Leave blank to restore the default.
-                      </p>
                     </div>
                   </div>
                 </section>

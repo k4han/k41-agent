@@ -3,6 +3,7 @@ import { ArrowRight, BrainCircuit, Plus, Star } from "lucide-solid";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch, putJson } from "@/lib/api";
 import { decisionProviderType } from "@/lib/providerConnections";
 import type { DecisionProvidersPayload } from "@/types";
@@ -74,10 +75,21 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
         </section>
       }>
         <section class="panel panel-body stack">
-          <div class="provider-form-heading"><h3 class="row-wrap items-center"><BrainCircuit size={16} />Decision configuration</h3>
+          <div class="provider-form-heading">
+            <div class="settings-label-row">
+              <h3 class="row-wrap items-center"><BrainCircuit size={16} />Decision configuration</h3>
+              <InfoTooltip label="About Decision configuration">
+                <p>
+                  Choose a {data()?.services.find((service) => service.type === type())?.label || "Decision"} connection.
+                  Decision credentials, model, endpoint, timeout, and retries are saved separately from Models.
+                </p>
+                <p>
+                  Configure routing strategy and confidence thresholds in <A href="/settings/decisions">Decisions &amp; Routing</A>.
+                </p>
+              </InfoTooltip>
+            </div>
             <button class="btn btn-sm" type="button" disabled={unavailable() || !data() || creating()} onClick={() => changeEditor(() => setCreating(true))}><Plus size={14} />Add Decision connection</button>
           </div>
-          <p class="hint">Choose a {data()?.services.find((service) => service.type === type())?.label || "Decision"} connection. Decision credentials, model, endpoint, timeout, and retries are saved separately from Models.</p>
           <Show when={loading()}><p class="hint" role="status">Loading Decision connections...</p></Show>
           <Show when={error()}><div class="provider-source-error" role="alert"><span>{error()}</span><button class="btn btn-sm" type="button" disabled={unavailable()} onClick={() => void load(selectedName())}>Retry Decision</button></div></Show>
           <label class="stack">Decision connection
@@ -102,7 +114,6 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
             onSaved={async (savedName) => { await load(savedName); setCreating(false); }}
             onCancel={() => changeEditor(() => setCreating(false))} />
         )}</Show>
-        <p class="hint">Test Decision access independently. Configure routing strategy and confidence thresholds in <A href="/settings/decisions">Decisions & Routing</A>.</p>
       </Show>
       <ConfirmDialog open={Boolean(pendingChange())} title="Discard Decision Changes" confirmLabel="Discard changes" confirmVariant="warning"
         message={<p>Discard unsaved Decision changes and open another configuration?</p>}

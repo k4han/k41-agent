@@ -205,41 +205,51 @@ export function ToolsPage() {
             >
               <div class="settings-sections-wrapper">
                 <For each={toolGroups()}>
-                  {(group) => (
-                    <SettingsSection title={group.tool} count={group.entries.length}>
-                      <div class="settings-list settings-table">
-                        <For each={group.entries as [string, SettingInfo][]}>
-                          {([key, info]: [string, SettingInfo]) => (
-                            <SettingRow
-                              settingKey={key}
-                              info={info}
-                              draft={drafts()[key]}
-                              dirty={pendingChanges().some((change: PendingChange) => change.key === key)}
-                              trimToolPrefix
-                              onChange={(value) => setDraft(key, value)}
-                              onRestore={() => restoreDraft(key)}
-                            />
-                          )}
-                        </For>
-                      </div>
-                      <Show when={group.tool === "web_search" && (drafts()["tools.web_search.provider"] ?? payload().settings["tools.web_search.provider"]?.value) === "duckduckgo"}>
-                        <div class="hint tools-section-note">
-                          DuckDuckGo operates without API credentials.
+                  {(group) => {
+                    const sectionTooltip = () => {
+                      if (group.tool === "web_search") {
+                        return (drafts()["tools.web_search.provider"] ?? payload().settings["tools.web_search.provider"]?.value) === "duckduckgo"
+                          ? "DuckDuckGo operates without API credentials. For other providers, manage credentials in Providers → Search & Web."
+                          : "Credentials are managed in Providers → Search & Web. Use a shared default or select a named connection.";
+                      }
+                      if (group.tool === "web_fetch") {
+                        return (drafts()["tools.web_fetch.provider"] ?? payload().settings["tools.web_fetch.provider"]?.value) === "local"
+                          ? "Local fetch operates directly via HTTP without API credentials. For other providers, manage credentials in Providers → Search & Web."
+                          : "Credentials are managed in Providers → Search & Web. Use a shared default or select a named connection.";
+                      }
+                      return undefined;
+                    };
+                    return (
+                      <SettingsSection
+                        title={group.tool}
+                        count={group.entries.length}
+                        tooltip={sectionTooltip()}
+                        actions={
+                          <Show when={group.tool === "web_search" || group.tool === "web_fetch"}>
+                            <button class="btn btn-sm" type="button" onClick={() => createConnection(group.tool)}>
+                              New connection
+                            </button>
+                          </Show>
+                        }
+                      >
+                        <div class="settings-list settings-table">
+                          <For each={group.entries as [string, SettingInfo][]}>
+                            {([key, info]: [string, SettingInfo]) => (
+                              <SettingRow
+                                settingKey={key}
+                                info={info}
+                                draft={drafts()[key]}
+                                dirty={pendingChanges().some((change: PendingChange) => change.key === key)}
+                                trimToolPrefix
+                                onChange={(value) => setDraft(key, value)}
+                                onRestore={() => restoreDraft(key)}
+                              />
+                            )}
+                          </For>
                         </div>
-                      </Show>
-                      <Show when={group.tool === "web_fetch" && (drafts()["tools.web_fetch.provider"] ?? payload().settings["tools.web_fetch.provider"]?.value) === "local"}>
-                        <div class="hint tools-section-note">
-                          Local fetch operates directly via HTTP without API credentials.
-                        </div>
-                      </Show>
-                      <Show when={group.tool === "web_search" || group.tool === "web_fetch"}>
-                        <div class="hint tools-connection-note">
-                          <span>Credentials are managed in Providers → Search &amp; Web. Use a shared default or select a named connection.</span>
-                          <button class="btn btn-sm" type="button" onClick={() => createConnection(group.tool)}>Create a separate connection</button>
-                        </div>
-                      </Show>
-                    </SettingsSection>
-                  )}
+                      </SettingsSection>
+                    );
+                  }}
                 </For>
               </div>
             </Show>

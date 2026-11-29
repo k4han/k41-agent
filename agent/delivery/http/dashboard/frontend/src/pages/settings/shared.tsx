@@ -3,6 +3,7 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { ArrowRight, Check, ChevronDown, RotateCcw, SearchX, TriangleAlert } from "lucide-solid";
 
 import { Dialog } from "@/components/Dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { putJson } from "@/lib/api";
 import { useDashboardData } from "@/lib/dashboardData";
@@ -426,6 +427,7 @@ export function SettingControl(props: {
 export function SettingsSection(props: {
   title: string;
   count?: number;
+  tooltip?: string | JSX.Element;
   actions?: JSX.Element;
   class?: string;
   collapsible?: boolean;
@@ -453,6 +455,14 @@ export function SettingsSection(props: {
             <div class="settings-section-header-text">
               <div class="settings-section-title">
                 {props.title}
+                <Show when={props.tooltip}>
+                  <InfoTooltip
+                    text={typeof props.tooltip === "string" ? props.tooltip : undefined}
+                    label={`About ${props.title}`}
+                  >
+                    {typeof props.tooltip !== "string" ? props.tooltip : undefined}
+                  </InfoTooltip>
+                </Show>
                 <Show when={typeof props.count === "number"}>
                   <span class="settings-section-count">{props.count}</span>
                 </Show>
@@ -470,6 +480,14 @@ export function SettingsSection(props: {
             <div class="settings-section-header-text">
               <div class="settings-section-title">
                 {props.title}
+                <Show when={props.tooltip}>
+                  <InfoTooltip
+                    text={typeof props.tooltip === "string" ? props.tooltip : undefined}
+                    label={`About ${props.title}`}
+                  >
+                    {typeof props.tooltip !== "string" ? props.tooltip : undefined}
+                  </InfoTooltip>
+                </Show>
                 <Show when={typeof props.count === "number"}>
                   <span class="settings-section-count">{props.count}</span>
                 </Show>
@@ -515,6 +533,7 @@ export function SettingRow(props: {
   dirty: boolean;
   trimProviderPrefix?: boolean;
   trimToolPrefix?: boolean;
+  tooltip?: string | JSX.Element;
   actions?: JSX.Element;
   control?: JSX.Element;
   showKey?: boolean;
@@ -528,11 +547,9 @@ export function SettingRow(props: {
     }),
   );
 
-  const tooltip = createMemo(() => {
-    if (props.info.description) {
-      return props.info.description;
-    }
-    return props.settingKey;
+  const descriptionText = createMemo(() => {
+    const desc = props.info.description?.trim();
+    return desc && desc !== label() ? desc : undefined;
   });
 
   return (
@@ -543,11 +560,21 @@ export function SettingRow(props: {
       <div class="setting-card-main setting-row-main">
         <div class="setting-copy setting-row-copy">
           <div class="setting-title-row">
-            <span class="setting-title" title={tooltip()}>
+            <span class="setting-title">
               {label()}
             </span>
             <Show when={props.info.required}>
               <span class="setting-required" title="Required">*</span>
+            </Show>
+            <Show when={props.tooltip || descriptionText()}>
+              <InfoTooltip label={`About ${label()}`}>
+                <Show when={descriptionText()}>
+                  <p>{descriptionText()}</p>
+                </Show>
+                <Show when={props.tooltip}>
+                  {typeof props.tooltip === "string" ? <p>{props.tooltip}</p> : props.tooltip}
+                </Show>
+              </InfoTooltip>
             </Show>
             <Show when={props.showKey}>
               <span class="setting-key-tag mono" title={props.settingKey}>
@@ -570,9 +597,6 @@ export function SettingRow(props: {
               <div class="setting-inline-actions">{props.actions}</div>
             </Show>
           </div>
-          <Show when={props.info.description && props.info.description !== label()}>
-            <span class="setting-description hint">{props.info.description}</span>
-          </Show>
         </div>
         <div class="setting-control-panel setting-row-controls">
           <div class="setting-control-wrapper">

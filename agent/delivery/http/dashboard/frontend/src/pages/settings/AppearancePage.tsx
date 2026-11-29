@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Check, Clock, Eye, MessageSquare, Monitor, Moon, Sun } from "lucide-solid";
 
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { FormSelect } from "@/components/FormSelect";
 import { apiFetch, putJson } from "@/lib/api";
@@ -135,9 +136,12 @@ export function AppearancePage() {
             <div class="panel-title row">
               {dark() ? <Moon size={14} /> : <Sun size={14} />}
               Theme
+              <InfoTooltip
+                text="Choose System to follow your OS theme automatically. Saved locally in this browser."
+                label="About Theme"
+              />
               <span class="badge">{resolvedLabel()}</span>
             </div>
-            <span class="hint">{mode() === "system" ? "Syncing with OS" : "Manual override"}</span>
           </div>
           <div class="panel-body">
             <div class="stack appearance-panel-stack">
@@ -190,7 +194,6 @@ export function AppearancePage() {
                 <div class="appearance-preview-header">
                   <Eye size={13} />
                   <span>Preview</span>
-                  <span class="hint appearance-preview-live">Live preview</span>
                 </div>
                 <div class="appearance-preview-body">
                   <div class="appearance-preview-mock">
@@ -215,14 +218,7 @@ export function AppearancePage() {
                       </div>
                     </div>
                   </div>
-                  <div class="appearance-preview-caption">
-                    Theme mode: <strong>{resolvedLabel()}</strong> (tokens update adaptively across all views)
-                  </div>
                 </div>
-              </div>
-
-              <div class="hint appearance-hint">
-                Tip: use <span class="kbd">System</span> to automatically follow your OS dark mode. Changes apply instantly and are saved locally on this browser.
               </div>
             </div>
           </div>
@@ -235,13 +231,16 @@ export function AppearancePage() {
               <Clock size={14} />
               Display & Localization
             </div>
-            <span class="hint">Dashboard timestamp rendering</span>
           </div>
           <div class="panel-body">
             <div class="stack">
               <div class="form-field">
-                <label class="form-label" for="setting-timezone">
+                <label class="form-label settings-label-row" for="setting-timezone">
                   Display Timezone
+                  <InfoTooltip
+                    text="Used to format timestamps across session history, logs, and tables."
+                    label="About Display Timezone"
+                  />
                 </label>
                 <FormSelect
                   id="setting-timezone"
@@ -251,9 +250,6 @@ export function AppearancePage() {
                   options={timezoneOptions().map((value) => ({ value, label: value }))}
                   onChange={handleTimezoneChange}
                 />
-                <div class="hint appearance-hint">
-                  Used to format timestamps across session history, logs, and tables.
-                </div>
                 <Show when={configError()}>
                   <div class="row-wrap" role="alert">
                     <span class="hint text-danger">{configError()}</span>
@@ -278,11 +274,12 @@ export function AppearancePage() {
           <div class="panel-body">
             <div class="stack">
               <div class="row appearance-row-between">
-                <div>
+                <div class="settings-label-row">
                   <div id="appearance-show-thinking-label" class="appearance-option-title">Show model thinking</div>
-                  <div id="appearance-show-thinking-desc" class="hint appearance-option-desc">
-                    Show the reasoning of models that think before they answer. Saved in this browser.
-                  </div>
+                  <InfoTooltip
+                    text="Show the reasoning of models that think before they answer. Saved in this browser."
+                    label="About Show model thinking"
+                  />
                 </div>
                 <button
                   class={`toggle-control ${showThinking() ? "active" : ""}`}
@@ -290,7 +287,6 @@ export function AppearancePage() {
                   role="switch"
                   aria-checked={showThinking()}
                   aria-labelledby="appearance-show-thinking-label"
-                  aria-describedby="appearance-show-thinking-desc"
                   onClick={toggleShowThinking}
                 >
                   <span class="toggle-track">

@@ -251,7 +251,7 @@
 }
 
 .model-spec-name {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--fg);
   overflow: hidden;
@@ -260,7 +260,7 @@
 }
 
 .model-spec-id {
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -269,13 +269,13 @@
 
 .model-spec-capabilities {
   overflow: hidden;
-  font-size: 0.65625rem;
+  font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .model-spec-cost {
-  font-size: 0.65625rem;
+  font-size: 0.75rem;
   color: var(--muted);
   margin-top: 4px;
   border-top: 1px dashed var(--border);
@@ -298,11 +298,11 @@
 
 .model-spec-actions .btn {
   flex: 1;
-  font-size: 0.6875rem;
-  padding: 4px 8px;
+  font-size: 0.75rem;
+  padding: 5px 8px;
   justify-content: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 30px;
 }
 
 .model-spec-empty {

@@ -3,6 +3,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { Bot, Download, RefreshCw, Trash2 } from "lucide-solid";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { ErrorPanel } from "@/components/State";
 import { apiFetch } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
@@ -225,13 +226,27 @@ function AcpAgentPanel(props: {
   return (
     <section class="panel settings-section-card" aria-label={props.agent.display_name}>
       <div class="panel-header split">
-        <div class="panel-title"><Bot size={17} /> {props.agent.display_name}</div>
+        <div class="panel-title">
+          <Bot size={17} /> {props.agent.display_name}
+        </div>
         <button class="btn btn-secondary btn-sm" type="button" disabled={disabled()} onClick={() => void props.onRefresh()}>
           <RefreshCw size={13} class={props.refreshing ? "spinner-animate" : ""} /> Refresh
         </button>
       </div>
       <div class="panel-body stack">
-        <p role={props.agent.auth.state === "error" && !running() ? "alert" : "status"}>{statusText()}</p>
+        <div class="settings-label-row">
+          <p role={props.agent.auth.state === "error" && !running() ? "alert" : "status"}>{statusText()}</p>
+          <Show when={props.agent.installed || props.agent.management_source === "unknown"}>
+            <InfoTooltip
+              text={
+                props.agent.installed
+                  ? "This agent's tools run on the machine running K41 with the same access as K41 itself. Keep approvals on unless you trust everything the agent reads."
+                  : "Use the original installer to update or uninstall this CLI."
+              }
+              label={`About ${props.agent.display_name}`}
+            />
+          </Show>
+        </div>
         <Show when={props.agent.latest_version}>
           <p class="hint">Latest available: {props.agent.latest_version}</p>
         </Show>
@@ -265,7 +280,7 @@ function AcpAgentPanel(props: {
             </p>
           )}
         </Show>
-        <Show when={props.agent.management_source === "unknown"}>
+        <Show when={props.agent.management_source === "unknown" && !props.agent.installed}>
           <p class="hint">Use the original installer to update or uninstall this CLI.</p>
         </Show>
         <Show when={!props.agent.installed && !props.agent.actions.install}>
@@ -276,11 +291,6 @@ function AcpAgentPanel(props: {
         </Show>
         <Show when={props.agent.docs_url}>
           <a href={props.agent.docs_url} target="_blank" rel="noopener noreferrer">Vendor setup instructions</a>
-        </Show>
-        <Show when={props.agent.installed}>
-          <p class="hint">
-            This agent's tools run on the machine running K41, with the same access as K41 itself. Keep approvals on unless you trust everything the agent reads.
-          </p>
         </Show>
       </div>
     </section>

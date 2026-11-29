@@ -2,7 +2,6 @@ import { A } from "@solidjs/router";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import {
   ArrowRight,
-  BrainCircuit,
   Layers,
   RotateCcw,
   Route,
@@ -126,39 +125,17 @@ export function DecisionsPage() {
         {(payload) => (
           <div class="stack settings-page-stack">
             <div class="settings-config-header">
-              {/* Info Banner */}
-              <div class="panel decision-engine-banner">
-                <div class="decision-engine-banner-icon">
-                  <BrainCircuit size={22} />
-                </div>
-                <div class="decision-engine-banner-content">
-                  <div class="decision-engine-banner-title-row">
-                    <span class="decision-engine-banner-title">
-                      Decision Model Engine
-                    </span>
-                    <span class="decision-engine-banner-pill">
-                      Fast-path routing
-                    </span>
-                  </div>
-                  <div class="hint decision-engine-banner-desc">
-                    The selected decision provider evaluates system state against typed schemas (choice, noul, score), returning calibrated
-                    probabilities. In <strong>Cascade mode</strong>, queries with confidence above threshold are routed
-                    immediately, cascading to the standard LLM when confidence is low or the decision provider fails.
-                    <div class="decision-engine-banner-link">
-                      <A href="/settings/providers?tab=decision">
-                        Configure Google or Cloudflare in Decision Model Providers <ArrowRight size={12} />
-                      </A>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               <div class="settings-toolbar-container">
                 <div class="settings-toolbar-search-wrap">
                   <SettingsResourceToolbar
                     searchValue={search()}
                     searchPlaceholder="Search decision settings…"
                     onSearchInput={setSearch}
+                    actions={
+                      <A class="btn btn-sm" href="/settings/providers?tab=decision">
+                        Decision Providers <ArrowRight size={13} />
+                      </A>
+                    }
                   />
                 </div>
               </div>
@@ -183,6 +160,15 @@ export function DecisionsPage() {
                 <SettingsSection
                   title="Agent Routing Strategy"
                   count={routingSettings().length}
+                  tooltip={
+                    <div class="stack" style={{ gap: "6px" }}>
+                      <p>
+                        Evaluates system state against typed schemas (choice, noul, score) with calibrated probabilities.
+                        In Cascade mode, high-confidence queries route immediately and low-confidence queries fall back to the LLM.
+                      </p>
+                      <A href="/settings/providers?tab=decision">Configure Google or Cloudflare in Decision Model Providers</A>
+                    </div>
+                  }
                 >
                   <div class="settings-list settings-table">
                     <For each={routingSettings() as [string, SettingInfo][]}>
@@ -192,6 +178,13 @@ export function DecisionsPage() {
                           info={info}
                           draft={drafts()[key]}
                           dirty={pendingChanges().some((change: PendingChange) => change.key === key)}
+                          tooltip={
+                            key === "decision.default_provider"
+                              ? "Updates the shared Decision default in Providers."
+                              : key === "decision.router.llm_model"
+                                ? "Used for LLM-only routing, shadow, and cascade fallback."
+                                : undefined
+                          }
                           onChange={(value) => setDraft(key, value)}
                           onRestore={() => restoreDraft(key)}
                           control={key === "decision.default_provider" ? (
@@ -202,7 +195,6 @@ export function DecisionsPage() {
                                 configuredOnly allowFallback disabled={saving()}
                                 onChange={(value) => setDraft(key, value)}
                               />
-                              <p class="hint">Updates the shared Decision default in Providers.</p>
                               <Show when={!decisionProviders().some((provider) => provider.configured)}>
                                 <p class="hint">No configured Decision connections. <A href="/settings/providers?tab=catalog&kind=decision">Configure a Decision provider</A>.</p>
                               </Show>
@@ -214,7 +206,6 @@ export function DecisionsPage() {
                                 ariaLabel="Router LLM Model" disabled={saving()}
                                 onChange={(value) => setDraft(key, value)}
                               />
-                              <p class="hint">Used for LLM-only routing, shadow, and cascade fallback.</p>
                               <Show when={!data()?.llm_model_options.length}>
                                 <p class="hint">No configured LLM models available. <A href="/settings/providers?kind=llm">Configure Models</A>.</p>
                               </Show>

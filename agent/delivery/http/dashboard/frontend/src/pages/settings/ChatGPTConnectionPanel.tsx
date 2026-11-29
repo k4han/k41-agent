@@ -3,6 +3,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiFetch, postJson, putJson } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Dialog } from "@/components/Dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import type { ChatGPTSession } from "@/types";
 
 type ChatGPTSignInState = ChatGPTSession & { status: string; message: string };
@@ -183,8 +184,13 @@ export function ChatGPTConnectionPanel(props: {
 
   return (
     <section class="panel provider-detail-panel stack" aria-label="ChatGPT connection">
-      <h3>ChatGPT account</h3>
-      <p class="hint">Use an eligible ChatGPT Plus or Pro plan. Connect from this dashboard; no local k41 installation is needed. If the callback page cannot open, return here and paste its full URL to finish.</p>
+      <div class="settings-label-row">
+        <h3>ChatGPT account</h3>
+        <InfoTooltip
+          text="Use an eligible ChatGPT Plus or Pro plan. Connect from this dashboard; no local k41 installation is needed. If the callback page cannot open, return here and paste its full URL to finish."
+          label="About ChatGPT account"
+        />
+      </div>
       <Show when={session().email}><span>{session().email}</span></Show>
       <p role="status">{session().sharing ? "Using ChatGPT plan" : session().connected ? "Connected. ChatGPT plan usage is not enabled; enable access in ChatGPT Settings and sign in again." : "ChatGPT is not connected."}</p>
       <Dialog open={welcome()} title="You're using your ChatGPT plan" size="sm" onClose={dismissWelcome}

@@ -1045,7 +1045,7 @@ function ChannelCard(props: {
             <TriangleAlert size={14} />
             <div>
               <strong>Runtime error</strong>
-              <div class="mono" style={{ "font-size": "0.6875rem" }}>
+              <div class="mono" style={{ "font-size": "0.75rem" }}>
                 {props.runtime.error}
               </div>
             </div>

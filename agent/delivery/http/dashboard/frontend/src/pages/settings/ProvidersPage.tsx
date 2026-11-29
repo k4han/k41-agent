@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Copy, Plus, RefreshCw, Save, Search, Star, Trash2, Sp
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { apiFetch, deleteJson, postJson, putJson } from "@/lib/api";
@@ -1010,7 +1011,10 @@ function AIProviderCreatePage(props: {
               </div>
               <Show when={discoveredModels().length > 0}>
                 <label class="stack">
-                  <span>Default Model</span>
+                  <span class="settings-label-row">
+                    Default Model
+                    <InfoTooltip text="Recommended default model automatically pre-selected." label="About Default Model" />
+                  </span>
                   <select
                     class="input model-discovery-dropdown"
                     value={selectedDefaultModel()}
@@ -1020,34 +1024,39 @@ function AIProviderCreatePage(props: {
                       {(modelId) => <option value={modelId}>{modelId}</option>}
                     </For>
                   </select>
-                  <span class="hint">Recommended default model automatically pre-selected.</span>
                 </label>
               </Show>
               <Show when={discoveredModels().length === 0}>
                 <label class="stack">
-                  <span>Default Model (manual)</span>
+                  <span class="settings-label-row">
+                    Default Model (manual)
+                    <InfoTooltip text="No models discovered. Enter the default model manually (optional)." label="About Default Model" />
+                  </span>
                   <input
                     class="input mono"
                     placeholder="e.g. gpt-4o-mini"
                     value={selectedDefaultModel()}
                     onInput={(event) => setSelectedDefaultModel(event.currentTarget.value)}
                   />
-                  <span class="hint">No models discovered. Enter the default model manually (optional).</span>
                 </label>
               </Show>
             </div>
           </Show>
           <Show when={!verificationResult()?.ok}>
-            <p class="hint">Test connection above to verify credentials and discover available models automatically.</p>
             <label class="stack">
-              <span>Default Model (manual, optional)</span>
+              <span class="settings-label-row">
+                Default Model (manual, optional)
+                <InfoTooltip
+                  text="Test connection above to verify credentials and discover models automatically, or save without verification and set the model manually."
+                  label="About Default Model"
+                />
+              </span>
               <input
                 class="input mono"
-                placeholder="e.g. gpt-4o-mini — leave empty to save without a default model"
+                placeholder="e.g. gpt-4o-mini"
                 value={selectedDefaultModel()}
                 onInput={(event) => setSelectedDefaultModel(event.currentTarget.value)}
               />
-              <span class="hint">You can save without verification (offline or custom endpoint). Set the model manually if known.</span>
             </label>
           </Show>
           </Show>

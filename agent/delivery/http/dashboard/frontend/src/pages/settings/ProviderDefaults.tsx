@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { ArrowRight, BrainCircuit, Plus, Save } from "lucide-solid";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import type { DeskConnection, DeskSources } from "@/lib/providerDesk";
@@ -63,7 +64,13 @@ export function ProviderDefaults(props: {
         event.preventDefault();
         if (valid() && !props.busy) void props.onSave("llm", "/settings/llm.default_model", { value: selection() });
       }}>
-        <div><h3>Global model selection</h3><p class="hint">Choose a connection and model, or an ordered model pool.</p></div>
+        <div class="settings-label-row">
+          <h3>Global model selection</h3>
+          <InfoTooltip
+            text="Choose a connection and model, or an ordered model pool. Independent of each connection's default model."
+            label="About Global model selection"
+          />
+        </div>
         <label class="stack">Connection or model pool
           <select ref={targetSelect} class="input" aria-label="Global model target" value={isPool() ? `@pool/${model()}` : target()}
             disabled={props.busy || !props.sources.llm || Boolean(props.unavailable.llm)} onChange={(event) => {
@@ -86,13 +93,18 @@ export function ProviderDefaults(props: {
             <datalist id="provider-default-models"><For each={selected()?.models || []}>{(id) => <option value={id} />}</For></datalist>
           </label>
         </Show>
-        <p class="hint">This selection is independent of each connection's default model.</p>
         <Show when={poolsLoading()}><p class="hint" role="status">Loading model pools...</p></Show>
         <Show when={poolError()}><div class="provider-source-error" role="alert"><span>{poolError()}</span><button class="btn btn-sm" type="button" onClick={() => void loadPools()}>Retry model pools</button></div></Show>
         <div><button class="btn btn-primary" type="submit" disabled={props.busy || !valid() || selection() === serverModel() || Boolean(props.unavailable.llm)}><Save size={14} />Save selection</button></div>
       </form>
       <section class="panel panel-body stack" data-decision-default>
-        <div><h3 class="row-wrap items-center"><BrainCircuit size={16} />Default Decision connection</h3><p class="hint">Choose the connection used for Decision requests. Its model and endpoint are independent of Models.</p></div>
+        <div class="settings-label-row">
+          <h3 class="row-wrap items-center"><BrainCircuit size={16} />Default Decision connection</h3>
+          <InfoTooltip label="About Default Decision connection">
+            <p>Choose the connection used for Decision requests. Its model and endpoint are independent of Models.</p>
+            <p>Legacy / environment fallback is used when no default is selected. Configure routing in <A href="/settings/decisions">Decisions &amp; Routing</A>.</p>
+          </InfoTooltip>
+        </div>
         <label class="stack">Decision connection
           <DecisionConnectionSelect providers={decisionProviders()} value={decisionDefault()} label="Default Decision connection"
             disabled={props.busy || !props.sources.decision || Boolean(props.unavailable.decision)} configuredOnly allowFallback
@@ -111,10 +123,15 @@ export function ProviderDefaults(props: {
           <A class="btn btn-sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</A>
           <Show when={decisionDefault()}><button class="btn btn-sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</button></Show>
         </div>
-        <p class="hint">Legacy / environment fallback is used when no default is selected. Configure routing strategy and confidence thresholds in <A href="/settings/decisions">Decisions & Routing</A>.</p>
       </section>
       <section class="panel panel-body stack provider-web-defaults">
-        <div><h3>Search & Web defaults</h3><p class="hint">Tools and agents can use these defaults or select a named connection.</p></div>
+        <div class="settings-label-row">
+          <h3>Search & Web defaults</h3>
+          <InfoTooltip
+            text="Tools and agents can use these defaults or select a named connection."
+            label="About Search & Web defaults"
+          />
+        </div>
         <div class="provider-web-defaults-grid">
           <For each={props.sources.web?.services || []}>{(service) => (
             <div class="stack">
