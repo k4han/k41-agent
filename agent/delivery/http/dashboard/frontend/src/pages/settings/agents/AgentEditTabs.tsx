@@ -17,6 +17,7 @@ import { AgentToolsTab } from "./AgentToolsTab";
 
 export function AgentEditTabs(props: {
   form: AgentForm;
+  isCreate?: boolean;
   readOnly: boolean;
   canManageMcp: boolean;
   payload: AgentsPayload;
@@ -79,6 +80,7 @@ export function AgentEditTabs(props: {
         <Show when={props.activeTab === "general"}>
           <AgentGeneralTab
             form={props.form}
+            isCreate={props.isCreate}
             readOnly={props.readOnly}
             workflows={props.payload.workflows}
             payload={props.payload}

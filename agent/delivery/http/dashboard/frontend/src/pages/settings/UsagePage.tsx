@@ -170,8 +170,13 @@ export function UsagePage() {
   const [threadSearch, setThreadSearch] = createSignal("");
   const [offset, setOffset] = createSignal(0);
   const [activeTab, setActiveTab] = createSignal<UsageTab>("users");
+  const filterSignature = () =>
+    JSON.stringify([startDate(), endDate(), platform(), userId(), channelId(), agent(), provider(), model(), callKind(), internalFilter()]);
+  const [appliedFilterSignature, setAppliedFilterSignature] = createSignal(filterSignature());
+  const filtersDirty = createMemo(() => filterSignature() !== appliedFilterSignature());
 
   const load = async (nextOffset = offset(), nextView: UsageTab = activeTab()) => {
+    const requestedSignature = filterSignature();
     setError("");
     setBusy(true);
     try {
@@ -191,6 +196,7 @@ export function UsagePage() {
       if (callKind()) params.set("call_kind", callKind());
       if (internalFilter()) params.set("internal", internalFilter());
       setData(await apiFetch<UsagePayload>(`/dashboard-api/usage?${params.toString()}`));
+      setAppliedFilterSignature(requestedSignature);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load usage");
     } finally {
@@ -298,6 +304,7 @@ export function UsagePage() {
                     <Search size={13} aria-hidden="true" />
                     <input
                       type="search"
+                      aria-label="Search conversations by title, thread id, agent, or model"
                       placeholder="Search title, thread id, agent, or model…"
                       value={threadSearch()}
                       onInput={(event) => setThreadSearch(event.currentTarget.value)}
@@ -333,10 +340,25 @@ export function UsagePage() {
 
             <section class="panel">
               <div class="panel-header">
-                <div class="panel-title">Filters</div>
-                <button class="btn btn-sm" type="button" onClick={clearFilters}>
-                  Clear
-                </button>
+                <div class="row-wrap">
+                  <div class="panel-title">Filters</div>
+                  <Show when={filtersDirty()}>
+                    <span class="badge badge-warning">Unapplied changes</span>
+                  </Show>
+                </div>
+                <div class="row-wrap">
+                  <button class="btn btn-sm" type="button" disabled={busy()} onClick={clearFilters}>
+                    Clear
+                  </button>
+                  <button
+                    class={`btn btn-sm ${filtersDirty() ? "btn-primary" : ""}`}
+                    type="button"
+                    disabled={busy() || !filtersDirty()}
+                    onClick={() => load()}
+                  >
+                    Apply Filters
+                  </button>
+                </div>
               </div>
               <div class="panel-body usage-filter-grid">
                 <label class="field">
@@ -471,11 +493,6 @@ export function UsagePage() {
                     ariaLabel="Scope"
                   />
                 </label>
-              </div>
-              <div class="panel-body">
-                <button class="btn" type="button" onClick={() => load()}>
-                  Apply Filters
-                </button>
               </div>
             </section>
 

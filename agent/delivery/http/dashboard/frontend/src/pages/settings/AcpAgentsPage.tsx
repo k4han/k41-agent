@@ -3,9 +3,11 @@ import { createStore, reconcile } from "solid-js/store";
 import { Bot, Download, RefreshCw, Trash2 } from "lucide-solid";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ErrorPanel } from "@/components/State";
 import { apiFetch } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
 import { SettingsLayout } from "./SettingsLayout";
+import { SettingsEmptyState } from "./shared";
 
 type Action = "install" | "update" | "uninstall";
 type Source = "managed" | "google" | "npm" | "pnpm" | "unknown";
@@ -146,18 +148,39 @@ export function AcpAgentsPage() {
       contentWidth="medium"
     >
       <div class="stack settings-page-stack">
-        <Show when={loadError()}><p class="hint" role="alert">{loadError()}</p></Show>
-        <Show when={agents.items} fallback={<p class="hint" role="status">{loadError() ? "" : "Checking ACP agents…"}</p>}>
-          <For each={agents.items}>{(agent) => (
-            <AcpAgentPanel
-              agent={agent}
-              refreshing={refreshing()}
-              submitting={Boolean(submitting[agent.id])}
-              error={actionError[agent.id]}
-              onRefresh={refresh}
-              onManage={(action) => action === "uninstall" ? setRemoveTarget({ ...agent }) : void manage(action, agent)}
-            />
-          )}</For>
+        <Show when={loadError()}>
+          <ErrorPanel message={loadError()} onRetry={() => void load(false, true)} />
+        </Show>
+        <Show
+          when={agents.items}
+          fallback={<Show when={!loadError()}><p class="hint" role="status">Checking ACP agents…</p></Show>}
+        >
+          <Show
+            when={(agents.items?.length ?? 0) > 0}
+            fallback={
+              <SettingsEmptyState
+                icon={() => <Bot size={28} />}
+                title="No ACP agents available"
+                hint="No external ACP agent CLIs are configured for this installation."
+                action={
+                  <button class="btn btn-secondary btn-sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
+                    <RefreshCw size={13} class={refreshing() ? "spin" : ""} /> Refresh
+                  </button>
+                }
+              />
+            }
+          >
+            <For each={agents.items}>{(agent) => (
+              <AcpAgentPanel
+                agent={agent}
+                refreshing={refreshing()}
+                submitting={Boolean(submitting[agent.id])}
+                error={actionError[agent.id]}
+                onRefresh={refresh}
+                onManage={(action) => action === "uninstall" ? setRemoveTarget({ ...agent }) : void manage(action, agent)}
+              />
+            )}</For>
+          </Show>
         </Show>
         <Show when={removeTarget()} keyed>{(target) => (
           <ConfirmDialog

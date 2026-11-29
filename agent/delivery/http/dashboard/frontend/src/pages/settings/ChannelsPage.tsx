@@ -40,6 +40,7 @@ import { apiFetch, deleteJson, postJson, putJson } from "@/lib/api";
 import { getChannels } from "@/lib/catalogStore";
 import { getChannelIcon } from "@/lib/iconRegistry";
 import { useCatalogAndLoad } from "@/lib/useCatalogAndLoad";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { writeToClipboard } from "@/lib/utils";
 import type {
   ChannelCatalogItem,
@@ -284,7 +285,6 @@ export function ChannelsPage() {
   const [data, setData] = createSignal<ChannelsPayload>();
   const [error, setError] = createSignal("");
   const [drafts, setDrafts] = createSignal<Record<string, unknown>>({});
-  const [selectedChannel, setSelectedChannel] = createSignal<string>("telegram");
   const [busy, setBusy] = createSignal<Record<string, string>>({});
   const [testResults, setTestResults] = createSignal<Record<string, TestOutcome>>({});
   const [stopTarget, setStopTarget] = createSignal<string | null>(null);
@@ -581,6 +581,25 @@ export function ChannelsPage() {
 
   const params = useParams<{ channelName?: string }>();
   const navigate = useNavigate();
+  const discardChannelDrafts = () => {
+    const channel = params.channelName;
+    const payload = data();
+    if (!channel || !payload) return;
+    const prefix = `channels.${channel}.`;
+    setDrafts((current) => {
+      const next = { ...current };
+      for (const [key, info] of Object.entries(payload.settings)) {
+        if (key.startsWith(prefix)) {
+          next[key] = info.value;
+        }
+      }
+      return next;
+    });
+  };
+  useUnsavedChanges(
+    () => Boolean(params.channelName) && (pendingByChannel()[params.channelName!]?.length ?? 0) > 0,
+    discardChannelDrafts,
+  );
 
   return (
     <>
@@ -729,12 +748,13 @@ export function ChannelsPage() {
                           </div>
                         </div>
                         <div class="row-wrap channel-config-header-actions">
-                          <label class="channel-toggle-cell">
+                          <div class="channel-toggle-cell">
                             <button
                               class={`toggle-control ${Boolean(draftValueFor(name(), ENABLED_FIELD)) ? "active" : ""}`}
                               type="button"
                               role="switch"
                               aria-checked={Boolean(draftValueFor(name(), ENABLED_FIELD))}
+                              aria-label={`Enable ${def()!.title} channel`}
                               disabled={busy()[name()] === "toggle"}
                               onClick={() => void toggleEnabled(name(), !draftValueFor(name(), ENABLED_FIELD))}
                             >
@@ -745,7 +765,7 @@ export function ChannelsPage() {
                                 {draftValueFor(name(), ENABLED_FIELD) ? "Enabled" : "Disabled"}
                               </span>
                             </button>
-                          </label>
+                          </div>
                           <span
                             class="channel-status-pill"
                             data-state={runtime().status}
@@ -1050,12 +1070,13 @@ function ChannelCard(props: {
       </div>
 
       <footer class="channel-card-footer">
-        <label class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
+        <div class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
           <button
             class={`toggle-control ${props.enabled ? "active" : ""}`}
             type="button"
             role="switch"
             aria-checked={props.enabled}
+            aria-label={`Enable ${props.channel.title} channel`}
             disabled={props.busy === "toggle"}
             onClick={() => props.onToggle(!props.enabled)}
           >
@@ -1064,7 +1085,7 @@ function ChannelCard(props: {
             </span>
             <span class="toggle-text">{props.enabled ? "Enabled" : "Disabled"}</span>
           </button>
-        </label>
+        </div>
 
         <div class="channel-card-actions">
           <Show

@@ -1,5 +1,6 @@
 import { A } from "@solidjs/router";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { apiFetch, deleteJson, patchJson, postJson, putJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
 import type { BrowserProfile } from "@/types";
@@ -16,6 +17,7 @@ export function BrowserProfiles() {
   const [newName, setNewName] = createSignal("");
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [renamed, setRenamed] = createSignal("");
+  const [confirmAction, setConfirmAction] = createSignal<{ kind: "reset" | "delete"; profile: BrowserProfile } | null>(null);
   let generation = 0;
   const busy = () => loading() || saving();
 
@@ -69,21 +71,28 @@ export function BrowserProfiles() {
     })) setRenaming(null);
   };
   const resetData = (profile: BrowserProfile) => {
-    if (!window.confirm(`Reset browser data for ${profile.name}? This clears cookies, saved logins, and site data for every project and conversation using this profile. You will need to sign in again.`)) return;
-    void mutate(async () => {
-      const result = await postJson<{ saved_data_removed: boolean }>(`${API_PATHS.browserProfiles}/${profile.profile_id}/reset-data`);
-      return result.saved_data_removed
-        ? `Reset browser data for ${profile.name}.`
-        : `Reset browser data for ${profile.name}. K41 will remove any files still in use once they are released.`;
-    });
+    setConfirmAction({ kind: "reset", profile });
   };
   const remove = (profile: BrowserProfile) => {
-    if (window.confirm(`Delete ${profile.name}? Its saved logins are removed for every project and conversation that uses it.`)) {
-      void mutate(async () => {
-        const result = await deleteJson<{ saved_data_removed?: boolean }>(`${API_PATHS.browserProfiles}/${profile.profile_id}`);
+    setConfirmAction({ kind: "delete", profile });
+  };
+  const performConfirm = async () => {
+    const current = confirmAction();
+    if (!current) return;
+    setConfirmAction(null);
+    if (current.kind === "reset") {
+      await mutate(async () => {
+        const result = await postJson<{ saved_data_removed: boolean }>(`${API_PATHS.browserProfiles}/${current.profile.profile_id}/reset-data`);
+        return result.saved_data_removed
+          ? `Reset browser data for ${current.profile.name}.`
+          : `Reset browser data for ${current.profile.name}. K41 will remove any files still in use once they are released.`;
+      });
+    } else {
+      await mutate(async () => {
+        const result = await deleteJson<{ saved_data_removed?: boolean }>(`${API_PATHS.browserProfiles}/${current.profile.profile_id}`);
         return result.saved_data_removed === false
-          ? `Deleted ${profile.name}. Some of its files are still in use, and K41 removes them automatically once they are released.`
-          : `Deleted ${profile.name}.`;
+          ? `Deleted ${current.profile.name}. Some of its files are still in use, and K41 removes them automatically once they are released.`
+          : `Deleted ${current.profile.name}.`;
       });
     }
   };
@@ -182,5 +191,19 @@ export function BrowserProfiles() {
         </div>
       </Show>
     </div>
+    <ConfirmDialog
+      open={confirmAction() !== null}
+      title={confirmAction()?.kind === "reset" ? "Reset browser data?" : "Delete login profile?"}
+      message={
+        confirmAction()?.kind === "reset"
+          ? `Reset browser data for ${confirmAction()?.profile.name}? This clears cookies, saved logins, and site data for every project and conversation using this profile. You will need to sign in again.`
+          : `Delete ${confirmAction()?.profile.name}? Its saved logins are removed for every project and conversation that uses it.`
+      }
+      confirmLabel={confirmAction()?.kind === "reset" ? "Reset data" : "Delete"}
+      confirmVariant={confirmAction()?.kind === "reset" ? "warning" : "danger"}
+      loading={saving()}
+      onClose={() => setConfirmAction(null)}
+      onConfirm={() => void performConfirm()}
+    />
   </section>;
 }

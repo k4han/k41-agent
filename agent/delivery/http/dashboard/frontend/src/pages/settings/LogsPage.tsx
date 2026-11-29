@@ -9,9 +9,12 @@ export function LogsPage() {
   const logs = useLogViewer(() => viewport);
 
   return (
-    <SettingsLayout title="Logs" contentWidth="wide">
+    <SettingsLayout
+      title="Logs"
+      description="View recent output or scroll up to load older logs, including rotated files."
+      contentWidth="wide"
+    >
       <div class="stack settings-page-stack logs-page">
-        <p class="settings-page-description">View recent output or scroll up to load older logs, including rotated files.</p>
         <section class="panel settings-section-card">
           <div class="panel-header split logs-toolbar">
             <label class="row-wrap" for="log-source">

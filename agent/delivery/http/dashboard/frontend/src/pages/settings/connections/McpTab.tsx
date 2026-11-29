@@ -203,34 +203,27 @@ export function McpTab() {
                 emptyMessage="No MCP servers configured yet. Install one from the marketplace below or add a custom server."
               >
                 {(server) => (
-                  <tr
-                    class="provider-table-row"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedServer(server)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setSelectedServer(server);
-                      }
-                    }}
-                  >
+                  <tr class="provider-table-row">
                     <td>
-                      <div class="provider-name-cell">
+                      <button
+                        type="button"
+                        class="provider-name-cell mcp-server-trigger"
+                        onClick={() => setSelectedServer(server)}
+                      >
                         {getServerIcon(server.name)}
                         <span class="setting-title">{server.name}</span>
-                      </div>
+                      </button>
                     </td>
                     <td>{server.transport}</td>
                     <td>
                       <div class="mcp-status-cell">
                         <button
                           type="button"
+                          role="switch"
+                          aria-checked={server.enabled}
+                          aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
                           class={`toggle-control ${server.enabled ? "active" : ""}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void toggleServer(server.name, !server.enabled);
-                          }}
+                          onClick={() => void toggleServer(server.name, !server.enabled)}
                           title={server.enabled ? "Disable server" : "Enable server"}
                         >
                           <div class="toggle-track">
@@ -248,26 +241,21 @@ export function McpTab() {
                     </td>
                     <td>{server.tool_count}</td>
                     <td>
-                      <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "8px" }}>
+                      <div class="row-wrap-end">
                         <button
                           class="btn btn-sm"
                           type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void reloadServer(server.name);
-                          }}
+                          onClick={() => void reloadServer(server.name)}
+                          aria-label={`Reload tools for ${server.name}`}
                           title="Reload tools"
                         >
                           <RefreshCw size={13} />
                         </button>
                         <button
                           class="btn btn-sm btn-danger"
-                          style={{ "margin-left": "6px" }}
                           type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setDeleteTargetName(server.name);
-                          }}
+                          aria-label={`Delete ${server.name}`}
+                          onClick={() => setDeleteTargetName(server.name)}
                           title="Delete server"
                         >
                           <Trash2 size={13} />

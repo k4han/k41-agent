@@ -7,6 +7,7 @@ import { DataGate } from "@/components/State";
 import { BrowserProfiles } from "@/components/BrowserProfiles";
 import { FormInput } from "@/components/FormInput";
 import { apiFetch, postJson } from "@/lib/api";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { SettingsLayout } from "./SettingsLayout";
 import { SettingRow, SettingsPendingBar, useSettingsData } from "./shared";
 
@@ -157,9 +158,14 @@ export function BrowserPage() {
 
   onMount(() => { void load(); void refreshSetup(); });
   onCleanup(() => { disposed = true; ++revision; clearTimeout(timer); });
+  useUnsavedChanges(() => pendingChanges().length > 0, discardAll);
 
   return (
-    <SettingsLayout title="Browser" contentWidth="medium">
+    <SettingsLayout
+      title="Browser"
+      description="Manage browser login profiles, runtime executable setup, and live viewer settings."
+      contentWidth="medium"
+    >
       <div class="browser-settings-layout">
         <div class="browser-settings-grid">
           <BrowserProfiles />

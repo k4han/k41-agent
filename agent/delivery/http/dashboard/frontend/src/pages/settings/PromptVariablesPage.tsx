@@ -51,6 +51,7 @@ export function PromptVariablesPage() {
   const [modalMode, setModalMode] = createSignal<"create" | "edit" | null>(null);
   const [currentName, setCurrentName] = createSignal("");
   const [form, setForm] = createSignal<PromptVariableForm>(blankForm());
+  const [saving, setSaving] = createSignal(false);
   const [deleteTargetName, setDeleteTargetName] = createSignal<string | null>(null);
   const { showToast } = useToast();
 
@@ -113,6 +114,10 @@ export function PromptVariablesPage() {
       return;
     }
 
+    if (saving()) {
+      return;
+    }
+    setSaving(true);
     try {
       if (modalMode() === "create") {
         await postJson("/prompt-variables", payload);
@@ -128,6 +133,8 @@ export function PromptVariablesPage() {
         err instanceof Error ? err.message : "Failed to save prompt variable",
         "error",
       );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -195,10 +202,10 @@ export function PromptVariablesPage() {
                 {(variable) => (
                   <tr>
                     <td>
-                      <div class="row-wrap" style="gap: 0.5rem; align-items: center;">
+                      <div class="row-wrap prompt-var-name-row">
                         <div class="mono">{variable.name}</div>
                         <Show when={variable.is_system}>
-                          <span class="badge" style="font-size: 0.7rem; padding: 0.1rem 0.35rem; border-radius: 4px; line-height: 1.2;">System</span>
+                          <span class="badge prompt-var-system-badge">System</span>
                         </Show>
                       </div>
                     </td>
@@ -227,7 +234,7 @@ export function PromptVariablesPage() {
                         <Show
                           when={!variable.is_system}
                           fallback={
-                            <span style="font-size: 0.8rem; font-style: italic; color: var(--muted);">
+                            <span class="prompt-var-readonly">
                               Read-Only
                             </span>
                           }
@@ -259,19 +266,20 @@ export function PromptVariablesPage() {
               onClose={closeModal}
               footer={
                 <>
-                  <button class="btn" type="button" onClick={closeModal}>
+                  <button class="btn" type="button" disabled={saving()} onClick={closeModal}>
                     Close
                   </button>
-                  <button class="btn btn-primary" type="button" onClick={saveVariable}>
-                    Save
+                  <button class="btn btn-primary" type="button" disabled={saving()} onClick={saveVariable}>
+                    {saving() ? "Saving…" : "Save"}
                   </button>
                 </>
               }
             >
               <div class="stack">
                 <div class="field">
-                  <label>Name</label>
+                  <label for="prompt-var-name">Name</label>
                   <input
+                    id="prompt-var-name"
                     class="input mono"
                     value={form().name}
                     onInput={(event) => updateForm("name", event.currentTarget.value)}
@@ -286,8 +294,9 @@ export function PromptVariablesPage() {
                   </div>
                 </Show>
                 <div class="field">
-                  <label>Value</label>
+                  <label for="prompt-var-value">Value</label>
                   <textarea
+                    id="prompt-var-value"
                     class="textarea mono"
                     rows={14}
                     value={form().value}

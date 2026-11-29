@@ -209,7 +209,7 @@ export function SettingsLayout(props: {
       setCollapsed(false);
       setUserLocked(true);
     } else {
-      // Auto-collapse on displays <= 1280px when no explicit preference is stored
+      // Auto-collapse on displays <= 1024px when no explicit preference is stored
       if (typeof window !== "undefined" && window.innerWidth <= SETTINGS_AUTO_COLLAPSE_BREAKPOINT) {
         setCollapsed(true);
       }
@@ -244,7 +244,7 @@ export function SettingsLayout(props: {
     onCleanup(() => document.removeEventListener("keydown", onGlobalKey));
   });
 
-  const settingsHomeHref = "/settings/appearance";
+  const settingsHomeHref = "/settings/config";
   const homeHref = "/";
 
   const filteredGroups = createMemo<SettingsNavGroup[]>(() => {
@@ -427,7 +427,7 @@ export function SettingsLayout(props: {
             </Show>
           </div>
         </nav>
-        <Show when={!collapsed() || isMobileViewport()}>
+        <Show when={!collapsed() && !isMobileViewport()}>
           <div class="settings-sidebar-footer-hint">
             <span class="hint">Press <span class="kbd">/</span> to search</span>
           </div>

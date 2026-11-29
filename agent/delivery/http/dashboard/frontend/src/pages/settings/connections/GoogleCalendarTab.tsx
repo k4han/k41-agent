@@ -245,8 +245,8 @@ export function GoogleCalendarTab() {
                   {/* Toggle integration active state */}
                   <div class="gcal-toggle-row">
                     <div class="gcal-toggle-desc">
-                      <span class="gcal-toggle-title">Enable Calendar Tools</span>
-                      <span class="hint">
+                      <span id="gcal-enabled-label" class="gcal-toggle-title">Enable Calendar Tools</span>
+                      <span id="gcal-enabled-desc" class="hint">
                         Allow AI agents to read, schedule, and update events on this calendar.
                       </span>
                     </div>
@@ -256,6 +256,8 @@ export function GoogleCalendarTab() {
                       type="button"
                       role="switch"
                       aria-checked={data().enabled}
+                      aria-labelledby="gcal-enabled-label"
+                      aria-describedby="gcal-enabled-desc"
                       disabled={busy() === "toggle"}
                       onClick={() => void toggleEnabled(!data().enabled)}
                     >

@@ -293,6 +293,7 @@ export function ModelPoolsPage() {
                     <button
                       class="model-pools-search-clear"
                       type="button"
+                      aria-label="Clear pool filter"
                       title="Clear filter"
                       onClick={() => setFilter("")}
                     >
@@ -351,7 +352,9 @@ export function ModelPoolsPage() {
                             <Show when={pool.is_default}>
                               <span class="badge badge-warning model-pool-mini-badge">Default</span>
                             </Show>
-                            <span class={`model-pool-health-dot status-${health().type}`} title={health().label} />
+                            <span class={`model-pool-health-dot status-${health().type}`} title={health().label}>
+                              <span class="sr-only">{health().label}</span>
+                            </span>
                           </div>
                         </div>
                         <Show when={pool.members.length} fallback={<span class="hint">No models configured</span>}>

@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { useNavigate, useParams } from "@solidjs/router";
+import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
+  Activity,
   Camera,
   CircleStop,
   Copy,
@@ -8,6 +9,8 @@ import {
   GitFork,
   KeyRound,
   Lock,
+  Monitor,
+  Network,
   Pause,
   Play,
   RefreshCw,
@@ -34,8 +37,15 @@ import { useVisibleInterval } from "@/lib/useVisibleInterval";
 import "@/styles/instabox.css";
 
 import { SettingsLayout } from "./SettingsLayout";
+import { SettingsTabBar, type SettingsTabItem } from "./shared";
 
 type Tab = "ports" | "snapshots" | "desktop" | "operations";
+const TAB_ITEMS: ReadonlyArray<SettingsTabItem<Tab>> = [
+  { value: "ports", label: "Ports", icon: () => <Network size={13} /> },
+  { value: "snapshots", label: "Snapshots", icon: () => <Camera size={13} /> },
+  { value: "desktop", label: "Desktop", icon: () => <Monitor size={13} /> },
+  { value: "operations", label: "Operations", icon: () => <Activity size={13} /> },
+];
 type Confirm =
   | { kind: "delete-machine" }
   | { kind: "delete-snapshot"; snapshot: InstaboxSnapshot }
@@ -52,11 +62,17 @@ function formatTime(value: string | null | undefined): string {
 export function InstaboxMachinePage() {
   const params = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams<{ tab?: string }>();
   const { showToast } = useToast();
   const machineId = () => params.machineId || "";
   const [machine, setMachine] = createSignal<Machine | null>(null);
   const [error, setError] = createSignal("");
-  const [tab, setTab] = createSignal<Tab>("ports");
+  const [subError, setSubError] = createSignal("");
+  const tab = (): Tab => {
+    const t = searchParams.tab;
+    return t === "snapshots" || t === "desktop" || t === "operations" ? t : "ports";
+  };
+  const setTab = (next: Tab) => setSearchParams({ tab: next });
   const [ports, setPorts] = createSignal<InstaboxPort[]>([]);
   const [snapshots, setSnapshots] = createSignal<InstaboxSnapshot[]>([]);
   const [operations, setOperations] = createSignal<InstaboxOperation[]>([]);
@@ -83,8 +99,13 @@ export function InstaboxMachinePage() {
   const loadOperations = async () => setOperations((await instaboxApi.operations(machineId())).operations);
 
   const refreshAll = async () => {
+    setSubError("");
     await loadMachine();
-    await Promise.allSettled([loadPorts(), loadSnapshots(), loadOperations()]);
+    const results = await Promise.allSettled([loadPorts(), loadSnapshots(), loadOperations()]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) {
+      setSubError(errorText(failed.reason, "Some machine details failed to load."));
+    }
   };
   void refreshAll();
 
@@ -227,7 +248,6 @@ export function InstaboxMachinePage() {
           <div class="instabox-machine">
             <div class="instabox-machine-header">
               <div class="instabox-machine-title">
-                <h2>{machine()?.name || machineId()}</h2>
                 <div class="instabox-machine-meta">
                   <span class="mono">{machineId()}</span>
                   <span>State: <strong>{state() || status()}</strong></span>
@@ -253,14 +273,14 @@ export function InstaboxMachinePage() {
               </div>
             </div>
             <Show when={forkHint()}><p class="instabox-hint" role="status">{forkHint()}</p></Show>
+            <Show when={subError()}><p class="instabox-hint text-danger" role="alert">{subError()}</p></Show>
 
-            <div class="instabox-tabs" role="tablist" aria-label="Machine sections">
-              <For each={[["ports", "Ports"], ["snapshots", "Snapshots"], ["desktop", "Desktop"], ["operations", "Operations"]] as [Tab, string][]}>
-                {([value, label]) => (
-                  <button class="instabox-tab" type="button" role="tab" aria-selected={tab() === value} onClick={() => setTab(value)}>{label}</button>
-                )}
-              </For>
-            </div>
+            <SettingsTabBar
+              items={TAB_ITEMS}
+              value={tab()}
+              ariaLabel="Machine sections"
+              onChange={setTab}
+            />
 
             <Show when={tab() === "ports"}>
               <section class="instabox-panel">

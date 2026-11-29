@@ -26,6 +26,7 @@ import { SelectControl, type SelectControlOption } from "@/components/SelectCont
 import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { apiFetch, postJson, putJson } from "@/lib/api";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { writeToClipboard } from "@/lib/utils";
 import type { GitHubPayload, SettingInfo } from "@/types";
 import { SettingsLayout } from "../SettingsLayout";
@@ -222,6 +223,15 @@ function useGitHubData() {
     }
   };
 
+  const copyWebhookUrl = async (url: string) => {
+    try {
+      await writeToClipboard(url);
+      showToast("Webhook URL copied to clipboard.");
+    } catch {
+      showToast("Failed to copy webhook URL.", "error");
+    }
+  };
+
   return {
     channelsData,
     channelsError,
@@ -239,6 +249,7 @@ function useGitHubData() {
     sync,
     test,
     save,
+    copyWebhookUrl,
   };
 }
 
@@ -353,9 +364,7 @@ export function RepositoriesTab() {
                     <button
                       class="btn btn-sm"
                       type="button"
-                      onClick={() =>
-                        void writeToClipboard(payload().webhook_url).catch(() => {})
-                      }
+                      onClick={() => void gh.copyWebhookUrl(payload().webhook_url)}
                     >
                       <Copy size={13} />
                       Copy
@@ -368,12 +377,13 @@ export function RepositoriesTab() {
         </div>
 
         <footer class="channel-card-footer">
-          <label class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
+          <div class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
             <button
               class={`toggle-control ${gh.github()?.enabled ? "active" : ""}`}
               type="button"
               role="switch"
               aria-checked={Boolean(gh.github()?.enabled)}
+              aria-label="Enable GitHub integration"
               disabled={gh.busy() === "toggle"}
               onClick={() => void gh.toggleEnabled(!gh.github()?.enabled)}
             >
@@ -382,7 +392,7 @@ export function RepositoriesTab() {
               </span>
               <span class="toggle-text">{gh.github()?.enabled ? "Enabled" : "Disabled"}</span>
             </button>
-          </label>
+          </div>
 
           <div class="channel-card-actions">
             <button
@@ -550,6 +560,7 @@ function FailedGitHubDeliveries() {
 export function GitHubSettingsPage() {
   const navigate = useNavigate();
   const gh = useGitHubData();
+  useUnsavedChanges(() => gh.pendingChanges().length > 0);
 
   return (
     <SettingsLayout
@@ -622,12 +633,13 @@ export function GitHubSettingsPage() {
                   </div>
                 </div>
                 <div class="row-wrap channel-config-header-actions">
-                  <label class="channel-toggle-cell">
+                  <div class="channel-toggle-cell">
                     <button
                       class={`toggle-control ${gh.github()?.enabled ? "active" : ""}`}
                       type="button"
                       role="switch"
                       aria-checked={Boolean(gh.github()?.enabled)}
+                      aria-label="Enable GitHub integration"
                       disabled={gh.busy() === "toggle"}
                       onClick={() => void gh.toggleEnabled(!gh.github()?.enabled)}
                     >
@@ -636,7 +648,7 @@ export function GitHubSettingsPage() {
                       </span>
                       <span class="toggle-text">{gh.github()?.enabled ? "Enabled" : "Disabled"}</span>
                     </button>
-                  </label>
+                  </div>
                   <button
                     class="btn btn-sm"
                     type="button"

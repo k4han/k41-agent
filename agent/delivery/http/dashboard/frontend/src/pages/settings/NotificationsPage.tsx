@@ -8,6 +8,7 @@ import {
 import { batch, createMemo, createResource, createSignal, For, Show } from "solid-js";
 
 import { apiFetch, putJson } from "@/lib/api";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { SettingsLayout } from "./SettingsLayout";
 
 const filters = [
@@ -46,7 +47,8 @@ export function NotificationsPage() {
   const [draft, setDraft] = createSignal<Draft>();
   const [feedback, setFeedback] = createSignal("");
   const [saving, setSaving] = createSignal(false);
-  const [data, { mutate }] = createResource(async () => {
+  const [data, { mutate, refetch }] = createResource(async () => {
+    setError("");
     try {
       return await apiFetch<Payload>(endpoint);
     } catch (cause) {
@@ -82,6 +84,8 @@ export function NotificationsPage() {
     setError("");
     setFeedback("Changes discarded.");
   }
+
+  useUnsavedChanges(dirty, discard);
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -273,7 +277,16 @@ export function NotificationsPage() {
         }>
           <p class="hint" role="status">Loading notification settings…</p>
         </Show>
-        <Show when={error()}><p class="notification-error" role="alert">{error()}</p></Show>
+        <Show when={error()}>
+          <div class="notification-error-banner" role="alert">
+            <p class="notification-error">{error()}</p>
+            <Show when={!settings()}>
+              <button class="btn btn-secondary btn-sm" type="button" onClick={() => void refetch()}>
+                Retry
+              </button>
+            </Show>
+          </div>
+        </Show>
       </div>
     </SettingsLayout>
   );

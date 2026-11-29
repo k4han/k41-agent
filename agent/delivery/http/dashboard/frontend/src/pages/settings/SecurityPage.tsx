@@ -1,5 +1,4 @@
-import { createSignal, Show } from "solid-js";
-import { KeyRound } from "lucide-solid";
+import { createSignal, onCleanup } from "solid-js";
 
 import { useToast } from "@/components/Toast";
 import { postJson } from "@/lib/api";
@@ -25,6 +24,13 @@ export function SecurityPage() {
   const [success, setSuccess] = createSignal(false);
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   const { showToast } = useToast();
+  let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+
+  onCleanup(() => {
+    if (redirectTimer !== undefined) {
+      clearTimeout(redirectTimer);
+    }
+  });
 
   const passwordValidation: ValidationRule = {
     validate: (value) => {
@@ -55,8 +61,11 @@ export function SecurityPage() {
 
     if (!newPassword()) {
       newErrors.newPassword = "New password is required";
-    } else if (newPassword().length < 8) {
-      newErrors.newPassword = "Password must be at least 8 characters";
+    } else {
+      const strengthError = passwordValidation.validate(newPassword());
+      if (strengthError !== true) {
+        newErrors.newPassword = typeof strengthError === "string" ? strengthError : passwordValidation.message;
+      }
     }
 
     if (!confirmPassword()) {
@@ -87,8 +96,10 @@ export function SecurityPage() {
       setConfirmPassword("");
       setErrors({});
       setSuccess(true);
-      window.location.href = "/login";
-      setTimeout(() => setSuccess(false), 3000);
+      showToast("Password changed. Redirecting to login…", "success");
+      redirectTimer = setTimeout(() => {
+        window.location.href = "/login";
+      }, 900);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to change password", "error");
     } finally {
@@ -106,6 +117,7 @@ export function SecurityPage() {
   return (
     <SettingsLayout
       title="Security"
+      description="Manage your dashboard password and account access."
       contentWidth="narrow"
     >
       <FormSuccess

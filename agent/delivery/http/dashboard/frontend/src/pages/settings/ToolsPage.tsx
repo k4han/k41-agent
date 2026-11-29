@@ -223,18 +223,18 @@ export function ToolsPage() {
                         </For>
                       </div>
                       <Show when={group.tool === "web_search" && (drafts()["tools.web_search.provider"] ?? payload().settings["tools.web_search.provider"]?.value) === "duckduckgo"}>
-                        <div class="hint" style={{ padding: "10px 16px" }}>
+                        <div class="hint tools-section-note">
                           DuckDuckGo operates without API credentials.
                         </div>
                       </Show>
                       <Show when={group.tool === "web_fetch" && (drafts()["tools.web_fetch.provider"] ?? payload().settings["tools.web_fetch.provider"]?.value) === "local"}>
-                        <div class="hint" style={{ padding: "10px 16px" }}>
+                        <div class="hint tools-section-note">
                           Local fetch operates directly via HTTP without API credentials.
                         </div>
                       </Show>
                       <Show when={group.tool === "web_search" || group.tool === "web_fetch"}>
-                        <div class="hint" style={{ padding: "6px 16px 12px", "font-size": "0.75rem", opacity: 0.85 }}>
-                          Credentials are managed in Providers → Search &amp; Web. Use a shared default or select a named connection.
+                        <div class="hint tools-connection-note">
+                          <span>Credentials are managed in Providers → Search &amp; Web. Use a shared default or select a named connection.</span>
                           <button class="btn btn-sm" type="button" onClick={() => createConnection(group.tool)}>Create a separate connection</button>
                         </div>
                       </Show>

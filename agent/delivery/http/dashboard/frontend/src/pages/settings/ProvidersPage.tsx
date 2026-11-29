@@ -323,6 +323,7 @@ export function ProvidersPage() {
                 when={currentProvider()}
                 fallback={
                   <SettingsLayout
+                    createDialog={false}
                     title="Provider Not Found"
                     breadcrumbSegments={[
                       { label: "Providers", href: "/settings/providers?tab=llm" },

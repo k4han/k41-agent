@@ -4,9 +4,6 @@
 .instabox-machine-title h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
 .instabox-machine-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--fg-muted); font-size: 12px; }
 .instabox-machine-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.instabox-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); }
-.instabox-tab { padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.instabox-tab[aria-selected="true"] { border-bottom-color: var(--fg); color: var(--fg); font-weight: 600; }
 .instabox-panel { display: grid; gap: 12px; min-width: 0; }
 .instabox-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .instabox-form label { display: grid; gap: 4px; color: var(--fg-muted); font-size: 12px; }
@@ -27,5 +24,4 @@
 
 @media (max-width: 640px) {
   .instabox-desktop-page { height: 60vh; }
-  .instabox-table th:nth-child(n+4), .instabox-table td:nth-child(n+4):not(:last-child) { display: none; }
 }

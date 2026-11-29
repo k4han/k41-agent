@@ -10,6 +10,7 @@ import type { AgentForm } from "./agentForm";
 
 export function AgentGeneralTab(props: {
   form: AgentForm;
+  isCreate?: boolean;
   readOnly: boolean;
   workflows: AgentsPayload["workflows"];
   payload: AgentsPayload;
@@ -40,10 +41,11 @@ export function AgentGeneralTab(props: {
   });
 
   return (
-    <div class="stack" style="gap: 16px; padding: 4px 2px;">
+    <div class="stack agent-general-stack">
       <div class="field">
-        <label>Agent Type</label>
+        <label for="agent-general-type">Agent Type</label>
         <input
+          id="agent-general-type"
           class="input"
           value={props.form.internal ? "Internal Agent" : "Chat Agent"}
           readOnly
@@ -59,18 +61,20 @@ export function AgentGeneralTab(props: {
       </div>
       <div class="grid-2">
         <div class="field">
-          <label>Name</label>
+          <label for="agent-general-name">Name</label>
           <input
+            id="agent-general-name"
             class="input"
             value={props.form.name}
-            disabled={props.readOnly}
+            disabled={props.readOnly || props.isCreate === false}
             placeholder="my-agent"
             onInput={(event) => props.onUpdate("name", event.currentTarget.value)}
           />
         </div>
         <div class="field">
-          <label>Display Name</label>
+          <label for="agent-general-display-name">Display Name</label>
           <input
+            id="agent-general-display-name"
             class="input"
             value={props.form.display_name}
             disabled={props.readOnly}
@@ -80,8 +84,9 @@ export function AgentGeneralTab(props: {
         </div>
       </div>
       <div class="field">
-        <label>Description</label>
+        <label for="agent-general-description">Description</label>
         <input
+          id="agent-general-description"
           class="input"
           value={props.form.description}
           disabled={props.readOnly}
@@ -119,12 +124,13 @@ export function AgentGeneralTab(props: {
               props.onUpdate("model", model);
             }}
           />
-          <div class="field" style="margin-top: 12px;">
-            <label>Reasoning Effort</label>
+          <div class="field agent-general-effort-field">
+            <label for="agent-general-reasoning-effort">Reasoning Effort</label>
             <Show
               when={effortLevels() != null}
               fallback={
                 <input
+                  id="agent-general-reasoning-effort"
                   class="input"
                   aria-label="Agent reasoning effort"
                   value={props.form.reasoning_effort || ""}
@@ -154,8 +160,9 @@ export function AgentGeneralTab(props: {
       </div>
       <Show when={isAcpCard(props.form)} fallback={
       <div class="field">
-        <label>Context Compact Threshold (%)</label>
+        <label for="agent-general-compact-threshold">Context Compact Threshold (%)</label>
         <input
+          id="agent-general-compact-threshold"
           class="input"
           type="number"
           min="1"

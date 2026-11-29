@@ -381,15 +381,20 @@ export function AgentEditPage(props: { agentName?: string }) {
       fillContent={activeTab() === "tools"}
       actions={
         <Show when={!readOnly() && payload()}>
-          <button
-            class="btn btn-primary"
-            type="button"
-            onClick={saveAgent}
-            disabled={saving() || !isDirty()}
-          >
-            <Save size={14} />
-            {saving() ? "Saving..." : "Save"}
-          </button>
+          <div class="row-wrap">
+            <Show when={isDirty()}>
+              <span class="badge badge-warning">Unsaved changes</span>
+            </Show>
+            <button
+              class="btn btn-primary"
+              type="button"
+              onClick={saveAgent}
+              disabled={saving() || !isDirty()}
+            >
+              <Save size={14} />
+              {saving() ? "Saving..." : "Save"}
+            </button>
+          </div>
         </Show>
       }
     >
@@ -420,6 +425,7 @@ export function AgentEditPage(props: { agentName?: string }) {
           >
             <AgentEditTabs
               form={form()}
+              isCreate={isCreate}
               readOnly={readOnly()}
               canManageMcp={!isCreate}
               payload={p()}

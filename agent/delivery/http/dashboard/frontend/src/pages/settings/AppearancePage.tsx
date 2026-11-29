@@ -20,6 +20,7 @@ export function AppearancePage() {
   const [timezone, setTimezone] = createSignal("UTC");
   const [timezoneOptions, setTimezoneOptions] = createSignal<string[]>(["UTC"]);
   const [loadingConfig, setLoadingConfig] = createSignal(false);
+  const [configError, setConfigError] = createSignal("");
   const [savingTimezone, setSavingTimezone] = createSignal(false);
   const { showThinking, toggleShowThinking } = useShowThinking();
 
@@ -40,6 +41,7 @@ export function AppearancePage() {
 
   const loadServerSettings = async () => {
     setLoadingConfig(true);
+    setConfigError("");
     try {
       const payload = await apiFetch<SettingsPayload>("/dashboard-api/config");
       if (payload?.settings) {
@@ -51,8 +53,8 @@ export function AppearancePage() {
           }
         }
       }
-    } catch {
-      // Non-blocking error for server settings
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : "Could not load display settings.");
     } finally {
       setLoadingConfig(false);
     }
@@ -98,6 +100,7 @@ export function AppearancePage() {
   };
 
   const handleTimezoneChange = async (newTz: string) => {
+    const previousTz = timezone();
     setTimezone(newTz);
     setSavingTimezone(true);
     try {
@@ -106,6 +109,7 @@ export function AppearancePage() {
       });
       showToast("Display timezone updated.", "success");
     } catch (err) {
+      setTimezone(previousTz);
       showToast(err instanceof Error ? err.message : "Failed to update timezone", "error");
     } finally {
       setSavingTimezone(false);
@@ -124,7 +128,7 @@ export function AppearancePage() {
       breadcrumbLabel="Appearance"
       contentWidth="narrow"
     >
-      <div class="stack" style={{ gap: "24px" }}>
+      <div class="stack appearance-stack">
         {/* Theme section */}
         <section class="panel appearance-panel">
           <div class="panel-header">
@@ -136,7 +140,7 @@ export function AppearancePage() {
             <span class="hint">{mode() === "system" ? "Syncing with OS" : "Manual override"}</span>
           </div>
           <div class="panel-body">
-            <div class="stack" style={{ gap: "18px" }}>
+            <div class="stack appearance-panel-stack">
               <div class="theme-selector">
                 <button
                   class={`theme-option ${mode() === "light" ? "active" : ""}`}
@@ -186,11 +190,14 @@ export function AppearancePage() {
                 <div class="appearance-preview-header">
                   <Eye size={13} />
                   <span>Preview</span>
-                  <span class="hint" style={{ "margin-left": "auto", "font-size": "0.6875rem" }}>Live preview</span>
+                  <span class="hint appearance-preview-live">Live preview</span>
                 </div>
                 <div class="appearance-preview-body">
                   <div class="appearance-preview-mock">
                     <div class="appearance-mock-topbar">
+                      <span class="appearance-mock-dot" aria-hidden="true" />
+                      <span class="appearance-mock-dot" aria-hidden="true" />
+                      <span class="appearance-mock-dot" aria-hidden="true" />
                       <span class="appearance-mock-title">Dashboard preview</span>
                     </div>
                     <div class="appearance-mock-content">
@@ -214,7 +221,7 @@ export function AppearancePage() {
                 </div>
               </div>
 
-              <div class="hint" style={{ "font-size": "0.75rem", "line-height": "1.5" }}>
+              <div class="hint appearance-hint">
                 Tip: use <span class="kbd">System</span> to automatically follow your OS dark mode. Changes apply instantly and are saved locally on this browser.
               </div>
             </div>
@@ -231,7 +238,7 @@ export function AppearancePage() {
             <span class="hint">Dashboard timestamp rendering</span>
           </div>
           <div class="panel-body">
-            <div class="stack" style={{ gap: "12px" }}>
+            <div class="stack">
               <div class="form-field">
                 <label class="form-label" for="setting-timezone">
                   Display Timezone
@@ -244,9 +251,17 @@ export function AppearancePage() {
                   options={timezoneOptions().map((value) => ({ value, label: value }))}
                   onChange={handleTimezoneChange}
                 />
-                <div class="hint" style={{ "font-size": "0.75rem" }}>
+                <div class="hint appearance-hint">
                   Used to format timestamps across session history, logs, and tables.
                 </div>
+                <Show when={configError()}>
+                  <div class="row-wrap" role="alert">
+                    <span class="hint text-danger">{configError()}</span>
+                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => void loadServerSettings()}>
+                      Retry
+                    </button>
+                  </div>
+                </Show>
               </div>
             </div>
           </div>
@@ -261,11 +276,11 @@ export function AppearancePage() {
             </div>
           </div>
           <div class="panel-body">
-            <div class="stack" style={{ gap: "16px" }}>
-              <div class="row" style={{ "justify-content": "space-between", "align-items": "center" }}>
+            <div class="stack">
+              <div class="row appearance-row-between">
                 <div>
-                  <div style={{ "font-weight": "550", "font-size": "0.8125rem" }}>Show model thinking</div>
-                  <div class="hint" style={{ "font-size": "0.75rem", "max-width": "380px" }}>
+                  <div id="appearance-show-thinking-label" class="appearance-option-title">Show model thinking</div>
+                  <div id="appearance-show-thinking-desc" class="hint appearance-option-desc">
                     Show the reasoning of models that think before they answer. Saved in this browser.
                   </div>
                 </div>
@@ -274,6 +289,8 @@ export function AppearancePage() {
                   type="button"
                   role="switch"
                   aria-checked={showThinking()}
+                  aria-labelledby="appearance-show-thinking-label"
+                  aria-describedby="appearance-show-thinking-desc"
                   onClick={toggleShowThinking}
                 >
                   <span class="toggle-track">

@@ -1,6 +1,7 @@
 import { Plus, RotateCcw, X } from "lucide-solid";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcutsProvider";
 import { ShortcutKeys } from "@/components/ShortcutDialogs";
@@ -19,6 +20,14 @@ export function KeyboardShortcutsPage() {
   const { showToast } = useToast();
   const [editor, setEditor] = createSignal<ShortcutEdit>();
   const [candidate, setCandidate] = createSignal("");
+  const [confirmResetAllOpen, setConfirmResetAllOpen] = createSignal(false);
+  let recorderButton: HTMLButtonElement | undefined;
+
+  createEffect(() => {
+    if (editor()) {
+      queueMicrotask(() => recorderButton?.focus());
+    }
+  });
   const conflict = createMemo(() => {
     const edit = editor();
     return edit && candidate()
@@ -97,7 +106,7 @@ export function KeyboardShortcutsPage() {
           class="btn"
           type="button"
           disabled={shortcuts.saving() || !Object.keys(shortcuts.settings()?.overrides ?? {}).length}
-          onClick={resetAll}
+          onClick={() => setConfirmResetAllOpen(true)}
         >
           <RotateCcw size={14} aria-hidden="true" />
           Reset all
@@ -194,11 +203,11 @@ export function KeyboardShortcutsPage() {
         }
       >
         <button
+          ref={recorderButton}
           class="input shortcut-recorder"
           type="button"
           aria-label="Record key combination"
           aria-describedby="shortcut-recorder-hint"
-          autofocus
           onClick={(event) => event.currentTarget.focus()}
           onKeyDown={recordBinding}
         >
@@ -215,6 +224,20 @@ export function KeyboardShortcutsPage() {
           {(assigned) => <p class="shortcut-conflict" role="alert">Already assigned to {SHORTCUT_LABELS[assigned()]}.</p>}
         </Show>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmResetAllOpen()}
+        title="Reset all shortcuts?"
+        message="This removes all custom keyboard shortcut overrides and restores account defaults."
+        confirmLabel="Reset all"
+        confirmVariant="warning"
+        loading={shortcuts.saving()}
+        onClose={() => setConfirmResetAllOpen(false)}
+        onConfirm={() => {
+          setConfirmResetAllOpen(false);
+          resetAll();
+        }}
+      />
     </SettingsLayout>
   );
 }

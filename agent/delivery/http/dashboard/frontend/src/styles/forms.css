@@ -129,12 +129,20 @@
 .form-input-wrapper {
   position: relative;
   display: flex;
+  flex-direction: column;
+}
+
+.form-input-control {
+  position: relative;
+  display: flex;
   align-items: center;
+  width: 100%;
 }
 
 .form-input-wrapper .input {
   flex: 1;
   min-width: 0;
+  width: 100%;
 }
 
 .form-input-actions {
@@ -203,6 +211,13 @@
 /* Form Textarea Wrapper */
 .form-textarea-wrapper {
   position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.form-textarea-control {
+  position: relative;
+  width: 100%;
 }
 
 .form-textarea-wrapper .textarea {

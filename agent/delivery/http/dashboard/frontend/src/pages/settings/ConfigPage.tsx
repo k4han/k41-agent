@@ -14,6 +14,7 @@ import { checkForUpdates, openUpdateDialog, versionInfo, versionLoading } from "
 import type { SettingInfo } from "@/types";
 
 import { SettingsLayout } from "./SettingsLayout";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import {
   categoryLabel,
   type PendingChange,
@@ -47,7 +48,11 @@ export function ConfigPage() {
 
   onMount(() => {
     load();
+    if (!versionInfo()) {
+      void checkForUpdates(false);
+    }
   });
+  useUnsavedChanges(() => pendingChanges().length > 0, discardAll);
 
   const runtimeCategories = createMemo(() => {
     const payload = data();
@@ -146,16 +151,16 @@ export function ConfigPage() {
                     <span class="version-settings-val">
                       v{versionInfo()?.latest_version || "..."}
                       <Show when={versionInfo()?.has_update}>
-                        <span class="hint" style={{ "margin-left": "8px" }}>Update available</span>
+                        <span class="hint">Update available</span>
                       </Show>
                       <Show when={versionInfo() && !versionInfo()?.has_update}>
-                        <span class="hint" style={{ "margin-left": "8px" }}>Up to date</span>
+                        <span class="hint">Up to date</span>
                       </Show>
                     </span>
                   </div>
                   <div class="version-settings-item">
                     <span class="version-settings-label">Installation Type</span>
-                    <span class="version-settings-val" style={{ "text-transform": "capitalize" }}>
+                    <span class="version-settings-val version-settings-val--capitalize">
                       {versionInfo()?.install_type || "..."}
                     </span>
                   </div>

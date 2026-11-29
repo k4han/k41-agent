@@ -30,6 +30,7 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import {
   type PendingChange,
   SettingRow,
+  SettingsSection,
   sameValue,
   typedValue,
 } from "./shared";
@@ -224,7 +225,6 @@ export function BackendsPage() {
   const [data, setData] = createSignal<SettingsPayload>();
   const [error, setError] = createSignal("");
   const [drafts, setDrafts] = createSignal<Record<string, unknown>>({});
-  const [selectedBackend, setSelectedBackend] = createSignal<string>("daytona");
   const [busy, setBusy] = createSignal<Record<string, string>>({});
 
   const load = async () => {
@@ -520,12 +520,13 @@ export function BackendsPage() {
                               <span class="hint">Always available</span>
                             }
                           >
-                            <label class="backend-toggle-cell">
+                            <div class="backend-toggle-cell">
                               <button
                                 class={`toggle-control ${isEnabled(def()!) ? "active" : ""}`}
                                 type="button"
                                 role="switch"
                                 aria-checked={isEnabled(def()!)}
+                                aria-label={`Enable ${def()!.title} backend`}
                                 disabled={busy()[name()] === "toggle"}
                                 onClick={() => void toggleEnabled(def()!, !isEnabled(def()!))}
                               >
@@ -536,7 +537,7 @@ export function BackendsPage() {
                                   {isEnabled(def()!) ? "Enabled" : "Disabled"}
                                 </span>
                               </button>
-                            </label>
+                            </div>
                           </Show>
                         </div>
                       </div>
@@ -633,12 +634,13 @@ function BackendCard(props: {
 
       <footer class="backend-card-footer">
         <Show when={props.backend.toggleable}>
-          <label class="backend-toggle-cell" onClick={(e) => e.stopPropagation()}>
+          <div class="backend-toggle-cell" onClick={(e) => e.stopPropagation()}>
             <button
               class={`toggle-control ${props.status === "enabled" ? "active" : ""}`}
               type="button"
               role="switch"
               aria-checked={props.status === "enabled"}
+              aria-label={`Enable ${props.backend.title} backend`}
               disabled={props.busy === "toggle"}
               onClick={() => props.onToggle(props.status !== "enabled")}
             >
@@ -647,7 +649,7 @@ function BackendCard(props: {
               </span>
               <span class="toggle-label">Enabled</span>
             </button>
-          </label>
+          </div>
         </Show>
 
         <div class="backend-card-actions">
@@ -688,15 +690,13 @@ function BackendSectionGroup(props: {
   });
 
   return (
-    <section class="backend-section-group">
-      <div class="backend-section-header">
-        <div>
-          <div class="backend-section-title">
-            {props.section.title}
-          </div>
-        </div>
-      </div>
-      <div class="backend-section-body">
+    <SettingsSection
+      title={props.section.title}
+      count={fieldEntries().length}
+      collapsible
+      defaultOpen={!props.section.defaultCollapsed}
+    >
+      <div class="settings-list settings-table">
         <For
           each={fieldEntries()}
           fallback={
@@ -719,7 +719,7 @@ function BackendSectionGroup(props: {
           }}
         </For>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 

@@ -480,6 +480,7 @@ export function SandboxesPage() {
                   <Search size={13} aria-hidden="true" />
                   <input
                     type="search"
+                    aria-label="Search sandboxes by id, repo, or thread"
                     placeholder="Search id, repo, thread…"
                     value={search()}
                     onInput={(event) => setSearch(event.currentTarget.value)}

@@ -1063,6 +1063,46 @@ body.sidebar-resizing * {
   gap: 8px;
 }
 
+@media (max-width: 480px) {
+  .theme-selector {
+    grid-template-columns: 1fr;
+  }
+}
+
+.appearance-stack {
+  gap: 24px;
+}
+
+.appearance-panel-stack {
+  gap: 18px;
+}
+
+.appearance-row-between {
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.appearance-option-title {
+  font-weight: 550;
+  font-size: 0.8125rem;
+}
+
+.appearance-option-desc {
+  font-size: 0.75rem;
+  max-width: 380px;
+}
+
+.appearance-hint {
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.appearance-preview-live {
+  margin-left: auto;
+  font-size: 0.6875rem;
+}
+
 .theme-option {
   position: relative;
   display: flex;

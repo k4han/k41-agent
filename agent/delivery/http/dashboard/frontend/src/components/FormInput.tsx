@@ -154,72 +154,74 @@ export function FormInput(props: FormInputProps) {
 
   return (
     <div class={classNames("form-input-wrapper", local.class)}>
-      <input
-        {...others}
-        type={inputType()}
-        value={local.value}
-        placeholder={local.placeholder}
-        disabled={local.disabled}
-        readonly={local.readonly}
-        required={local.required}
-        minLength={local.minLength}
-        maxLength={local.maxLength}
-        pattern={local.pattern}
-        name={local.name}
-        id={local.id}
-        aria-label={local.ariaLabel}
-        aria-invalid={Boolean(error())}
-        aria-describedby={
-          error() ? `${local.id || local.name}-error` : undefined
-        }
-        autocomplete={local.autoComplete}
-        min={local.min}
-        max={local.max}
-        step={local.step}
-        class={classNames(
-          "input",
-          error() && "input--error",
-          isValid() && local.showValidationStatus && "input--valid",
-        )}
-        ref={(el) => {
-          if (typeof local.ref === "function") {
-            local.ref(el);
-          } else if (local.ref) {
-            (local as any).ref = el;
+      <div class="form-input-control">
+        <input
+          {...others}
+          type={inputType()}
+          value={local.value}
+          placeholder={local.placeholder}
+          disabled={local.disabled}
+          readonly={local.readonly}
+          required={local.required}
+          minLength={local.minLength}
+          maxLength={local.maxLength}
+          pattern={local.pattern}
+          name={local.name}
+          id={local.id}
+          aria-label={local.ariaLabel}
+          aria-invalid={Boolean(error())}
+          aria-describedby={
+            error() ? `${local.id || local.name}-error` : undefined
           }
-        }}
-        onInput={handleChange}
-        onBlur={handleBlur}
-        onFocus={handleFocus}
-      />
+          autocomplete={local.autoComplete}
+          min={local.min}
+          max={local.max}
+          step={local.step}
+          class={classNames(
+            "input",
+            error() && "input--error",
+            isValid() && local.showValidationStatus && "input--valid",
+          )}
+          ref={(el) => {
+            if (typeof local.ref === "function") {
+              local.ref(el);
+            } else if (local.ref) {
+              (local as any).ref = el;
+            }
+          }}
+          onInput={handleChange}
+          onBlur={handleBlur}
+          onFocus={handleFocus}
+        />
 
-      <div class="form-input-actions">
-        <Show when={local.type === "password" && local.showTogglePassword}>
-          <button
-            type="button"
-            class="form-input-action form-input-action--toggle"
-            onClick={togglePassword}
-            aria-label={showPassword() ? "Hide password" : "Show password"}
-            disabled={local.disabled}
-          >
-            <Show when={showPassword()} fallback={<Eye size={14} />}>
-              <EyeOff size={14} />
+        <div class="form-input-actions">
+          <Show when={local.type === "password" && local.showTogglePassword}>
+            <button
+              type="button"
+              class="form-input-action form-input-action--toggle"
+              onClick={togglePassword}
+              aria-label={showPassword() ? "Hide password" : "Show password"}
+              disabled={local.disabled}
+            >
+              <Show when={showPassword()} fallback={<Eye size={14} />}>
+                <EyeOff size={14} />
+              </Show>
+            </button>
+          </Show>
+
+          <Show when={local.showValidationStatus && touched()}>
+            <Show when={error()}>
+              <div class="form-input-status form-input-status--error">
+                <X size={14} />
+              </div>
             </Show>
-          </button>
-        </Show>
-
-        <Show when={local.showValidationStatus && touched()}>
-          <Show when={error()}>
-            <div class="form-input-status form-input-status--error">
-              <X size={14} />
-            </div>
+            <Show when={isValid()}>
+              <div class="form-input-status form-input-status--valid">
+                <Check size={14} />
+              </div>
+            </Show>
           </Show>
-          <Show when={isValid()}>
-            <div class="form-input-status form-input-status--valid">
-              <Check size={14} />
-            </div>
-          </Show>
-        </Show>
+        </div>
       </div>
 
       <Show when={error()}>
@@ -360,55 +362,57 @@ export function FormTextarea(props: FormTextareaProps) {
 
   return (
     <div class={classNames("form-textarea-wrapper", local.class)}>
-      <textarea
-        {...others}
-        value={local.value}
-        placeholder={local.placeholder}
-        disabled={local.disabled}
-        readonly={local.readonly}
-        required={local.required}
-        minLength={local.minLength}
-        maxLength={local.maxLength}
-        rows={local.rows || 4}
-        name={local.name}
-        id={local.id}
-        aria-label={local.ariaLabel}
-        aria-invalid={Boolean(error())}
-        aria-describedby={
-          error() ? `${local.id || local.name}-error` : undefined
-        }
-        class={classNames(
-          "textarea",
-          error() && "textarea--error",
-          isValid() && local.showValidationStatus && "textarea--valid",
-        )}
-        style={resizeStyle()}
-        ref={(el) => {
-          if (typeof local.ref === "function") {
-            local.ref(el);
-          } else if (local.ref) {
-            (local as any).ref = el;
+      <div class="form-textarea-control">
+        <textarea
+          {...others}
+          value={local.value}
+          placeholder={local.placeholder}
+          disabled={local.disabled}
+          readonly={local.readonly}
+          required={local.required}
+          minLength={local.minLength}
+          maxLength={local.maxLength}
+          rows={local.rows || 4}
+          name={local.name}
+          id={local.id}
+          aria-label={local.ariaLabel}
+          aria-invalid={Boolean(error())}
+          aria-describedby={
+            error() ? `${local.id || local.name}-error` : undefined
           }
-        }}
-        onInput={handleChange}
-        onBlur={handleBlur}
-        onFocus={handleFocus}
-      />
+          class={classNames(
+            "textarea",
+            error() && "textarea--error",
+            isValid() && local.showValidationStatus && "textarea--valid",
+          )}
+          style={resizeStyle()}
+          ref={(el) => {
+            if (typeof local.ref === "function") {
+              local.ref(el);
+            } else if (local.ref) {
+              (local as any).ref = el;
+            }
+          }}
+          onInput={handleChange}
+          onBlur={handleBlur}
+          onFocus={handleFocus}
+        />
 
-      <Show when={local.showValidationStatus && touched()}>
-        <div class="form-textarea-status">
-          <Show when={error()}>
-            <div class="form-textarea-status--error">
-              <X size={14} />
-            </div>
-          </Show>
-          <Show when={isValid()}>
-            <div class="form-textarea-status--valid">
-              <Check size={14} />
-            </div>
-          </Show>
-        </div>
-      </Show>
+        <Show when={local.showValidationStatus && touched()}>
+          <div class="form-textarea-status">
+            <Show when={error()}>
+              <div class="form-textarea-status--error">
+                <X size={14} />
+              </div>
+            </Show>
+            <Show when={isValid()}>
+              <div class="form-textarea-status--valid">
+                <Check size={14} />
+              </div>
+            </Show>
+          </div>
+        </Show>
+      </div>
 
       <Show when={error()}>
         <div
