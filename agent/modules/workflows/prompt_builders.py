@@ -7,7 +7,8 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from agent.modules.skills import get_skills_catalog_xml
-from agent.modules.tools import build_tool_catalogs, discovery_catalog, is_browser_tool
+from agent.modules.tools import build_tool_catalogs
+from agent.modules.tools import is_browser_tool
 from agent.modules.workspaces import build_workspace_context
 
 _WORKSPACE_STORAGE_TOOL_NAMES = frozenset(
@@ -29,12 +30,10 @@ def with_browser_reporting_rules(prompt: str, tool_names: Iterable[str]) -> str:
     return f"{prompt}\n\n{BROWSER_REPORTING_RULES}" if prompt.strip() else BROWSER_REPORTING_RULES
 
 
-def prompt_tool_names(tools: Sequence | None) -> list[str]:
+def prompt_tool_names(tools: Sequence | None, *, deferred: Iterable[str] = ()) -> list[str]:
     """Include on-demand browser capabilities when selecting and caching prompt rules."""
     names = [getattr(tool, "name", "") for tool in tools or ()]
-    catalog = discovery_catalog(tools or ())
-    if catalog:
-        names.extend(name for name in catalog.descriptors if name not in catalog.preloaded and is_browser_tool(name))
+    names.extend(name for name in deferred if is_browser_tool(name))
     return names
 
 
@@ -103,6 +102,7 @@ def build_llm_system_prompt(
     skills_catalog_xml: str | None = None,
     scratchpad_path: str | None = None,
     sections: dict[str, str] | None = None,
+    deferred_tool_names: Iterable[str] = (),
 ) -> str:
     """Render agent/workspace context and collect catalogs for tool descriptions."""
     system_defaults = get_system_default_variables(
@@ -132,7 +132,7 @@ def build_llm_system_prompt(
             skills_catalog_xml=skills_xml or "<available_skills/>",
         ))
 
-    system_prompt = with_browser_reporting_rules(system_prompt, prompt_tool_names(tools))
+    system_prompt = with_browser_reporting_rules(system_prompt, prompt_tool_names(tools, deferred=deferred_tool_names))
 
     if _has_workspace_storage_tool(tools):
         system_prompt += "\n\n" + build_workspace_context(scratchpad_path)
@@ -148,7 +148,8 @@ async def estimate_thread_prompt_breakdown(thread_id: str, *, agent_name: str, s
     from agent.modules.prompt_variables import get_runtime_prompt_variable_values
     from agent.modules.projects import project_secret_context
     from agent.modules.skills import get_effective_skills_catalog_xml, get_repository_skill_dir
-    from agent.modules.tools import ToolResolver, bind_tool_catalogs
+    from agent.modules.tools import ToolResolver
+    from agent.modules.tools import bind_tool_catalogs
     from agent.modules.usage import estimate_context_breakdown
     from agent.modules.workflows.run_config import WorkflowContext
     from agent.modules.workspaces import get_thread_workspace_ref
@@ -158,16 +159,18 @@ async def estimate_thread_prompt_breakdown(thread_id: str, *, agent_name: str, s
     resolved_name = card.name if card is not None else (agent_name or "default")
     context = WorkflowContext(agent_name=resolved_name, workspace=await get_thread_workspace_ref(thread_id))
     workspace = context.get_workspace()
-    tools = ToolResolver().for_workspace(await ToolResolver().aresolve_for_agent(resolved_name), workspace)
+    run_tools = await ToolResolver().resolve_for_run(
+        resolved_name, workspace=workspace, config={"configurable": {"thread_id": thread_id}},
+    )
     from agent.modules.workflows.decision_context import bind_decision_context_tool
-    tools = bind_decision_context_tool(tools, state)
+    tools = bind_decision_context_tool(run_tools.direct, state)
     variables = await get_runtime_prompt_variable_values(workspace, thread_id=thread_id)
     skills_xml = await get_effective_skills_catalog_xml(workspace=workspace,
         repository_dir=get_repository_skill_dir(), thread_id=thread_id) if any(tool.name == "skill" for tool in tools) else ""
     sections = {}
     prompt = build_llm_system_prompt(system_prompt_template=card.system_prompt,
         working_dir=variables.get("working_dir", context.get_working_dir()), workspace=workspace.display_label(),
-        agent_name=card.name, tools=tools, catalog=catalog, prompt_variables=variables,
+        agent_name=card.name, tools=tools, deferred_tool_names=run_tools.deferred, catalog=catalog, prompt_variables=variables,
         skills_catalog_xml=skills_xml, scratchpad_path=".k41-agent/scratchpad/", sections=sections)
     prompt += await project_secret_context(workspace, thread_id=thread_id)
     return await asyncio.to_thread(estimate_context_breakdown, [SystemMessage(content=prompt)],

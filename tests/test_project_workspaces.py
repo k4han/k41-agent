@@ -1040,7 +1040,7 @@ async def test_running_process_has_one_watcher_across_output_reads(project_servi
     monkeypatch.setattr(service, "checkpoint", checkpoint)
     monkeypatch.setattr(coding.processes, "get", lambda context, process_id: SimpleNamespace(finished=finished[process_id]))
 
-    def result(name, values, context):
+    def result(name, values, context, **options):
         result_type = RuntimeResult if backend == "local" else ToolResult
         return result_type(status="running", data={"process_id": values["process_id"]})
 

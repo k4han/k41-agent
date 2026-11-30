@@ -174,6 +174,7 @@ class AppContainer:
     _zalo_webhook_runtime: Any = field(default=None, repr=False)
     _tool_registry_service: Any = field(default=None, repr=False)
     _coding_service: Any = field(default=None, repr=False)
+    _tool_runtime: Any = field(default=None, repr=False)
     _acp_service: Any = field(default=None, repr=False)
     _acp_auth_manager: Any = field(default=None, repr=False)
     _acp_install_manager: Any = field(default=None, repr=False)
@@ -712,8 +713,8 @@ class AppContainer:
             self._conversation_thread_storage_ids = {
                 new: old for old, new in self._conversation_thread_aliases.items()
             }
-            from agent.modules.tools import get_coding_service
-            get_coding_service(self)
+            from agent.modules.tools import runtime as tool_runtime
+            tool_runtime.get_tool_runtime(self)
             from agent.modules.instabox import get_instabox_service
             # Resume tracking long-running Instabox changes started before a restart.
             get_instabox_service(self).start()
@@ -768,6 +769,8 @@ class AppContainer:
                 watcher.cancel()
             if watchers:
                 await asyncio.gather(*watchers, return_exceptions=True)
+        elif self._tool_runtime is not None:
+            await self._tool_runtime.close()
         if self._project_workspace_service is not None:
             await self._project_workspace_service.close()
         if self._instabox_service is not None:

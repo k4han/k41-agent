@@ -19,13 +19,13 @@ from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 
-from agent.modules.tools.coding.contracts import CodingError, InvocationContext, RuntimeError, RuntimeResult
+from agent.modules.tools.runtime.contracts import CodingError, InvocationContext, RuntimeError, RuntimeResult, permission_identity
 from agent.modules.tools.coding.engine import CodingEngine
 from agent.modules.tools.coding.files import FileService
 from agent.modules.tools.coding.names import PROCESS_TOOLS
-from agent.modules.tools.coding.paths import PathPermissions
+from agent.modules.tools.runtime.paths import PathPermissions
 from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
-from agent.modules.tools.coding.storage import OutputStore, atomic_json, digest
+from agent.modules.tools.runtime.storage import OutputStore, atomic_json, digest
 from agent.shared.thread_ids import resolve_thread_id, thread_id_aliases_var
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
@@ -42,10 +42,6 @@ def measure_phase(name):
         timings = _rpc_timings.get()
         if timings is not None:
             timings[name] = timings.get(name, 0.0) + time.monotonic() - started
-
-
-def permission_identity(action, resource, metadata):
-    return json.dumps([action, resource, metadata], sort_keys=True)
 
 
 class WorkerPermissions(PathPermissions):

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent.modules.projects import ProjectWorkspaceError, add_project, get_project, list_projects, update_project
 from agent.modules.projects import get_project_instructions, save_project_instructions
-from agent.modules.projects.skill_overrides import SkillMode, list_project_skills, set_project_skill
+from agent.modules.projects import SkillMode, list_project_skills, set_project_skill
 from agent.modules.workspaces import WorkspaceBinding, WorkspaceRef
 from agent.modules.workspaces import MAX_FILE_BYTES
 from agent.delivery.http.dashboard.routes.helpers.workspace import workspace_http_error

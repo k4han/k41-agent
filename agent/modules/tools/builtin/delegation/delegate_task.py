@@ -52,7 +52,7 @@ async def delegate_task(
     Use the exact sub_agent name from the callable agents catalog in this tool description.
     Provide a self-contained task with the context and expected result the sub-agent needs.
     """
-    from agent.modules.tools.coding.adapter import invocation_context
+    from agent.modules.tools.runtime.invocation import invocation_context
     from agent.modules.agent_runtime import run_agent_full
     from agent.modules.agents import get_catalog_service
     from agent.modules.browser import finish_thread_browser

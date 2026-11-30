@@ -1023,10 +1023,10 @@ class ProjectWorkspaceService:
                 self.switcher.assert_available(workspace.id, current)
                 if current.generation != runtime.generation:
                     raise ProjectWorkspaceError("Execution runtime changed before the lifecycle operation.", "stale_runtime")
-                coding = self.container._coding_service
-                if coding:
+                tool_runtime = self.container._tool_runtime
+                if tool_runtime is not None:
                     actual = WorkspaceRef.model_validate_json(runtime.execution_json)
-                    for client in tuple(coding.remote.clients.values()):
+                    for client in tuple(tool_runtime.remote.clients.values()):
                         if client.backend.ref.locator == actual.locator and client.backend.ref.backend == actual.backend:
                             await client.call({"operation": "stop_workspace", "workspace": client.backend.root})
                 await self._checkpoint(workspace.project_id, workspace.id, runtime.generation)

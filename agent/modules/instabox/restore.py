@@ -76,10 +76,10 @@ async def _running_tasks(machine_id: str) -> int:
 
 
 async def _running_processes(machine_id: str, roots: list[str]) -> int:
-    from agent.modules.tools import get_coding_service
+    from agent.modules.tools import runtime as tool_runtime
     from agent.modules.workspaces import WorkspaceRef
 
-    remote = get_coding_service().remote
+    remote = tool_runtime.get_tool_runtime().remote
     running = 0
     for root in roots or [""]:
         ref = WorkspaceRef(backend=INSTABOX_BACKEND, locator=machine_id, metadata={"root": root} if root else {})

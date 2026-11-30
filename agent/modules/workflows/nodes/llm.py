@@ -25,7 +25,9 @@ from agent.modules.workflows.system_prompt_cache import (
     get_cached_system_prompt,
     store_system_prompt,
 )
-from agent.modules.tools import ToolResolver, bind_tool_catalogs, discovery_catalog, get_thread_id
+from agent.modules.tools import ToolResolver
+from agent.modules.tools import bind_tool_catalogs
+from agent.modules.tools import get_thread_id
 
 if TYPE_CHECKING:
     from langgraph.runtime import Runtime
@@ -40,7 +42,6 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
     """Dynamic node: reads agent_name from context, resolves full config at runtime."""
     from agent.modules.agents import get_catalog_service
     from agent.modules.agent_runtime import active_async_subagent_service
-    from agent.modules.tools import tools_for_run
 
     notification_updates = {}
     subagents = active_async_subagent_service()
@@ -76,13 +77,14 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
     # Override tools if specified in context (for sub-agent calls)
     ctx_tool_names = ctx.get_allowed_tool_names()
 
-    tools = await ToolResolver().aresolve_for_agent(
+    run_tools = await ToolResolver().resolve_for_run(
         agent_name,
+        workspace=workspace,
+        config=config,
         override_tool_names=ctx_tool_names,
     )
-    tools = ToolResolver().for_workspace(tools, workspace)
-    tools = tools_for_run(tools, config)
-    tools = bind_decision_context_tool(tools, state)
+    tools = bind_decision_context_tool(run_tools.direct, state)
+    deferred = run_tools.deferred
 
     thread_id = get_thread_id(config)
     from agent.modules.skills import get_repository_skill_dir
@@ -96,7 +98,7 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
         agent_name=agent_name,
         working_dir=working_dir,
         workspace_label=workspace.display_label(),
-        tool_names=prompt_tool_names(tools),
+        tool_names=prompt_tool_names(tools, deferred=deferred),
         allowed_skill_names=ctx.get_allowed_skill_names(),
         thread_id=thread_id,
         workspace=workspace,
@@ -123,6 +125,7 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
             workspace=workspace.display_label(),
             agent_name=agent_name,
             tools=tools,
+            deferred_tool_names=deferred,
             catalog=catalog,
             prompt_variables=prompt_variables,
             skills_catalog_xml=skills_catalog_xml,
@@ -137,8 +140,6 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
     from agent.modules.skills import active_context, skill_commands
 
     pool_tools = tools
-    discovery = discovery_catalog(tools)
-    deferred = discovery.deferred_for_run(workspace, config) if discovery else {}
     skill_tools = [*tools, deferred["skill"]] if "skill" in deferred else tools
     initial_trim_applied = getattr(ctx, "channel_trim_applied", False)
     queue_turn = getattr(ctx, "chat_queue_turn", None)

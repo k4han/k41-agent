@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
+from threading import RLock
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -30,48 +31,76 @@ class ToolRegistryService:
     def __init__(self, registry: ToolRegistry | None = None) -> None:
         self._registry = registry if registry is not None else ToolRegistry()
         self._builtin_config_schemas: dict[str, dict[str, Any]] | None = None
+        self._lock = RLock()
+        self._mcp_generation = 0
 
     @property
     def registry(self) -> ToolRegistry:
         return self._registry
 
     def load_descriptors(self, descriptors: list[ToolDescriptor]) -> None:
-        for desc in descriptors:
-            if desc.id in self._registry:
-                continue
-            self._registry.add(desc)
-            if desc.source is ToolSource.BUILTIN:
+        with self._lock:
+            self._registry.add_many(descriptors)
+            if any(desc.source is ToolSource.BUILTIN for desc in descriptors):
                 self._builtin_config_schemas = None
 
     def remove_by_source(self, source: ToolSource) -> None:
-        if source is ToolSource.BUILTIN:
-            self._builtin_config_schemas = None
-        for desc in list(self._registry.find(source=source)):
-            self._registry.remove(desc.id)
+        self.replace_source(source, [])
 
     def replace_source(self, source: ToolSource, descriptors: list[ToolDescriptor]) -> None:
         """Validate a new source snapshot before replacing the catalog."""
-        replacement = ToolRegistry()
-        for descriptor in self._registry.all_descriptors():
-            if descriptor.source is not source:
+        with self._lock:
+            replacement = ToolRegistry()
+            for descriptor in self._registry.all_descriptors():
+                if descriptor.source is not source:
+                    replacement.add(descriptor)
+            for descriptor in descriptors:
+                if descriptor.source is not source:
+                    raise ValueError(f"Unexpected tool source: {descriptor.source}")
                 replacement.add(descriptor)
-        for descriptor in descriptors:
-            if descriptor.source is not source:
-                raise ValueError(f"Unexpected tool source: {descriptor.source}")
-            replacement.add(descriptor)
-        self._registry = replacement
-        if source is ToolSource.BUILTIN:
-            self._builtin_config_schemas = None
+            self._registry = replacement
+            if source is ToolSource.BUILTIN:
+                self._builtin_config_schemas = None
+
+    async def refresh_mcp(self, mcp_service, server_names: frozenset[str] | None = None) -> bool:
+        """Publish the requested servers without replacing unrelated snapshots."""
+        from agent.modules.tools.sources.mcp import McpToolSource, mcp_server_name
+
+        generation = self._mcp_generation
+        source = McpToolSource(mcp_service)
+        try:
+            if server_names is not None or callable(getattr(mcp_service, "get_tool_sets", None)):
+                descriptors, failed = await source.load_servers(server_names)
+            else:
+                descriptors = await source.aload()
+                failed = getattr(mcp_service, "failed_server_names", frozenset())
+            with self._lock:
+                if generation != self._mcp_generation:
+                    return False
+                for previous in self.find(source=ToolSource.MCP):
+                    server = mcp_server_name(previous)
+                    if server in failed or (server_names is not None and server not in server_names):
+                        descriptors.append(previous)
+                self.replace_source(ToolSource.MCP, descriptors)
+        except Exception:
+            logger.warning("Failed to refresh MCP tools; preserving the previous catalog", exc_info=True)
+            return False
+        return not failed
+
+    def invalidate_mcp_loads(self) -> None:
+        with self._lock:
+            self._mcp_generation += 1
 
     def get_builtin_config_schemas(self) -> dict[str, dict[str, Any]]:
         """Reuse serialized builtin schemas while keeping caller mutations isolated."""
         from agent.modules.tools.config import serialize_tool_config_schemas
 
-        if self._builtin_config_schemas is None:
-            self._builtin_config_schemas = serialize_tool_config_schemas(
-                self.find(source=ToolSource.BUILTIN)
-            )
-        return deepcopy(self._builtin_config_schemas)
+        with self._lock:
+            if self._builtin_config_schemas is None:
+                self._builtin_config_schemas = serialize_tool_config_schemas(
+                    self.find(source=ToolSource.BUILTIN)
+                )
+            return deepcopy(self._builtin_config_schemas)
 
     def get_tool_by_name(self, name: str) -> BaseTool | None:
         return self._registry.get_tool(name)
@@ -158,37 +187,32 @@ def _get_mcp_load_lock(active) -> Any:
     return lock
 
 
-async def ensure_mcp_loaded(*, force: bool = False, container=None) -> bool:
+async def ensure_mcp_loaded(
+    *, force: bool = False, container=None, server_names: frozenset[str] | None = None,
+) -> bool:
     """Load MCP-backed tools into the unified registry (idempotent per scope)."""
     from agent.bootstrap.container import require_active_container
 
     active = require_active_container(container)
+    if server_names is not None:
+        if not server_names or (active._mcp_loaded and not force):
+            return True
+        return await _refresh_mcp(active, server_names)
+
     async with _get_mcp_load_lock(active):
         if active._mcp_loaded and not force:
             return True
-        return await _load_mcp_snapshot(active)
+        active._mcp_loaded = await _refresh_mcp(active)
+        return active._mcp_loaded
 
 
-async def _load_mcp_snapshot(container) -> bool:
-    """Replace a snapshot while the caller owns the container load lock."""
-    from agent.modules.tools.sources.mcp import McpToolSource, _extract_server_name
-
+async def _refresh_mcp(container, server_names=None) -> bool:
     try:
         mcp_service = container.mcp_service
-        descriptors = await McpToolSource(mcp_service).aload()
-        failed_servers = getattr(mcp_service, "failed_server_names", frozenset())
-        registry_service = get_registry_service(container=container)
-        descriptors.extend(
-            descriptor for descriptor in registry_service.find(source=ToolSource.MCP)
-            if _extract_server_name(descriptor.name) in failed_servers
-        )
-        registry_service.replace_source(ToolSource.MCP, descriptors)
     except Exception:
-        container._mcp_loaded = False
-        logger.warning("Failed to refresh MCP tools; preserving the previous catalog", exc_info=True)
+        logger.warning("MCP service unavailable; preserving the previous catalog", exc_info=True)
         return False
-    container._mcp_loaded = not failed_servers
-    return container._mcp_loaded
+    return await get_registry_service(container=container).refresh_mcp(mcp_service, server_names)
 
 
 async def reload_mcp_descriptors(container=None) -> None:
@@ -197,9 +221,11 @@ async def reload_mcp_descriptors(container=None) -> None:
 
     active = require_active_container(container)
     async with _get_mcp_load_lock(active):
-        active.mcp_service.reload()
+        registry_service = get_registry_service(container=active)
         active._mcp_loaded = False
-        await _load_mcp_snapshot(active)
+        registry_service.invalidate_mcp_loads()
+        active.mcp_service.reload()
+        active._mcp_loaded = await _refresh_mcp(active)
 
 
 def _reset_registry_service_for_tests() -> None:

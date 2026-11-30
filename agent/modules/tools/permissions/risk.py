@@ -3,7 +3,7 @@
 from enum import StrEnum
 import os
 
-from agent.modules.tools.coding.paths import comparable_path
+from agent.modules.tools.runtime.paths import comparable_path
 from agent.modules.tools.runtime.shell_guard import classify_command
 
 

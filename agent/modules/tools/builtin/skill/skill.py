@@ -32,9 +32,9 @@ async def skill(
     """
     allowed_names = get_context_value(runtime.context, "allowed_skill_names", None)
     if getattr(runtime, "tool_call_id", None):
-        from agent.modules.projects.skill_overrides import resolve_skill_overrides
+        from agent.modules.projects import resolve_skill_overrides
         from agent.modules.skills import activation_key, get_skill_packages
-        from agent.modules.tools.builtin.workspace import get_workspace
+        from agent.modules.tools.runtime.invocation import get_workspace
         workspace = get_workspace(runtime)
         thread_id = get_thread_id(runtime.config) or ""
         agent_name = get_context_value(runtime.context, "agent_name", "default")

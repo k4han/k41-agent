@@ -10,6 +10,8 @@ def __getattr__(name):
         "register_thread_project": "repository", "cursor_condition": "repository", "encode_cursor": "repository",
         "storage_timestamp": "workspaces", "_session": "workspaces",
         "project_secret_context": "secrets", "resolve_execution_secrets": "secrets",
+        "SkillMode": "skill_overrides", "resolve_skill_overrides": "skill_overrides",
+        "list_project_skills": "skill_overrides", "set_project_skill": "skill_overrides",
         "LocalProjectStorage": "storage",
         "ACTIVE_PHASES": "runtime_switch", "transition_summary": "runtime_switch",
         "apply_workspace_revision": "local_sync", "diff_workspace_revision": "local_sync",
@@ -29,6 +31,7 @@ __all__ = ["Project", "ProjectSecret", "ProjectSkillOverride", "ProjectWorkspace
 __all__ += ["get_project_workspace_service", "ProjectWorkspaceService", "ProjectWorkspaceError", "source_key", "managed_backend",
             "get_project_instructions", "save_project_instructions", "register_thread_project", "cursor_condition", "encode_cursor",
             "storage_timestamp", "_session", "project_secret_context", "resolve_execution_secrets",
+            "SkillMode", "resolve_skill_overrides", "list_project_skills", "set_project_skill",
             "LocalProjectStorage", "ACTIVE_PHASES", "transition_summary",
             "apply_workspace_revision", "diff_workspace_revision", "has_conflicting_revision", "read_workspace_snapshot",
             "_apply", "_capture", "_plan", "_recover_replacement", "_run_writer", "_same_entry", "_sweep_temporary", "_verify", "plan_changes"]

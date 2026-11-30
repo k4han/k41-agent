@@ -116,10 +116,10 @@ def tools(computer, tmp_path, monkeypatch):
     async def resolve_project_secrets(ctx):
         return dict(module.secrets)
 
-    service = SimpleNamespace(permissions=Permissions(OutputStore(tmp_path / "permissions")),
-                              resolve_project_secrets=resolve_project_secrets)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", context)
-    monkeypatch.setattr("agent.modules.tools.coding.service.get_coding_service", lambda: service)
+    permissions = Permissions(OutputStore(tmp_path / "permissions"))
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", context)
+    monkeypatch.setattr("agent.modules.tools.permissions.engine.get_permissions", lambda: permissions)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.resolve_project_secrets", resolve_project_secrets)
 
     async def resolve_target(runtime, target):
         return ExecutionTarget(BACKEND, LOCATOR, "/", False)

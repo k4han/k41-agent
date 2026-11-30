@@ -243,6 +243,12 @@ def validate_skill_document(content: str, *, name: str | None = None, strict: bo
 
 
 def __getattr__(name: str):
+    if name in {"SkillOverrides", "skill_override_key"}:
+        from agent.modules.skills import sources
+        return getattr(sources, name)
+    if name == "apply_skill_overrides":
+        from agent.modules.skills.packages import apply_skill_overrides
+        return apply_skill_overrides
     if name == "skill_workspace_key":
         from agent.modules.skills.sources import workspace_key
         return workspace_key
@@ -268,6 +274,7 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "SkillOverrides", "skill_override_key", "apply_skill_overrides",
     "skill_workspace_key",
     "SkillPackages", "WorkspacePackageIO", "activation_key", "active_context", "model_skill_history", "skill_commands", "skill_events", "bind_skill_context", "is_skill_instruction",
     "SkillSource", "SkillPackageSummary", "SkillResource", "SkillDiagnostic", "ActivatedSkill",

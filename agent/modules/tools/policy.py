@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from agent.modules.tools.domain import ToolDescriptor, ToolSource
-from agent.modules.tools.sources.mcp import _extract_server_name
+from agent.modules.tools.sources.mcp import mcp_server_name
 from agent.shared.async_subagents import ASYNC_TOOL_NAMES, DELEGATION_TOOL_NAMES, is_subagent_run
 
 logger = logging.getLogger(__name__)
@@ -63,7 +63,6 @@ class ToolPolicy:
         if tools is not None and sub_agents:
             tools = list(dict.fromkeys([*tools, "delegate_task", *sorted(ASYNC_TOOL_NAMES)]))
         name = getattr(config, "name", "default")
-        mcp_servers: list[str]
         try:
             from agent.modules.mcp import list_agent_mcp_server_names
 
@@ -98,10 +97,23 @@ class ToolPolicy:
         if self.allowed_tool_names is not None and name not in self.allowed_tool_names:
             return False
         if descriptor.source is ToolSource.MCP and self.allowed_mcp_servers is not None:
-            server = _extract_server_name(descriptor.name)
+            server = mcp_server_name(descriptor)
             if server not in self.allowed_mcp_servers:
                 return False
         return True
+
+    def selected_mcp_servers(self) -> frozenset[str]:
+        """Return installed servers that can contribute a selected tool."""
+        servers = self.allowed_mcp_servers or frozenset()
+        if self.allowed_tool_names is None or not servers:
+            return servers
+        from agent.modules.mcp import prefixed_tool_name
+
+        names = self.allowed_tool_names - self.deny_tool_names
+        return frozenset(
+            server for server in servers
+            if any(name.startswith(prefixed_tool_name(server, "")) for name in names)
+        )
 
     def filter(self, descriptors: Iterable[ToolDescriptor]) -> list[ToolDescriptor]:
         return [d for d in descriptors if self.is_allowed(d)]

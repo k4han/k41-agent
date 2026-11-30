@@ -1709,9 +1709,9 @@ async def test_handoff_snapshot_respects_permissions_without_another_interrupt(b
 
     context = InvocationContext(agent_name="test", workspace=str(tmp_path), thread_id="chat",
         permission_rules=(PermissionRule(action="browser_snapshot", resource="*", effect=effect),))
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
-    monkeypatch.setattr("agent.modules.tools.coding.service.get_coding_service",
-                        lambda: SimpleNamespace(permissions=Permissions(OutputStore(tmp_path))))
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.permissions.engine.get_permissions",
+                        lambda: Permissions(OutputStore(tmp_path)))
     runtime = SimpleNamespace(context={"browser_owner_id": "admin:1"},
                               config={"configurable": {"thread_id": "chat"}}, tool_call_id="handoff")
 
@@ -2122,9 +2122,9 @@ def test_browser_permission_rules_are_enforced(tmp_path, monkeypatch):
 
     context = InvocationContext(agent_name="test", workspace=str(tmp_path), thread_id="chat",
         permission_rules=(PermissionRule(action="browser_run", resource="*", effect="deny"),))
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
-    monkeypatch.setattr("agent.modules.tools.coding.service.get_coding_service",
-                        lambda: SimpleNamespace(permissions=Permissions(OutputStore(tmp_path))))
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.permissions.engine.get_permissions",
+                        lambda: Permissions(OutputStore(tmp_path)))
     with pytest.raises(ToolError, match="Policy denies browser_run"):
         tools.authorize(SimpleNamespace(), "browser_run", {"code": "submit()"})
 

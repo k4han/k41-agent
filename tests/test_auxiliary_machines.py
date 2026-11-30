@@ -188,6 +188,7 @@ async def test_stop_and_delete_drop_cached_runtimes(instabox, fake, tools, datab
     machine_id = json.loads(await tools._machine_create(runtime))["machine_id"]
     coding = CodingService(tmp_path / "coding")
     database._coding_service = coding
+    database._tool_runtime = coding.runtime
     coding.remote.clients[("instabox", machine_id, ROOT)] = object()
     instabox.desktop._ready.add(machine_id)
 
@@ -256,6 +257,7 @@ async def test_auxiliary_invocation_skips_main_workspace_logic(tmp_path, isolate
     worker = SandboxWorker(tmp_path / "remote-output", str(workspace))
     service = CodingService(tmp_path / "application-output")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     context = InvocationContext("default", str(workspace), "t1", backend="instabox", locator="m_aux",
                                 tool_call_id="call-1", auxiliary=True)
 
@@ -535,9 +537,8 @@ def _permission_context(monkeypatch, workspace: Path, *rules):
 
     context = InvocationContext("default", str(workspace), "t1", permission_rules=rules)
     permissions = Permissions(OutputStore(workspace.parent / "permissions"))
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
-    monkeypatch.setattr("agent.modules.tools.coding.service.get_coding_service",
-                        lambda: SimpleNamespace(permissions=permissions))
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.permissions.engine.get_permissions", lambda: permissions)
 
 
 @pytest.mark.asyncio
@@ -698,6 +699,28 @@ async def test_local_directory_copy_succeeds_with_allowed_files(isolated_contain
 
 
 @pytest.mark.asyncio
+async def test_copy_preparation_uses_metadata_and_execution_reads_current_payload(isolated_container, tmp_path, monkeypatch):
+    from agent.modules.tools.builtin import copy_files as module
+
+    source = tmp_path / "source"
+    source.mkdir()
+    data = source / "value.txt"
+    data.write_text("before preparation", encoding="utf-8")
+    runtime = runtime_for("t1", WorkspaceRef(backend="local", locator=str(tmp_path)))
+    arguments = {"source_path": "source", "destination_path": "destination"}
+    read = AsyncMock(wraps=module._read)
+    monkeypatch.setattr(module, "_read", read)
+
+    await module._prepare_copy(runtime, "copy_files", arguments)
+    read.assert_not_awaited()
+    data.write_text("after preparation", encoding="utf-8")
+
+    await module._copy_files(runtime, **arguments)
+    read.assert_awaited_once()
+    assert (tmp_path / "destination" / "value.txt").read_text(encoding="utf-8") == "after preparation"
+
+
+@pytest.mark.asyncio
 async def test_computer_action_authorizes_screenshot_before_input(isolated_container, tmp_path, monkeypatch):
     from agent.modules.tools.builtin import computer as module
     from agent.modules.tools.coding.models import PermissionRule
@@ -832,11 +855,9 @@ async def test_dashboard_delete_updates_ownership_only_after_success(instabox, f
     await record_thread_resource("t1", "machine", "instabox", machine_id)
     cached = object()
     clients = {("instabox", machine_id, ROOT): cached}
-    from agent.modules.tools.coding.remote import RemoteCodingRuntime
+    from agent.modules.tools.runtime.services import get_tool_runtime
 
-    remote = SimpleNamespace(clients=clients)
-    remote.forget = lambda backend, locator: RemoteCodingRuntime.forget(remote, backend, locator)
-    database._coding_service = SimpleNamespace(remote=remote)
+    monkeypatch.setattr(get_tool_runtime(database).remote, "clients", clients)
     instabox.desktop._ready.add(machine_id)
     await instabox.repository.save_port_token(machine_id, 8080, "private-token", "https://preview.example/")
     watching, finish = asyncio.Event(), asyncio.Event()
@@ -908,7 +929,7 @@ async def test_restore_checks_processes_at_auxiliary_root(instabox, fake, monkey
         return int(ref.metadata.get("root") == root)
 
     probe = AsyncMock(side_effect=workspace_processes)
-    monkeypatch.setattr("agent.modules.tools.get_coding_service",
+    monkeypatch.setattr("agent.modules.tools.runtime.services.get_tool_runtime",
                         lambda: SimpleNamespace(remote=SimpleNamespace(workspace_processes=probe)))
     with pytest.raises(InstaboxConflictError) as refused:
         await instabox.restore_machine(machine_id, "sn_backup", confirm_machine=machine_id, confirm_snapshot="sn_backup")

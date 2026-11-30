@@ -385,7 +385,7 @@ async def test_real_delegated_runtime_forwards_child_tokens_and_returns_final_te
     monkeypatch.setattr("agent.modules.agents.get_catalog_service", lambda: catalog)
     monkeypatch.setattr(runner, "get_workflow_graph", lambda name: child if name == "child" else parent)
     monkeypatch.setattr(runner, "make_run_context", lambda **kwargs: kwargs)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context",
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context",
                         lambda runtime: SimpleNamespace(permission_mode=PermissionMode.AUTO))
     async def release(_):
         pass

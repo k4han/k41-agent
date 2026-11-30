@@ -151,7 +151,7 @@ async def active_context(
     state: dict, *, workspace, thread_id: str, agent_name: str, names, tools,
     command_groups: list[SkillCommandGroup] | None = None,
 ) -> tuple[list, dict, list[str]]:
-    from agent.modules.projects.skill_overrides import resolve_skill_overrides
+    from agent.modules.projects import resolve_skill_overrides
     from agent.modules.skills.packages import get_skill_packages
 
     history = state.get("messages", [])

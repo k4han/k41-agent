@@ -44,12 +44,14 @@ class MCPService:
         self._repository = repository
         self._cache: dict[str, _ServerCacheEntry] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._generation = 0
 
     # --- Public API ---
 
     def reload(self) -> None:
         """Drop config cache and any loaded tools (used after config edits)."""
         self._repository.reload()
+        self._generation += 1
         self._cache.clear()
         self._locks.clear()
 
@@ -68,13 +70,18 @@ class MCPService:
 
     async def get_all_tools(self) -> list[BaseTool]:
         """Return available tools while individual server failures stay retryable."""
-        await self.ensure_loaded()
-        tools: list[BaseTool] = []
-        for config in self.list_servers():
-            entry = self._cache.get(config.name)
-            if config.enabled and entry is not None and entry.loaded:
-                tools.extend(entry.tools)
-        return tools
+        return [tool for tools in (await self.get_tool_sets()).values() if tools for tool in tools]
+
+    async def get_tool_sets(
+        self, server_names: frozenset[str] | None = None,
+    ) -> dict[str, list[BaseTool] | None]:
+        """Fetch only selected, enabled servers. A failed server has a None entry."""
+        configs = [
+            config for config in self.list_servers()
+            if config.enabled and (server_names is None or config.name in server_names)
+        ]
+        entries = await asyncio.gather(*(self._ensure_loaded(config) for config in configs))
+        return {config.name: list(entry.tools) if entry.loaded else None for config, entry in zip(configs, entries)}
 
     @property
     def failed_server_names(self) -> frozenset[str]:
@@ -86,13 +93,7 @@ class MCPService:
 
     async def ensure_loaded(self) -> None:
         """Load all enabled servers' tools (cache hits short-circuit)."""
-        configs = [config for config in self.list_servers() if config.enabled]
-        if not configs:
-            return
-        await asyncio.gather(
-            *(self._ensure_loaded(config) for config in configs),
-            return_exceptions=False,
-        )
+        await self.get_tool_sets()
 
     async def list_status(self) -> list[MCPServerStatus]:
         statuses: list[MCPServerStatus] = []
@@ -172,6 +173,7 @@ class MCPService:
         return self._locks[name]
 
     async def _ensure_loaded(self, config: MCPServerConfig) -> _ServerCacheEntry:
+        generation = self._generation
         cached = self._cache.get(config.name)
         if cached is not None and cached.loaded:
             return cached
@@ -200,7 +202,8 @@ class MCPService:
                     tools=list(tools),
                     tool_infos=tools_to_info(tools, config.name),
                 )
-            self._cache[config.name] = entry
+            if generation == self._generation:
+                self._cache[config.name] = entry
             return entry
 
 

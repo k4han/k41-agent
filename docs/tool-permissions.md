@@ -1,18 +1,19 @@
 # Tool permission inventory
 
-All workflow calls run sequentially in separate LangGraph task checkpoints after whole-batch authorization.
+The workflow authorizes the batch before running calls in separate LangGraph tasks. Consecutive calls marked parallel-safe may run together.
 Completed calls are reused on resume. Unknown tools default to dangerous and use the same isolated execution path.
 Capabilities never imply safety; contradictory safe/mutating registrations are rejected.
+File copies authorize paths during preparation and read the payload during execution.
 
 | Tool | Risk | Permission preparation | Business interrupt |
 |---|---|---|---|
 | ask_user | safe | Shared descriptor authorization | True |
 | bash | mutating | CodingService.prepare_batch | False |
-| browser_close | mutating | prepare_builtin + execution recheck | False |
-| browser_handoff | mutating | prepare_builtin + execution recheck | True |
-| browser_run | mutating | prepare_builtin + execution recheck | False |
-| browser_screenshot | safe | prepare_builtin + execution recheck | False |
-| browser_snapshot | safe | prepare_builtin + execution recheck | False |
+| browser_close | mutating | Tool-specific preparation and execution recheck | False |
+| browser_handoff | mutating | Tool-specific preparation and execution recheck | True |
+| browser_run | mutating | Tool-specific preparation and execution recheck | False |
+| browser_screenshot | safe | Tool-specific preparation and execution recheck | False |
+| browser_snapshot | safe | Tool-specific preparation and execution recheck | False |
 | calendar_check_availability | safe | Shared descriptor authorization | False |
 | calendar_create_event | mutating | Shared descriptor authorization | False |
 | calendar_delete_event | mutating | Shared descriptor authorization | False |
@@ -21,9 +22,9 @@ Capabilities never imply safety; contradictory safe/mutating registrations are r
 | calendar_list_calendars | safe | Shared descriptor authorization | False |
 | calendar_list_events | safe | Shared descriptor authorization | False |
 | calendar_update_event | mutating | Shared descriptor authorization | False |
-| computer_action | mutating | prepare_builtin + execution recheck | False |
-| computer_screenshot | safe | prepare_builtin + execution recheck | False |
-| copy_files | mutating | prepare_builtin + execution recheck | False |
+| computer_action | mutating | Tool-specific preparation and execution recheck | False |
+| computer_screenshot | safe | Tool-specific preparation and execution recheck | False |
+| copy_files | mutating | Tool-specific preparation and execution recheck | False |
 | delegate_task | mutating | Shared descriptor authorization | False |
 | delete_scheduled_task | mutating | Shared descriptor authorization | False |
 | edit | mutating | CodingService.prepare_batch | False |
@@ -32,25 +33,25 @@ Capabilities never imply safety; contradictory safe/mutating registrations are r
 | glob | safe | CodingService.prepare_batch | False |
 | grep | safe | CodingService.prepare_batch | False |
 | html_preview | mutating | Shared descriptor authorization | False |
-| instabox_machine_create | dangerous | prepare_builtin + execution recheck | False |
-| instabox_machine_delete | dangerous | prepare_builtin + execution recheck | False |
-| instabox_machine_fork | dangerous | prepare_builtin + execution recheck | False |
-| instabox_machine_get | safe | prepare_builtin + execution recheck | False |
-| instabox_machine_list | safe | prepare_builtin + execution recheck | False |
-| instabox_machine_resume | mutating | prepare_builtin + execution recheck | False |
-| instabox_machine_start | mutating | prepare_builtin + execution recheck | False |
-| instabox_machine_stop | mutating | prepare_builtin + execution recheck | False |
-| instabox_machine_suspend | mutating | prepare_builtin + execution recheck | False |
-| instabox_port_close | mutating | prepare_builtin + execution recheck | False |
-| instabox_port_list | safe | prepare_builtin + execution recheck | False |
-| instabox_port_publish | mutating | prepare_builtin + execution recheck | False |
-| instabox_port_rotate_token | mutating | prepare_builtin + execution recheck | False |
-| instabox_port_set_access | mutating | prepare_builtin + execution recheck | False |
-| instabox_snapshot_create | mutating | prepare_builtin + execution recheck | False |
-| instabox_snapshot_delete | dangerous | prepare_builtin + execution recheck | False |
-| instabox_snapshot_get | safe | prepare_builtin + execution recheck | False |
-| instabox_snapshot_list | safe | prepare_builtin + execution recheck | False |
-| instabox_snapshot_restore | dangerous | prepare_builtin + execution recheck | False |
+| instabox_machine_create | dangerous | Tool-specific preparation and execution recheck | False |
+| instabox_machine_delete | dangerous | Tool-specific preparation and execution recheck | False |
+| instabox_machine_fork | dangerous | Tool-specific preparation and execution recheck | False |
+| instabox_machine_get | safe | Tool-specific preparation and execution recheck | False |
+| instabox_machine_list | safe | Tool-specific preparation and execution recheck | False |
+| instabox_machine_resume | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_machine_start | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_machine_stop | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_machine_suspend | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_port_close | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_port_list | safe | Tool-specific preparation and execution recheck | False |
+| instabox_port_publish | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_port_rotate_token | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_port_set_access | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_snapshot_create | mutating | Tool-specific preparation and execution recheck | False |
+| instabox_snapshot_delete | dangerous | Tool-specific preparation and execution recheck | False |
+| instabox_snapshot_get | safe | Tool-specific preparation and execution recheck | False |
+| instabox_snapshot_list | safe | Tool-specific preparation and execution recheck | False |
+| instabox_snapshot_restore | dangerous | Tool-specific preparation and execution recheck | False |
 | list_dir | safe | CodingService.prepare_batch | False |
 | list_scheduled_tasks | safe | Shared descriptor authorization | False |
 | read | safe | CodingService.prepare_batch | False |

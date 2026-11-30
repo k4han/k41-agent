@@ -561,6 +561,7 @@ async def test_coding_service_resolves_secrets_for_project_and_child_tasks(secre
     await secrets.create_project_secret(context.project_id, "TOKEN", "project-service-private")
     service = CodingService(tmp_path / "coding-outputs")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
 
     async def execute(parsed, ctx, runtime):
         return await runtime.execute("bash", parsed.model_dump(), ctx)
@@ -603,6 +604,7 @@ async def test_denied_command_never_resolves_credentials(tmp_path, isolated_cont
     from agent.modules.tools.coding.service import CodingService
     service = CodingService(tmp_path / "output")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     resolver = AsyncMock(side_effect=AssertionError("Denied commands must not load credentials."))
     monkeypatch.setattr(service, "resolve_process_secrets", resolver)
     context = InvocationContext("default", str(tmp_path), "thread", permission_rules=(

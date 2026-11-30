@@ -42,14 +42,11 @@ from agent.modules.acp import (
     tool_output,
 )
 from agent.modules.browser import BROWSER_HANDOFF_WAIT_KEY, BrowserHandoffResume, abandon_thread_handoffs
-from agent.modules.tools import (
-    AcpPermissionResume,
-    PermissionResume,
-    ToolResolver,
-    coding_message_for_model,
-    get_thread_id,
-    is_browser_tool,
-)
+from agent.modules.tools import ToolResolver, is_browser_tool
+from agent.modules.tools import coding_message_for_model
+from agent.modules.tools import AcpPermissionResume, PermissionResume
+from agent.modules.tools import RunTools
+from agent.modules.tools import get_thread_id
 from agent.modules.workflows.checkpoint import get_checkpointer
 from agent.modules.workflows.constants import ACP_AGENT_GRAPH_TYPE
 from agent.modules.workflows.nodes.tool import tool_node
@@ -134,26 +131,29 @@ class CardToolProvider:
             "metadata": dict(config.get("metadata") or {}),
         }
         self._browser_lock = asyncio.Lock()
-        self._tools: list[Any] | None = None
+        self._tools: RunTools | None = None
 
     async def _wait_for_handoff(self, payload: dict[str, Any]) -> str:
         turn = get_acp_service().turn(self._turn_id)
         return await turn.wait_for_handoff(payload) if turn is not None else "cancel"
 
-    async def _resolve(self) -> list[Any]:
+    async def _resolve(self) -> RunTools:
         """The card's tools for this turn. tool_node still enforces policy on every call."""
         if self._tools is None:
-            resolver = ToolResolver()
-            tools = await resolver.aresolve_for_agent(
+            self._tools = await ToolResolver().resolve_for_run(
                 self._context.get_agent_name(),
+                workspace=self._context.get_workspace(),
+                config=self._config,
                 override_tool_names=self._context.get_allowed_tool_names(),
             )
-            self._tools = list(resolver.for_workspace(tools, self._context.get_workspace()))
         return self._tools
 
     async def tool_names(self, *, for_prompt: bool = False) -> frozenset[str]:
         tools = await self._resolve()
-        return frozenset(prompt_tool_names(tools) if for_prompt else (tool.name for tool in tools))
+        return frozenset(
+            prompt_tool_names(tools.direct, deferred=tools.deferred) if for_prompt
+            else (tool.name for tool in tools.direct)
+        )
 
     async def list_tools(self) -> list[dict[str, Any]]:
         return [
@@ -162,7 +162,7 @@ class CardToolProvider:
                 "description": tool.description or "",
                 "inputSchema": convert_to_openai_tool(tool)["function"]["parameters"],
             }
-            for tool in await self._resolve()
+            for tool in (await self._resolve()).direct
         ]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> ToolOutput:
@@ -244,10 +244,10 @@ async def _start_turn(state: AcpState, config: RunnableConfig, runtime: Runtime[
     )}
     session_config_key = hashlib.sha256(json.dumps(source, sort_keys=True, default=str).encode()).hexdigest()
     from types import SimpleNamespace
+    from agent.modules.tools import permissions
     from agent.modules.tools import invocation_context
-    from agent.modules.tools import get_coding_service
     policy_context = invocation_context(SimpleNamespace(context=ctx, state=state, config=config))
-    native_grants = frozenset(path.stem for path in get_coding_service().storage.owner_dir(policy_context).glob("*.grant"))
+    native_grants = permissions.get_permissions().granted_keys(policy_context)
 
     thread_id = get_thread_id(config)
     cwd_path = Path(ctx.get_working_dir()).resolve()
@@ -421,10 +421,10 @@ async def acp_permission_node(state: AcpState, config: RunnableConfig, runtime: 
     # Refresh on the graph thread before applying an answer. Reader callbacks use
     # only this immutable context snapshot and the in-memory grant index.
     from types import SimpleNamespace
+    from agent.modules.tools import permissions
     from agent.modules.tools import invocation_context
-    from agent.modules.tools import get_coding_service
     policy = invocation_context(SimpleNamespace(context=runtime.context, state=state, config=config))
-    grants = frozenset(path.stem for path in get_coding_service().storage.owner_dir(policy).glob("*.grant"))
+    grants = permissions.get_permissions().granted_keys(policy)
     turn.update_policy(policy, grants, bool(config.get("configurable", {}).get("approval_supported")))
     provider = turn.tools.provider if turn.tools else None
     if isinstance(provider, CardToolProvider):

@@ -1728,10 +1728,11 @@ def test_local_workspace_backend_execute_uses_safe_workspace(
     captured = {}
 
     from agent.modules.tools.coding.service import CodingService
-    from agent.modules.tools.coding import windows_job
+    from agent.modules.tools.runtime import windows_job
     import agent.modules.tools.coding.processes as processes_module
     service = CodingService(tmp_path / "outputs")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     original_popen = windows_job.subprocess.Popen
     original_spawn = processes_module.spawn_contained
     original_start = service.processes.start

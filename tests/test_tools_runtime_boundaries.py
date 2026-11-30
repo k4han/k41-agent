@@ -123,6 +123,37 @@ def test_source_replacement_is_atomic():
     assert service.get_descriptors() == [previous]
 
 
+def test_registry_rejects_duplicate_callable_names_atomically():
+    service = ToolRegistryService()
+    original = descriptor("read")
+    service.load_descriptors([original])
+    conflicting = replace(original, id="builtin.file.read", category=ToolCategory.FILE)
+
+    with pytest.raises(ValueError, match="Tool name already registered"):
+        service.load_descriptors([descriptor("write"), conflicting])
+    assert service.get_descriptors() == [original]
+    assert service.registry.get("read") is original
+
+
+@pytest.mark.asyncio
+async def test_subagent_filters_delegation_before_adding_retained_output_reader(monkeypatch, tmp_path):
+    from agent.modules.tools.builtin.delegation.delegate_task import delegate_task
+
+    async def configured_tools(*args, **kwargs):
+        return [delegate_task]
+
+    monkeypatch.setattr(ToolResolver, "aresolve_for_agent", configured_tools)
+    resolver = ToolResolver()
+    parent = await resolver.resolve_for_run(
+        "test", workspace=str(tmp_path), config={"configurable": {"thread_id": "parent"}},
+    )
+    child = await resolver.resolve_for_run(
+        "test", workspace=str(tmp_path), config={"metadata": {"k41_parent_thread_id": "parent"}},
+    )
+    assert [tool.name for tool in parent.direct] == ["delegate_task", "read"]
+    assert child.direct == []
+
+
 @pytest.mark.asyncio
 async def test_mcp_load_failure_retries_and_preserves_previous_catalog(isolated_container, monkeypatch):
     service = isolated_container.tool_registry_service
@@ -184,6 +215,54 @@ async def test_mcp_loading_does_not_use_another_active_container(isolated_contai
     assert target.tool_registry_service.get_tool_by_name(target_tool.name) is target_tool
     assert not isolated_container._mcp_loaded
     assert isolated_container.tool_registry_service.get_tool_by_name(target_tool.name) is None
+
+
+@pytest.mark.asyncio
+async def test_mcp_resolution_isolated_by_agent_selection(isolated_container, monkeypatch):
+    from agent.modules.mcp import MCPServerConfig, MCPService, MCPTransport
+
+    offline = MCPServerConfig(name="offline", transport=MCPTransport.STDIO, command="probe")
+    workspace = MCPServerConfig(name="workspace__local", transport=MCPTransport.STDIO, command="probe")
+    isolated_container._mcp_service = MCPService(SimpleNamespace(list_servers=lambda: [offline, workspace]))
+    started, finish = asyncio.Event(), asyncio.Event()
+    fetched = []
+
+    @tool("mcp__workspace__local__echo")
+    def echo(value: str) -> str:
+        """Return the supplied value."""
+        return value
+
+    async def fetch(server):
+        fetched.append(server.name)
+        if server == offline:
+            started.set()
+            await finish.wait()
+            raise RuntimeError("Unavailable")
+        return [echo]
+
+    monkeypatch.setattr("agent.modules.mcp.service.fetch_tools_for_config", fetch)
+    monkeypatch.setattr("agent.modules.mcp.list_agent_mcp_server_names", lambda name: [offline.name, workspace.name])
+    tools = {"slow": ["mcp__offline__echo"], "quick": [echo.name], "builtin": ["get_current_time"]}
+
+    def card(name):
+        return SimpleNamespace(name=name, tools=tools[name], sub_agents=None)
+
+    monkeypatch.setattr(ToolResolver, "_load_agent_config", staticmethod(card))
+    resolver = ToolResolver()
+    pending = asyncio.create_task(resolver.aresolve_for_agent("slow"))
+    try:
+        async with asyncio.timeout(5):
+            await started.wait()
+            builtin = await resolver.aresolve_for_agent("builtin")
+            quick = await resolver.aresolve_for_agent("quick")
+            assert [item.name for item in builtin] == ["get_current_time"]
+            assert [item.name for item in quick] == [echo.name]
+            assert not pending.done()
+    finally:
+        finish.set()
+        await pending
+    assert fetched == [offline.name, workspace.name]
+    assert isolated_container.tool_registry_service.registry.get(echo.name).server_name == workspace.name
 
 
 @pytest.mark.asyncio
@@ -284,7 +363,7 @@ async def test_batch_replay_uses_the_same_validated_arguments_as_native_tools(
 
     monkeypatch.setattr(service, "execute", execute)
     monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     call = {"type": "tool_call", "name": name, "id": context.tool_call_id, "args": args}
     native_call = {**call, "args": {**args, "runtime": runtime}}
     try:
@@ -311,7 +390,7 @@ async def test_read_path_works_in_batches_and_native_calls(tmp_path, monkeypatch
     target.write_text("tool read probe\n", encoding="utf-8")
     coding_tool = make_coding_tool("read")
     monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     args = {"path": ".k41-agent/scratchpad/tool-test.md"}
     call = {"type": "tool_call", "name": "read", "id": context.tool_call_id, "args": args}
     try:
@@ -351,7 +430,7 @@ async def test_file_tools_reject_non_schema_fields_before_execution(
     runtime = SimpleNamespace(context={}, state={}, config={}, tool_call_id=context.tool_call_id)
     coding_tool = make_coding_tool(name)
     monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
 
     async def unexpected_execution(*args):
         pytest.fail("Invalid input reached preparation or execution.")

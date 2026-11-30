@@ -16,57 +16,36 @@ from agent.modules.tools.coding.files import FileService
 from agent.modules.tools.coding.engine import CodingEngine
 from agent.modules.tools.coding.names import PROCESS_TOOLS
 from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, ResultError, ToolDefinition, ToolResult
-from agent.modules.tools.permissions import Permissions
 from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
-from agent.modules.tools.coding.storage import OutputStore, digest
+from agent.modules.tools.runtime.invocation import resolve_process_secrets, resolve_project_secrets
+from agent.modules.tools.runtime.services import WorkspaceToolRuntime, get_tool_runtime
+from agent.modules.tools.runtime.storage import digest
 
 logger = logging.getLogger(__name__)
 
 
 class CodingService(CodingEngine):
     async def resolve_process_secrets(self, context: InvocationContext) -> dict[str, str]:
-        from agent.bootstrap.container import get_active_container
-        from agent.modules.projects import resolve_execution_secrets
-
-        secrets = await resolve_execution_secrets(context)
-        container = get_active_container()
-        if container is None or not container._persistence_ready or context.auxiliary or not context.thread_id:
-            return secrets
-        repository_id, webhook = container.task_manager.get_active_github_repository(context.thread_id) or (None, False)
-        try:
-            if repository_id is not None:
-                secrets["GH_TOKEN"] = await container.github_service.resolve_task_cli_token(repository_id, webhook=webhook)
-            elif context.project_workspace_id and "GH_TOKEN" not in secrets and "GITHUB_TOKEN" not in secrets:
-                token = await container.github_service.resolve_chat_cli_token(context)
-                if token:
-                    secrets["GH_TOKEN"] = token
-        except Exception as exc:
-            logger.warning("Could not resolve GitHub CLI credentials (%s).", type(exc).__name__)
-            if webhook:
-                raise CodingError(
-                    "secret_unavailable", "GitHub CLI credentials are unavailable for this webhook task."
-                ) from None
-        return secrets
+        return await resolve_process_secrets(context)
 
     async def resolve_project_secrets(self, context: InvocationContext) -> dict[str, str]:
         """Project secrets of the main workspace, for tools that are not processes."""
-        from agent.modules.projects import resolve_execution_secrets
-        return await resolve_execution_secrets(await self._resolve_context("bash", context))
+        return await resolve_project_secrets(context)
 
-    def __init__(self, root: Path, *, shell: str | None = None) -> None:
-        self.storage = OutputStore(root, result_loader=ToolResult.model_validate)
-        self.permissions = Permissions(self.storage)
+    def __init__(
+        self, root: Path, *, shell: str | None = None, runtime: WorkspaceToolRuntime | None = None,
+    ) -> None:
+        self.runtime = runtime if runtime is not None else WorkspaceToolRuntime(root)
+        self.storage = self.runtime.storage
+        self.permissions = self.runtime.permissions
         from agent.modules.skills import invalidate_repository_skills_for_path
         self.files = FileService(self.permissions, on_change=invalidate_repository_skills_for_path)
         self.processes = ProcessManager(self.storage)
         self.shell = resolve_shell(shell)
-        from agent.modules.tools.coding.remote import RemoteCodingRuntime
-        self.remote = RemoteCodingRuntime(self)
+        self.remote = self.runtime.remote
         self.processes.remote = self.remote
         self.invocation_locks: dict[str, asyncio.Lock] = {}
         self.project_watchers: set[asyncio.Task] = set()
-        self.storage.cleanup()
-        self.storage.start_cleanup()
 
     async def prepare(self, name: str, values: dict[str, Any], context: InvocationContext) -> None:
         if context.backend != "local":
@@ -79,7 +58,8 @@ class CodingService(CodingEngine):
 
     async def execute(self, name: str, values: dict[str, Any], context: InvocationContext) -> ToolResult:
         if context.backend != "local":
-            result = await self.remote.execute(name, values, context)
+            options = {"secret_resolver": self.resolve_process_secrets} if name == "bash" else {}
+            result = await self.remote.execute(name, values, context, **options)
         else:
             result = await super().execute(name, values, context)
             result = ToolResult.model_validate(result.to_dict())
@@ -226,7 +206,7 @@ class CodingService(CodingEngine):
         return digest(json.dumps([name, args], sort_keys=True, ensure_ascii=True))
 
     async def invoke(self, definition: ToolDefinition, args: dict[str, Any], context: InvocationContext) -> ToolResult:
-        from agent.modules.tools.coding.remote import coding_authorization_scope
+        from agent.modules.tools.runtime.remote import coding_authorization_scope
 
         with coding_authorization_scope():
             return await self._invoke(definition, args, context)
@@ -362,9 +342,21 @@ def get_coding_service(container: Any = None) -> CodingService:
     active = require_active_container(container)
     with active._lazy_lock:
         if active._coding_service is None:
-            config = active.config_service
-            configured = config.get("tools.storage_root", None)
-            base = Path(configured).expanduser() if configured else Path.home() / ".k41-agent" / "coding-v2"
-            root = base / digest(active.database_url)[:32]
-            active._coding_service = CodingService(root, shell=config.get("tools.shell", None))
+            runtime = get_tool_runtime(active)
+            active._coding_service = CodingService(
+                runtime.storage.root, shell=active.config_service.get("tools.shell", None), runtime=runtime,
+            )
         return active._coding_service
+
+
+def stop_thread_processes(thread_id: str) -> int:
+    """Stop the coding processes of a thread without initializing the service."""
+    service = active_coding_service()
+    return service.processes.stop_thread_now(thread_id) if service is not None else 0
+
+
+async def clear_conversation_storage(thread_id: str) -> None:
+    """Stop a conversation's processes while preserving its workspace files."""
+    service = get_coding_service()
+    await service.processes.stop_thread(thread_id)
+    await service.remote.stop_thread(thread_id)

@@ -1,34 +1,36 @@
 """Authorize a whole tool batch before entering checkpointed execution."""
 
-import inspect
 from types import SimpleNamespace
 
-from agent.modules.tools.decorators import META_ATTR
-from agent.modules.tools.permissions import authorize_tool
+from pydantic import BaseModel
+
+from agent.modules.tools.decorators import registered_descriptor
+from agent.modules.tools.permissions.authorization import authorize_tool
 from agent.modules.tools.permissions.risk import RiskLevel
 
 
 async def prepare_permissions(tools, calls, runtime):
+    """Authorize non-coding tools supplied by a caller without a run catalog."""
     available = {tool.name: tool for tool in tools}
-    for call in calls:
-        tool = available.get(call["name"])
-        if tool is None:
-            continue
-        if getattr(tool, "coding_definition", None) is not None:
-            continue
-        meta = getattr(tool, META_ATTR, None)
-        metadata = tool.metadata or {}
-        risk = metadata.get("permission_risk", getattr(meta, "risk", None)) or RiskLevel.DANGEROUS
-        own = metadata.get("permission_self_authorizing", getattr(meta, "self_authorizing", False))
-        prepare = getattr(tool, "permission_prepare", None) or getattr(meta, "prepare_permissions", None)
+    planned = (
+        (call, tool) for call in calls if (tool := available.get(call["name"])) is not None
+        and getattr(tool, "coding_definition", None) is None
+    )
+    await authorize_calls(planned, runtime, describe=registered_descriptor)
+
+
+async def authorize_calls(planned, runtime, *, describe):
+    for call, tool in planned:
+        descriptor = describe(tool)
+        risk = descriptor.risk if descriptor else (tool.metadata or {}).get("permission_risk")
+        prepare = descriptor.prepare_permissions if descriptor and descriptor.self_authorizing else None
         scoped = SimpleNamespace(context=runtime.context, state=runtime.state, config=runtime.config,
                                  tool_call_id=call["id"])
         arguments = dict(call.get("args") or {})
-        if own and prepare is not None:
-            # Match the function's defaults so preparation and execution grant the same operation.
-            for key, parameter in inspect.signature(tool.coroutine or tool.func).parameters.items():
-                if key != "runtime" and parameter.default is not inspect.Parameter.empty:
-                    arguments.setdefault(key, parameter.default)
+        if prepare is not None:
+            schema = tool.tool_call_schema
+            if isinstance(schema, type) and issubclass(schema, BaseModel):
+                arguments = dict(schema.model_validate(arguments))
             await prepare(scoped, call["name"], arguments)
         else:
-            authorize_tool(scoped, call["name"], "*", risk=risk, arguments=arguments)
+            authorize_tool(scoped, call["name"], "*", risk=risk or RiskLevel.DANGEROUS, arguments=arguments)

@@ -229,7 +229,7 @@ class SkillPackages:
 
     async def effective_inventory(self, workspace=None, *, thread_id: str | None = None,
                                   scope: str | None = None) -> list[SkillPackageSummary]:
-        from agent.modules.projects.skill_overrides import resolve_skill_overrides
+        from agent.modules.projects import resolve_skill_overrides
 
         binding, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
         if binding is None:

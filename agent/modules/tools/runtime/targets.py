@@ -35,7 +35,7 @@ def _thread_id(runtime: Any) -> str:
 
 
 def main_target(runtime: Any) -> ExecutionTarget:
-    from agent.modules.tools.builtin.workspace import get_workspace
+    from agent.modules.tools.runtime.invocation import get_workspace
 
     workspace = get_workspace(runtime)
     if workspace.backend == "local":
@@ -91,12 +91,12 @@ async def forget_machine(backend: str, locator: str, *, deleted: bool = False) -
     A stopped machine loses its coding worker, so a cached client would report
     a disconnected runtime instead of bootstrapping a new one.
     """
-    from agent.modules.tools.coding.service import active_coding_service
+    from agent.bootstrap.container import get_active_container
     from agent.modules.workspaces import invalidate_workspace_computer
 
-    coding = active_coding_service()
-    if coding is not None:
-        coding.remote.forget(backend, locator)
+    runtime = getattr(get_active_container(), "_tool_runtime", None)
+    if runtime is not None:
+        runtime.remote.forget(backend, locator)
     await invalidate_workspace_computer(backend, locator)
     if deleted:
         from agent.modules.workspaces import mark_resource_deleted

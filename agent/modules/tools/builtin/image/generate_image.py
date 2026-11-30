@@ -29,7 +29,7 @@ from agent.modules.tools.domain import (
     ToolConfigValue,
 )
 from agent.modules.tools.result import ToolError, ToolErrorCode
-from agent.modules.tools.builtin.workspace import get_workspace
+from agent.modules.tools.runtime.invocation import get_workspace
 from agent.modules.tools.runtime.context import ToolContext
 from agent.modules.tools.runtime.thread_storage import (
     ensure_physical_workspace_storage,
@@ -51,6 +51,10 @@ GENERATE_IMAGE_TOOL_DESCRIPTION = (
     "the image, or include a second copy of it in your response; ask the user "
     "what they want to adjust or create next."
 )
+
+def get_generated_images_dir() -> Path:
+    return GENERATED_IMAGES_DIR
+
 
 _IMAGE_CONFIG_SCHEMA = ToolConfigSchema(
     fields=(

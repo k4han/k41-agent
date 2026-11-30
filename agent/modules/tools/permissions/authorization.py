@@ -18,14 +18,14 @@ def permission_execution():
 
 def authorize_tool(runtime, action, resource, *, risk=None, details=None,
                    allow_interrupt=True, context=None, validate_path=False, **metadata):
-    from agent.modules.tools.coding.adapter import invocation_context
-    from agent.modules.tools.coding.models import CodingError
-    from agent.modules.tools.coding.service import get_coding_service
+    from agent.modules.tools.permissions.engine import get_permissions
     from agent.modules.tools.result import ToolError, ToolErrorCode
+    from agent.modules.tools.runtime.contracts import CodingError
+    from agent.modules.tools.runtime.invocation import invocation_context
 
     try:
         context = context or invocation_context(runtime)
-        permissions = get_coding_service().permissions
+        permissions = get_permissions()
         if validate_path:
             permissions.resolve_path(context, resource, action, authorize=False)
         permissions.assert_allowed(

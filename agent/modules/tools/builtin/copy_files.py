@@ -25,7 +25,6 @@ from langgraph.prebuilt import ToolRuntime
 from pydantic import Field
 
 from agent.modules.tools.permissions.risk import RiskLevel
-from agent.modules.tools.permissions.preparation import prepare_builtin
 from agent.modules.tools.decorators import register_tool
 from agent.modules.tools.domain import AUXILIARY_MACHINES_TAG, ToolCapability, ToolCategory
 from agent.modules.tools.result import ToolError, ToolErrorCode
@@ -44,6 +43,34 @@ if any(os.path.commonpath([root, path]) != root for path in paths):
     print(json.dumps({"error": "Relative paths and symlinks may not escape the workspace."}))
 else:
     print(json.dumps({"paths": paths}))
+""".strip()
+REMOTE_MANIFEST_SCRIPT = """
+import json, os, stat, sys
+path, excluded, byte_limit, file_limit = sys.argv[1:]
+byte_limit, file_limit = int(byte_limit), int(file_limit)
+
+if os.path.isfile(path):
+    total = os.stat(path).st_size
+    print(json.dumps({"kind": "file", "size": total}))
+elif not os.path.isdir(path):
+    print(json.dumps({"kind": "missing"}))
+else:
+    total = 0
+    names = []
+    for current, directories, files in os.walk(path):
+        directories[:] = [name for name in directories if name != excluded]
+        for name in files:
+            full = os.path.join(current, name)
+            info = os.lstat(full)
+            if not stat.S_ISREG(info.st_mode) or name == excluded:
+                continue
+            total += info.st_size
+            names.append(os.path.relpath(full, path))
+            if total > byte_limit or len(names) > file_limit:
+                break
+        if total > byte_limit or len(names) > file_limit:
+            break
+    print(json.dumps({"kind": "directory", "size": total, "names": names}))
 """.strip()
 
 
@@ -75,7 +102,7 @@ class _Side:
 
         if self.target.auxiliary:
             return await self.raw()
-        from agent.modules.tools.builtin.workspace import get_workspace
+        from agent.modules.tools.runtime.invocation import get_workspace
 
         return await get_workspace_file_io(get_workspace(self.runtime), thread_id=get_thread_id(self.runtime.config))
 
@@ -113,6 +140,14 @@ def _too_large(size: int) -> ToolError:
                      "compress large outputs on the machine first.")
 
 
+def _check_manifest_size(size: int, files: int) -> None:
+    if size > MAX_COPY_BYTES:
+        raise _too_large(size)
+    if files > MAX_COPY_FILES:
+        raise ToolError(ToolErrorCode.INVALID_INPUT,
+                        f"The directory has more than {MAX_COPY_FILES} files. Copy a narrower path.")
+
+
 async def _remote(backend, command: str) -> str:
     result = await backend.execute_coding_command(command, timeout=TRANSFER_TIMEOUT_SECONDS)
     if result.exit_code not in (0, None):
@@ -141,7 +176,7 @@ async def _resolved_paths(side: _Side, paths: list[str]) -> list[str]:
 
 async def _read(side: _Side) -> tuple[str, bytes]:
     """Return ("file", content) or ("directory", gzipped tar of its contents)."""
-    from agent.modules.tools.coding.adapter import resolve_invocation_context
+    from agent.modules.tools.runtime.invocation import resolve_invocation_context
 
     context = None if side.target.auxiliary else await resolve_invocation_context(side.runtime)
     if side.target.backend == "local":
@@ -171,6 +206,17 @@ async def _read(side: _Side) -> tuple[str, bytes]:
         await _remote(backend, f"rm -f {archive}")
 
 
+def _directory_files(path: Path):
+    for current, directories, files in os.walk(path):
+        directories[:] = [name for name in directories if name != EXCLUDED_DIRECTORY
+                          and not (Path(current) / name).is_symlink()
+                          and not (Path(current) / name).is_junction()]
+        for name in files:
+            full = Path(current) / name
+            if name != EXCLUDED_DIRECTORY and not full.is_symlink() and full.is_file():
+                yield full
+
+
 def _read_local(path: Path, *, authorize=None) -> tuple[str, bytes]:
     if path.is_file():
         if authorize is not None:
@@ -184,24 +230,71 @@ def _read_local(path: Path, *, authorize=None) -> tuple[str, bytes]:
     total = 0
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
-        for current, directories, files in os.walk(path):
-            directories[:] = [name for name in directories if name != EXCLUDED_DIRECTORY
-                              and not (Path(current) / name).is_symlink()
-                              and not (Path(current) / name).is_junction()]
-            for name in files:
-                full = Path(current) / name
-                if full.is_symlink():
-                    continue
-                if authorize is not None:
-                    authorize(full)
-                total += full.stat().st_size
-                if total > MAX_COPY_BYTES:
-                    raise _too_large(total)
-                archive.add(full, arcname=full.relative_to(path).as_posix(), recursive=False)
+        for count, full in enumerate(_directory_files(path), start=1):
+            if authorize is not None:
+                authorize(full)
+            total += full.stat().st_size
+            _check_manifest_size(total, count)
+            archive.add(full, arcname=full.relative_to(path).as_posix(), recursive=False)
     return "directory", output.getvalue()
 
 
+def _local_manifest(path: Path) -> tuple[str, list[str]]:
+    if path.is_file():
+        _check_manifest_size(path.stat().st_size, 1)
+        return "file", [""]
+    if not path.is_dir():
+        raise ToolError(ToolErrorCode.NOT_FOUND, f"{path} does not exist.")
+    total = 0
+    names = []
+    for full in _directory_files(path):
+        names.append(full.relative_to(path).as_posix())
+        total += full.stat().st_size
+        _check_manifest_size(total, len(names))
+    return "directory", _member_names(names)
+
+
+async def _source_manifest(side: _Side) -> tuple[str, list[str]]:
+    if side.target.backend == "local":
+        return await asyncio.to_thread(_local_manifest, Path(side.absolute))
+    backend = await side.raw()
+    [absolute] = await _resolved_paths(side, [side.path])
+    if not side.target.auxiliary:
+        from agent.modules.tools.runtime.invocation import resolve_invocation_context
+
+        context = await resolve_invocation_context(side.runtime)
+        _authorize_path(side, "read", absolute, context)
+    arguments = [absolute, EXCLUDED_DIRECTORY, str(MAX_COPY_BYTES), str(MAX_COPY_FILES)]
+    command = "python3 -c " + shlex.quote(REMOTE_MANIFEST_SCRIPT) + " " + " ".join(map(shlex.quote, arguments))
+    result = json.loads(await _remote(backend, command))
+    kind = result["kind"]
+    if kind == "missing":
+        raise ToolError(ToolErrorCode.NOT_FOUND, f"{side.label} does not exist.")
+    names = [""] if kind == "file" else _member_names(result["names"])
+    _check_manifest_size(result["size"], len(names))
+    return kind, names
+
+
 # Writing ------------------------------------------------------------------ #
+
+
+def _member_name(raw: str) -> str:
+    name = posixpath.normpath(raw.replace("\\", "/"))
+    if name.startswith(("/", "../")) or name in {"..", "."} or re.match(r"^[A-Za-z]:", name):
+        raise ToolError(ToolErrorCode.INVALID_INPUT, f"Archive entry escapes the destination: {raw}")
+    return name
+
+
+def _member_names(raw_names: list[str]) -> list[str]:
+    names: dict[str, None] = {}
+    for raw in raw_names:
+        name = _member_name(raw)
+        if EXCLUDED_DIRECTORY in name.split("/"):
+            continue
+        if name in names:
+            raise ToolError(ToolErrorCode.INVALID_INPUT, f"Duplicate archive entry: {raw}")
+        names[name] = None
+    return list(names)
 
 
 def _members(data: bytes) -> list[tuple[str, bytes]]:
@@ -213,22 +306,16 @@ def _members(data: bytes) -> list[tuple[str, bytes]]:
         for member in archive:
             if not member.isfile():
                 continue
-            name = posixpath.normpath(member.name.replace("\\", "/"))
-            if name.startswith(("/", "../")) or name in {"..", "."} or re.match(r"^[A-Za-z]:", name):
-                raise ToolError(ToolErrorCode.INVALID_INPUT, f"Archive entry escapes the destination: {member.name}")
+            name = _member_name(member.name)
             if EXCLUDED_DIRECTORY in name.split("/"):
                 continue
             if name in names:
                 raise ToolError(ToolErrorCode.INVALID_INPUT, f"Duplicate archive entry: {member.name}")
             names.add(name)
             total += member.size
-            if total > MAX_COPY_BYTES:
-                raise _too_large(total)
+            _check_manifest_size(total, len(files) + 1)
             handle = archive.extractfile(member)
             files.append((name, handle.read() if handle else b""))
-            if len(files) > MAX_COPY_FILES:
-                raise ToolError(ToolErrorCode.INVALID_INPUT,
-                                f"The directory has more than {MAX_COPY_FILES} files. Copy a narrower path.")
     return files
 
 
@@ -298,7 +385,7 @@ def _authorize_path(side: _Side, action: str, absolute: str, context) -> None:
 
 
 async def _authorize_members(source: _Side, destination: _Side, names: list[str]) -> None:
-    from agent.modules.tools.coding.adapter import resolve_invocation_context
+    from agent.modules.tools.runtime.invocation import resolve_invocation_context
 
     for side, action in ((source, "read"), (destination, "edit")):
         paths = [posixpath.join(side.path, name) if name else side.path for name in names]
@@ -310,6 +397,26 @@ async def _authorize_members(source: _Side, destination: _Side, names: list[str]
             _authorize_path(side, action, absolute, context)
 
 
+async def _copy_sides(runtime, source_path, destination_path, source_target=None, destination_target=None):
+    source = _Side(await resolve_target(runtime, source_target), _relative(source_path, "source_path"), runtime)
+    destination = _Side(await resolve_target(runtime, destination_target),
+                        _relative(destination_path, "destination_path"), runtime)
+    _authorize(runtime, source, destination)
+    return source, destination
+
+
+def _check_destination(kind: str, destination: _Side) -> None:
+    if kind == "file" and destination.path == ".":
+        raise ToolError(ToolErrorCode.INVALID_INPUT, "destination_path must name the file to write.")
+
+
+async def _prepare_copy(runtime, _action, arguments):
+    source, destination = await _copy_sides(runtime, **arguments)
+    kind, names = await _source_manifest(source)
+    _check_destination(kind, destination)
+    await _authorize_members(source, destination, names)
+
+
 async def _copy_files(
     runtime: Runtime,
     source_path: Annotated[str, Field(description="File or directory, relative to the source machine's root. Use '.' for the whole root.")],
@@ -317,15 +424,11 @@ async def _copy_files(
     source_target: Annotated[str | None, Field(description="Auxiliary machine ID to copy from. Omit for the main workspace.")] = None,
     destination_target: Annotated[str | None, Field(description="Auxiliary machine ID to copy to. Omit for the main workspace.")] = None,
 ):
-    source = _Side(await resolve_target(runtime, source_target), _relative(source_path, "source_path"), runtime)
-    destination = _Side(await resolve_target(runtime, destination_target),
-                        _relative(destination_path, "destination_path"), runtime)
-    _authorize(runtime, source, destination)
+    source, destination = await _copy_sides(runtime, source_path, destination_path, source_target, destination_target)
     kind, data = await _read(source)
     if len(data) > MAX_COPY_BYTES:
         raise _too_large(len(data))
-    if kind == "file" and destination.path == ".":
-        raise ToolError(ToolErrorCode.INVALID_INPUT, "destination_path must name the file to write.")
+    _check_destination(kind, destination)
     members = await asyncio.to_thread(_members, data) if kind == "directory" else None
     await _authorize_members(source, destination, [name for name, _ in members] if members is not None else [""])
     files = await _write(destination, kind, data, members=members)
@@ -333,7 +436,7 @@ async def _copy_files(
                        "source": source.label, "destination": destination.label}, ensure_ascii=False)
 
 
-copy_files = register_tool(risk=RiskLevel.MUTATING, may_interrupt=False, self_authorizing=True, prepare_permissions=prepare_builtin,
+copy_files = register_tool(risk=RiskLevel.MUTATING, may_interrupt=False, self_authorizing=True, prepare_permissions=_prepare_copy,
     category=ToolCategory.FILE,
     capabilities=[ToolCapability.REQUIRES_WORKSPACE, ToolCapability.REQUIRES_THREAD, ToolCapability.WRITE_FS,
                   ToolCapability.MUTATES_STATE, ToolCapability.ASYNC_ONLY],

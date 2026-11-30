@@ -30,6 +30,7 @@ def remote_coding(tmp_path, isolated_container, monkeypatch, request):
     worker = SandboxWorker(tmp_path / "remote-output", str(workspace))
     service = CodingService(tmp_path / "application-output")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     context = InvocationContext("default", str(workspace), "thread", backend=request.param, locator="sandbox")
 
     class Client:

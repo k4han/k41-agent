@@ -408,8 +408,8 @@ class HostMirrorService:
                     status = "started"
                 if status == "started":
                     if ref.backend != "local":
-                        from agent.modules.tools import get_coding_service
-                        if await get_coding_service(self.service.container).remote.workspace_processes(ref):
+                        from agent.modules.tools import runtime as tool_runtime
+                        if await tool_runtime.get_tool_runtime(self.service.container).remote.workspace_processes(ref):
                             raise ProjectWorkspaceError("Stop sandbox processes before applying local files.", "workspace_busy")
                     manifest = await self.service.transfer.capture(ref, self.temporary_storage, key)
                     revision = await asyncio.to_thread(self.temporary_storage.put_manifest, key, manifest)
@@ -471,9 +471,9 @@ class HostMirrorService:
                     if status == "unknown":
                         raise ProjectWorkspaceError("Runtime availability is unknown; its identity has been retained.", "runtime_unavailable")
                     if not runtime_observation(actual.backend, status).needs_replacement:
-                        coding = self.service.container._coding_service
-                        if coding:
-                            for client in tuple(coding.remote.clients.values()):
+                        shared_runtime = self.service.container._tool_runtime
+                        if shared_runtime is not None:
+                            for client in tuple(shared_runtime.remote.clients.values()):
                                 if client.backend.ref.backend == actual.backend and client.backend.ref.locator == actual.locator:
                                     await client.call({"operation": "stop_workspace", "workspace": client.backend.root})
                         manifest = await self.service.transfer.capture(actual, self.temporary_storage, key)
@@ -493,11 +493,11 @@ class HostMirrorService:
             if status != "started":
                 self.tokens.pop(identity, None)
                 return {"backend_status": status, "changed": False, "token": None}
-        from agent.modules.tools import get_coding_service
         from agent.modules.tools import InvocationContext
+        from agent.modules.tools import runtime as tool_runtime
         context = InvocationContext(agent_name="host-mirror", workspace=str(ref.metadata.get("root", "")),
                                     thread_id="", backend=ref.backend, locator=ref.locator)
-        remote = get_coding_service(self.service.container).remote
+        remote = tool_runtime.get_tool_runtime(self.service.container).remote
         metrics = getattr(self.service, "metrics", None)
         if metrics is not None:
             metrics.monitor_rpc_count += 1

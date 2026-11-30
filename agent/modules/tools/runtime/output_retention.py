@@ -10,10 +10,10 @@ from types import SimpleNamespace
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from agent.modules.tools.coding.adapter import invocation_context
-from agent.modules.tools.coding.models import ToolResult
-from agent.modules.tools.coding.service import get_coding_service
-from agent.modules.tools.coding.storage import MAX_STORED_BYTES, bounded_text
+from agent.modules.tools.runtime.invocation import invocation_context
+from agent.modules.tools.runtime.output_policy import MAX_STORED_BYTES, bounded_text
+from agent.modules.tools.runtime.results import ToolResult
+from agent.modules.tools.runtime.services import get_tool_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ async def retain_message(message: ToolMessage, runtime) -> ToolMessage:
     try:
         context = invocation_context(SimpleNamespace(context=runtime.context, config=runtime.config,
                                                     tool_call_id=message.tool_call_id))
-        service = get_coding_service()
+        service = get_tool_runtime()
         if context.backend == "local":
             result = await asyncio.to_thread(service.storage.bound, result, context)
         else:

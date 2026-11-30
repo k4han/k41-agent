@@ -4,7 +4,7 @@ from langchain_core.tools import BaseTool
 
 from agent.modules.tools.coding.adapter import make_coding_tool
 from agent.modules.tools.coding.names import CODING_TOOLS
-from agent.modules.tools.permissions.risk import RiskLevel, classify
+from agent.modules.tools.permissions.risk import RiskLevel
 from agent.modules.tools.decorators import register_tool
 from agent.modules.tools.domain import ToolCapability, ToolCategory
 

@@ -165,12 +165,13 @@ async def test_concurrent_calls_keep_sdk_clients_and_arguments_isolated(streamed
 async def test_normalized_calls_pass_batch_validation_and_execute(streamed_model, tmp_path, isolated_container, monkeypatch):
     service = CodingService(tmp_path / "runtime")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     for name in ("README.md", "AGENTS.md"):
         (workspace / name).write_text(f"Contents of {name}", encoding="utf-8")
     context = InvocationContext("default", str(workspace), "stream-batch")
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context",
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context",
                         lambda runtime: replace(context, tool_call_id=runtime.tool_call_id))
     tools = [make_coding_tool("read"), make_coding_tool("list_dir")]
     model = streamed_model(tool_events("done")).bind_tools(tools)

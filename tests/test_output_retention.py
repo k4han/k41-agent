@@ -40,6 +40,7 @@ def output_environment(tmp_path, isolated_container, monkeypatch, request):
     workspace.mkdir()
     service = CodingService(tmp_path / "application")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     context = InvocationContext("default", str(workspace), "conversation", backend=request.param, locator="sandbox")
     worker = None
     if request.param != "local":
@@ -72,6 +73,26 @@ def python_command(source):
     if os.name == "nt":
         return f'& "{sys.executable}" -c "{argument}"'
     return f"{shlex.quote(sys.executable)} -c {shlex.quote(argument)}"
+
+
+@pytest.mark.asyncio
+async def test_shared_authorization_and_output_retention_do_not_need_coding_service(isolated_container, tmp_path):
+    from agent.modules.tools.permissions.authorization import authorize_tool
+
+    runtime = SimpleNamespace(
+        context={"working_dir": str(tmp_path), "permission_mode": "ask"},
+        config={"configurable": {"thread_id": "shared-runtime"}},
+        state={},
+        tool_call_id="call",
+    )
+    authorize_tool(runtime, "get_current_time", "*")
+    payload = "x" * (MAX_MODEL_BYTES + 1)
+    message = ToolMessage(content=payload, name="test_output", tool_call_id="call")
+    retained = await output_retention.retain_message(message, runtime)
+
+    [path] = retained.additional_kwargs["output_retention"]["output_paths"]
+    assert (tmp_path / path).read_text(encoding="utf-8") == payload
+    assert isolated_container._coding_service is None
 
 
 @pytest.mark.asyncio
@@ -290,7 +311,7 @@ def test_retention_quota_and_cleanup_protect_active_output_and_unmanaged_files(t
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     context = InvocationContext("default", str(workspace), "thread")
-    monkeypatch.setattr("agent.modules.tools.coding.storage.MAX_STORED_BYTES", 4096)
+    monkeypatch.setattr("agent.modules.tools.runtime.storage.MAX_STORED_BYTES", 4096)
     result = store.bound(ToolResult(content="\U0001f600" * 20000), context)
     retained = workspace / result.output_paths[0]
     assert retained.stat().st_size <= 4096 and result.capture_truncated
@@ -340,6 +361,7 @@ async def test_lazy_storage_sync_and_scratchpad_survive_reset_after_restart(tmp_
     assert (root / note.relative_to(target)).exists()
     reloaded = CodingService(tmp_path / "records")
     isolated_container._coding_service = reloaded
+    isolated_container._tool_runtime = reloaded.runtime
     await clear_conversation_storage("conversation")
     assert note.exists() and (root / note.relative_to(target)).exists()
     assert other.exists() and old_note.exists() and legacy.exists() and unknown.exists()
@@ -420,8 +442,7 @@ def test_retired_tool_does_not_expand_allowlist(isolated_container):
 async def test_automatic_output_reader_cannot_read_project_source(output_environment, monkeypatch):
     service, context, workspace, _ = output_environment
     (workspace / "source.py").write_text("private source", encoding="utf-8")
-    import agent.modules.tools.coding.adapter as adapter
-    monkeypatch.setattr(adapter, "invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     tool = make_coding_tool("read", retained_only=True)
     result = await tool.coroutine(runtime=SimpleNamespace(tool_call_id=None), path="source.py")
     assert "only read retained" in result

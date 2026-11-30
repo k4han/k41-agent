@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from agent.modules.projects import service as catalog
 from agent.modules.projects.models import ProjectSkillOverride
 from agent.modules.projects.workspaces import ProjectWorkspaceError, get_project_workspace_service
-from agent.modules.skills.sources import SkillOverrides, skill_override_key
+from agent.modules.skills import SkillOverrides, skill_override_key
 from agent.modules.workspaces import WorkspaceBinding, WorkspaceUnavailableError
 from agent.shared.infrastructure.revisions import SKILLS_REVISION, bump_revision
 
@@ -55,7 +55,7 @@ async def _inventory(project_id: int):
 
 
 async def list_project_skills(project_id: int) -> dict:
-    from agent.modules.skills.packages import apply_skill_overrides
+    from agent.modules.skills import apply_skill_overrides
 
     packages, scan_error = await _inventory(project_id)
     overrides = await get_skill_overrides(project_id)

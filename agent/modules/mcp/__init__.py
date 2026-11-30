@@ -12,6 +12,7 @@ from agent.modules.mcp.catalog import (
     PopularMcpEnvField,
     PopularMcpServer,
 )
+from agent.modules.mcp.client import prefixed_tool_name
 from agent.modules.mcp.models import (
     MCPServerConfig,
     MCPServerStatus,
@@ -124,6 +125,7 @@ __all__ = [
     "PopularMcpServer",
     "migrate_mcp_tables",
     "parse_mcp_server_key",
+    "prefixed_tool_name",
     "reload_mcp_service",
     "list_agent_mcp_installs",
     "list_agent_mcp_server_names",

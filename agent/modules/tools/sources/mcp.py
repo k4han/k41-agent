@@ -38,30 +38,41 @@ class McpToolSource:
         self._descriptors = None
         return await self.aload()
 
+    async def load_servers(
+        self, server_names: frozenset[str] | None,
+    ) -> tuple[list[ToolDescriptor], frozenset[str]]:
+        tool_sets = await self._service.get_tool_sets(server_names)
+        descriptors = [
+            descriptor for server, tools in tool_sets.items() if tools is not None
+            for descriptor in self._describe(tools, server)
+        ]
+        return descriptors, frozenset(server for server, tools in tool_sets.items() if tools is None)
+
     async def _build(self) -> list[ToolDescriptor]:
+        if callable(getattr(self._service, "get_tool_sets", None)):
+            descriptors, _ = await self.load_servers(None)
+            return descriptors
         # local import to avoid loading MCP machinery during built-in setup
         from agent.modules.mcp import get_all_mcp_tools
 
         tools = await self._service.get_all_tools() if self._service is not None else await get_all_mcp_tools()
+        return self._describe(tools)
 
+    @staticmethod
+    def _describe(tools: list[BaseTool], server: str | None = None) -> list[ToolDescriptor]:
         descriptors: list[ToolDescriptor] = []
-        seen_ids: set[str] = set()
         for raw_tool in tools:
             if not isinstance(raw_tool, BaseTool):
                 continue
             tool_name = raw_tool.name
-            server_name = _extract_server_name(tool_name)
+            server_name = server or _extract_server_name(tool_name)
             desc_id = f"{ToolSource.MCP.value}.{server_name}.{tool_name}"
-            if desc_id in seen_ids:
-                continue
-            seen_ids.add(desc_id)
             apply_default_middleware(raw_tool)
             metadata = raw_tool.metadata or {}
             annotations = metadata.get("annotations", metadata) or {}
             if not isinstance(annotations, dict):
                 annotations = annotations.model_dump()
             risk = RiskLevel.SAFE if annotations.get("readOnlyHint") is True else RiskLevel.DANGEROUS
-            raw_tool.metadata = {**metadata, "permission_risk": risk}
             descriptors.append(
                 ToolDescriptor(
                     id=desc_id,
@@ -72,6 +83,7 @@ class McpToolSource:
                     tool=raw_tool,
                     tags=frozenset({"mcp", server_name}),
                     args_schema=getattr(raw_tool, "args_schema", None),
+                    server_name=server_name,
                 )
             )
         return descriptors
@@ -93,4 +105,8 @@ def _extract_server_name(tool_name: str) -> str:
     return "unknown"
 
 
-__all__ = ["MCP_TOOL_PREFIX", "McpToolSource"]
+def mcp_server_name(descriptor: ToolDescriptor) -> str:
+    return descriptor.server_name or _extract_server_name(descriptor.name)
+
+
+__all__ = ["MCP_TOOL_PREFIX", "McpToolSource", "mcp_server_name"]

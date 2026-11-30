@@ -387,15 +387,15 @@ class AcpTurn:
                 self.client.respond_permission(request.rpc_id, CANCELLED_OUTCOME)
                 return True
             if option.get("kind") == "allow_always":
-                from agent.modules.tools import Permissions
+                from agent.modules.tools import permissions
                 from agent.modules.tools import acp_operations
-                from agent.modules.tools import get_coding_service
                 from agent.modules.tools import atomic_json
                 context = self.permission_context
+                authority = permissions.get_permissions()
                 for action, resource, _ in acp_operations(request.tool_call, context.workspace):
-                    key = Permissions.grant_key(context, action, resource, {"arguments": request.tool_call.get("rawInput")})
+                    key = authority.grant_key(context, action, resource, {"arguments": request.tool_call.get("rawInput")})
                     self.native_grants.add(key[:32])
-                    path = get_coding_service().storage.owner_dir(context) / f"{key[:32]}.grant"
+                    path = authority.grant_path(context, key)
                     atomic_json(path, {"action": action, "resource": resource, "key": key})
             option_id = _select_automatic_option(request.options, _ALLOW_KINDS)
             if option_id is None:

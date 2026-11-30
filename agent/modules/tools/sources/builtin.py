@@ -1,8 +1,6 @@
 """Built-in tool source.
 
-Walks the configured tool packages, imports every submodule (so that any
-``@register_tool`` decorators run), then converts their attached metadata
-into ``ToolDescriptor`` instances.
+Walks the configured tool packages and collects the registered descriptors.
 """
 
 from __future__ import annotations
@@ -14,15 +12,8 @@ from collections.abc import Iterable
 
 from langchain_core.tools import BaseTool
 
-from agent.modules.tools.decorators import (
-    META_ATTR,
-    ToolRegistration,
-)
-from agent.modules.tools.domain import (
-    ToolCategory,
-    ToolDescriptor,
-    ToolSource,
-)
+from agent.modules.tools.decorators import registered_descriptor
+from agent.modules.tools.domain import ToolDescriptor
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +33,7 @@ class BuiltinToolSource:
 
     def load(self) -> list[ToolDescriptor]:
         if self._descriptors is None:
-            tagged = self._discover_tagged_tools()
-            self._descriptors = self._build_descriptors(tagged)
+            self._descriptors = self._discover_descriptors()
         return list(self._descriptors)
 
     async def aload(self) -> list[ToolDescriptor]:
@@ -54,15 +44,13 @@ class BuiltinToolSource:
         self._descriptors = None
         return self.load()
 
-    def _discover_tagged_tools(
-        self,
-    ) -> list[tuple[BaseTool, ToolRegistration]]:
+    def _discover_descriptors(self) -> list[ToolDescriptor]:
         """Walk configured packages and collect every BaseTool that was
         marked by ``@register_tool``.
 
         Module attributes remain discoverable even when imports are cached.
         """
-        found: dict[int, tuple[BaseTool, ToolRegistration]] = {}
+        found: dict[int, ToolDescriptor] = {}
         for pkg_name in self._packages:
             try:
                 pkg = importlib.import_module(pkg_name)
@@ -82,49 +70,9 @@ class BuiltinToolSource:
                     obj = getattr(module, attr_name, None)
                     if not isinstance(obj, BaseTool):
                         continue
-                    meta = getattr(obj, META_ATTR, None)
-                    if not isinstance(meta, ToolRegistration):
-                        continue
-                    found.setdefault(id(obj), (obj, meta))
+                    if descriptor := registered_descriptor(obj):
+                        found.setdefault(id(descriptor), descriptor)
         return list(found.values())
-
-    @staticmethod
-    def _build_descriptors(
-        pending: Iterable[tuple[BaseTool, ToolRegistration]],
-    ) -> list[ToolDescriptor]:
-        out: list[ToolDescriptor] = []
-        seen_ids: set[str] = set()
-        for tool_obj, meta in pending:
-            tool_name = getattr(tool_obj, "name", None) or str(tool_obj)
-            category: ToolCategory = meta.category
-            desc_id = meta.explicit_id or (
-                f"{ToolSource.BUILTIN.value}.{category.value}.{tool_name}"
-            )
-            if desc_id in seen_ids:
-                logger.debug("Skipping duplicate tool id %s", desc_id)
-                continue
-            seen_ids.add(desc_id)
-            out.append(
-                ToolDescriptor(
-                    id=desc_id,
-                    name=tool_name,
-                    description=getattr(tool_obj, "description", "") or "",
-                    source=ToolSource.BUILTIN,
-                    category=category,
-                    tool=tool_obj,
-                    risk=meta.risk, self_authorizing=meta.self_authorizing,
-                    may_interrupt=meta.may_interrupt, prepare_permissions=meta.prepare_permissions,
-                    capabilities=meta.capabilities,
-                    tags=meta.tags,
-                    version=meta.version,
-                    args_schema=getattr(tool_obj, "args_schema", None),
-                    config_schema=meta.config_schema,
-                    default_config=meta.default_config,
-                    factory=meta.factory,
-                    config_normalizer=meta.config_normalizer,
-                )
-            )
-        return out
 
 
 __all__ = ["BuiltinToolSource", "DEFAULT_BUILTIN_PACKAGES"]

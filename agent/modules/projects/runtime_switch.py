@@ -149,9 +149,9 @@ class WorkspaceRuntimeSwitcher:
                           for job in (*coding.processes.jobs.values(), *coding.processes.retiring_jobs.values())):
             raise ProjectWorkspaceError("Stop running workspace processes before switching backends.", "workspace_busy")
         if ref.backend != "local":
-            from agent.modules.tools import get_coding_service
+            from agent.modules.tools import runtime as tool_runtime
             try:
-                busy = await get_coding_service(self.service.container).remote.workspace_processes(ref)
+                busy = await tool_runtime.get_tool_runtime(self.service.container).remote.workspace_processes(ref)
             except Exception as exc:
                 raise ProjectWorkspaceError("Cannot verify sandbox process state. The current runtime has been retained.", "workspace_busy") from exc
             if busy:
@@ -487,11 +487,9 @@ class WorkspaceRuntimeSwitcher:
                     if not loader:
                         raise ValueError("The backend does not support runtime retirement.")
                     await call_workspace_backend_loader(ref.backend, loader, ref, in_thread=ref.backend == "daytona")
-                coding = self.service.container._coding_service
-                if coding:
-                    for key in tuple(coding.remote.clients):
-                        if key[:2] == (ref.backend, ref.locator):
-                            coding.remote.clients.pop(key, None)
+                tool_runtime = self.service.container._tool_runtime
+                if tool_runtime is not None:
+                    tool_runtime.remote.forget(ref.backend, ref.locator)
             except Exception as exc:
                 remaining.append(item)
                 errors.append(str(exc))

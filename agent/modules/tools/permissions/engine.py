@@ -8,9 +8,10 @@ import os
 import logging
 from typing import Any
 
-from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionResume
-from agent.modules.tools.coding.paths import PathPermissions
-from agent.modules.tools.coding.storage import OutputStore, atomic_json, digest
+from agent.modules.tools.permissions.models import PermissionResume
+from agent.modules.tools.runtime.contracts import CodingError, InvocationContext
+from agent.modules.tools.runtime.paths import PathPermissions
+from agent.modules.tools.runtime.storage import OutputStore, atomic_json, digest
 
 from .risk import ALWAYS_CONFIRM, RiskLevel, classify, decide
 
@@ -60,7 +61,7 @@ class Permissions(PathPermissions):
         if effect == "allow":
             return
         grant_key = self.grant_key(context, action, resource, metadata)
-        grant_path = self.storage.owner_dir(context) / f"{grant_key[:32]}.grant"
+        grant_path = self.grant_path(context, grant_key)
         once_path = self.storage.owner_dir(context) / f"{digest(context.message_id + context.tool_call_id + grant_key)[:32]}.once"
         if grant_path.is_file() or (context.tool_call_id and once_path.is_file()):
             return
@@ -102,6 +103,18 @@ class Permissions(PathPermissions):
                                [rule.model_dump() for rule in context.permission_rules]], sort_keys=True)
         return digest(identity)
 
+    def grant_path(self, context: InvocationContext, key: str):
+        return self.storage.owner_dir(context) / f"{key[:32]}.grant"
+
+    def granted_keys(self, context: InvocationContext) -> frozenset[str]:
+        return frozenset(path.stem for path in self.storage.owner_dir(context).glob("*.grant"))
+
     @staticmethod
     def normalize_resource(context: InvocationContext, resource: str) -> str:
         return (os.path.normcase(resource) if context.backend == "local" else resource).replace("\\", "/")
+
+
+def get_permissions(container=None) -> Permissions:
+    from agent.modules.tools.runtime.services import get_tool_runtime
+
+    return get_tool_runtime(container).permissions

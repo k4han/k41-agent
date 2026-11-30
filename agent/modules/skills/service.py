@@ -44,8 +44,8 @@ class SkillsService:
         return skills
 
     async def _project_packages(self, workspace, repository_dir, thread_id):
-        from agent.modules.projects.skill_overrides import resolve_skill_overrides
-        from agent.modules.skills.packages import apply_skill_overrides
+        from agent.modules.projects import resolve_skill_overrides
+        from agent.modules.skills import apply_skill_overrides
 
         binding, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
         if binding is None:

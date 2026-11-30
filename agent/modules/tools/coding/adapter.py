@@ -1,6 +1,5 @@
 """LangChain adapter preserving structured artifacts and error status."""
 
-import os
 from dataclasses import replace
 from typing import Annotated, Any
 
@@ -9,12 +8,14 @@ from langchain_core.tools import InjectedToolArg, StructuredTool
 from langgraph.prebuilt import ToolRuntime
 from pydantic import Field, create_model
 
-from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, PermissionRule, ToolDefinition, ToolResult
+from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, ToolDefinition, ToolResult
 from agent.modules.tools.coding.schemas import (EditInput, ExecInput, GlobInput, GrepInput, ListInput,
     ProcessInput, ProcessReadInput, ProcessWriteInput, ReadInput, WriteInput)
 from agent.modules.tools.coding.service import get_coding_service
-from agent.modules.tools.coding.storage import bounded_text
-from agent.modules.tools.runtime.context import get_context_value, get_thread_id
+from agent.modules.tools.runtime.storage import bounded_text
+from agent.modules.tools.runtime.context import get_context_value
+from agent.modules.tools.runtime.invocation import get_workspace, resolve_invocation_context, runtime_skill_overrides
+from agent.modules.tools.runtime.invocation import invocation_context as invocation_context
 
 
 SCHEMAS = {"bash": ExecInput, "read_process_output": ProcessReadInput,
@@ -42,45 +43,6 @@ TARGET_NOTE = (
 TARGET_DESCRIPTION = "ID of an auxiliary machine created in this conversation. Omit for the main workspace."
 
 
-def invocation_context(runtime: Any, *, skill_overrides=None) -> InvocationContext:
-    from agent.modules.tools.builtin.workspace import get_workspace
-    from agent.modules.agents import get_catalog_service
-    from agent.shared.config.service import get_config_service
-
-    from agent.modules.tools.permissions.modes import resolve_mode
-
-    raw = getattr(runtime, "context", None)
-    workspace = get_workspace(runtime)
-    agent_name = get_context_value(raw, "agent_name", "default")
-    agent = get_catalog_service().get_agent(agent_name)
-    rules = get_config_service().get("tools.permissions", []) or []
-    if agent is not None and getattr(agent, "tool_permissions", None) is not None:
-        rules = agent.tool_permissions
-    configurable = (getattr(runtime, "config", None) or {}).get("configurable", {})
-    root = os.path.realpath(workspace.locator) if workspace.backend == "local" else str(workspace.metadata.get("root") or "")
-    from agent.modules.skills import get_skill_packages
-    packages = get_skill_packages()
-    state = getattr(runtime, "state", None) or {}
-    active = [item for item in state.get("active_skills", {}).values()
-              if packages.authorize_active(item, workspace=workspace, agent_name=agent_name,
-                                           allowed_names=get_context_value(raw, "allowed_skill_names", None),
-                                           overrides=skill_overrides)]
-    skill_roots = tuple(item["skill_root"] for item in active)
-    skill_environment = tuple((item["environment_variable"], item["skill_root"]) for item in active if item.get("environment_variable"))
-    if len(active) == 1:
-        skill_environment += (("K41_SKILL_ROOT", active[0]["skill_root"]),)
-    return InvocationContext(agent_name=agent_name, workspace=root,
-        backend=workspace.backend, locator=workspace.locator,
-        thread_id=get_thread_id(getattr(runtime, "config", None)) or "",
-        message_id=str(configurable.get("coding_message_id", "")),
-        tool_call_id=str(getattr(runtime, "tool_call_id", "") or ""),
-        approval_supported=bool(get_context_value(raw, "approval_supported", configurable.get("approval_supported", False))),
-        permission_mode=resolve_mode(get_context_value(raw, "permission_mode", None), agent, get_config_service()),
-        permission_rules=tuple(PermissionRule.model_validate(rule) for rule in rules),
-        skill_roots=skill_roots, skill_environment=skill_environment,
-        skill_cache_root=str(packages.cache_root) if workspace.backend == "local" else "")
-
-
 def apply_target(context: InvocationContext, target: Any) -> InvocationContext:
     """Point an invocation at an auxiliary machine, outside project and skill state."""
     if not target.auxiliary:
@@ -88,24 +50,6 @@ def apply_target(context: InvocationContext, target: Any) -> InvocationContext:
     return replace(context, backend=target.backend, locator=target.locator, workspace=target.root,
                    auxiliary=True, skill_roots=(), skill_environment=(), skill_cache_root="",
                    project_id=None, project_workspace_id=None, runtime_generation=None)
-
-
-async def _runtime_skill_overrides(runtime: Any):
-    if not (getattr(runtime, "state", None) or {}).get("active_skills"):
-        return {}
-    from agent.modules.projects.skill_overrides import resolve_skill_overrides
-    from agent.modules.tools.builtin.workspace import get_workspace
-
-    _, overrides = await resolve_skill_overrides(get_workspace(runtime), thread_id=get_thread_id(runtime.config))
-    return overrides
-
-
-async def resolve_invocation_context(runtime: Any, *, skill_overrides=None) -> InvocationContext:
-    if skill_overrides is None:
-        skill_overrides = await _runtime_skill_overrides(runtime)
-    if not skill_overrides:
-        return invocation_context(runtime)
-    return invocation_context(runtime, skill_overrides=skill_overrides)
 
 
 async def targeted_context(runtime: Any, target: str | None, *, skill_overrides=None) -> InvocationContext:
@@ -144,6 +88,9 @@ def _target_hints(name: str, result: ToolResult, target: str | None) -> ToolResu
 class CodingStructuredTool(StructuredTool):
     """Validate model input independently of graph-injected runtime values."""
 
+    coding_definition: ToolDefinition | None = Field(default=None, exclude=True, repr=False)
+    coding_targeted: bool = Field(default=False, exclude=True)
+
     def _parse_input(self, tool_input, tool_call_id):
         if isinstance(tool_input, dict):
             payload = dict(tool_input)
@@ -175,20 +122,27 @@ def coding_message_for_model(message: ToolMessage) -> ToolMessage:
 
 
 async def prepare_tool_batch(tools, calls, runtime, *, dispatched=None) -> ToolResult | None:
-    """Translate graph calls into coding invocations without exposing storage."""
+    """Prepare coding tools for callers without a workflow run catalog."""
+    from agent.modules.tools.execution import select_tool_calls
+
+    planned = select_tool_calls(tools, calls, dispatched or {})
+    return await prepare_coding_calls(
+        [(call, tool) for call, tool in planned if getattr(tool, "coding_definition", None) is not None],
+        runtime,
+    )
+
+
+async def prepare_coding_calls(planned, runtime) -> ToolResult | None:
+    """Translate selected calls into coding invocations without exposing storage."""
+    if not planned:
+        return None
     from types import SimpleNamespace
 
-    by_name = {tool.name: tool for tool in tools}
-    dispatched = dispatched or {}
-    planned = [(call, dispatched.get(call.get("id"), by_name.get(call["name"]))) for call in calls]
-    if not any(getattr(tool, "coding_definition", None) for _, tool in planned):
-        return None
     service = get_coding_service()
     invocations = []
     try:
         state = getattr(runtime, "state", None) or {}
-        from agent.modules.tools.builtin.workspace import get_workspace
-        overrides = await _runtime_skill_overrides(runtime)
+        overrides = await runtime_skill_overrides(runtime)
         if state.get("active_skills") and get_workspace(runtime).backend != "local":
             from agent.modules.skills import get_skill_packages
             from agent.modules.tools.runtime.context import ToolContext
@@ -203,15 +157,13 @@ async def prepare_tool_batch(tools, calls, runtime, *, dispatched=None) -> ToolR
                                                          thread_id=tool_context.thread_id or "")
             state["active_skills"] = active
         for call, tool in planned:
-            definition = getattr(tool, "coding_definition", None)
-            if definition is not None:
-                args = dict(call["args"] or {})
-                target = args.pop("target", None) if getattr(tool, "coding_targeted", False) else None
-                context = await targeted_context(SimpleNamespace(
-                    context=runtime.context, state=runtime.state,
-                    config=runtime.config, tool_call_id=call["id"],
-                ), target, skill_overrides=overrides)
-                invocations.append(CodingInvocation(definition, args, context))
+            args = dict(call["args"] or {})
+            target = args.pop("target", None) if getattr(tool, "coding_targeted", False) else None
+            context = await targeted_context(SimpleNamespace(
+                context=runtime.context, state=runtime.state,
+                config=runtime.config, tool_call_id=call["id"],
+            ), target, skill_overrides=overrides)
+            invocations.append(CodingInvocation(tool.coding_definition, args, context))
     except (CodingError, ValueError, OSError) as exc:
         result = service.failure(exc)
         result.data["batch_stopped_before_execution"] = True
@@ -272,11 +224,7 @@ def make_coding_tool(name: str, *, retained_only: bool = False, targeted: bool =
     tool = CodingStructuredTool.from_function(name=name, description=description, coroutine=invoke,
                                        args_schema=targeted_schema(name) if targeted else SCHEMAS[name],
                                        infer_schema=False)
-    from agent.modules.tools.permissions.risk import RiskLevel
-    tool.metadata = {**(tool.metadata or {}), "permission_self_authorizing": True,
-                     "parallel_safe": name in {"read", "list_dir", "glob", "grep"},
-                     "permission_may_interrupt": False,
-                     "permission_risk": RiskLevel.MUTATING if name in {"bash", "edit", "write", "stop_process", "write_process_input"} else RiskLevel.SAFE}
-    object.__setattr__(tool, "coding_definition", definition)
-    object.__setattr__(tool, "coding_targeted", targeted)
+    tool.metadata = {**(tool.metadata or {}), "parallel_safe": name in {"read", "list_dir", "glob", "grep"}}
+    tool.coding_definition = definition
+    tool.coding_targeted = targeted
     return tool

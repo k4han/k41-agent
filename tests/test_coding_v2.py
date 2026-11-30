@@ -30,6 +30,7 @@ def coding(tmp_path, isolated_container):
     workspace.mkdir()
     service = CodingService(tmp_path / "output")
     isolated_container._coding_service = service
+    isolated_container._tool_runtime = service.runtime
     context = InvocationContext("default", str(workspace), "thread-1")
     return service, context, workspace
 
@@ -435,7 +436,7 @@ async def test_large_mutation_diff_bounds_ui_without_inflating_model_content(cod
 @pytest.mark.parametrize("as_tool_call", [False, True])
 async def test_direct_tool_invocation_without_runtime_call_id_excludes_diff(coding, monkeypatch, as_tool_call):
     service, context, workspace = coding
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     args = {"path": "direct.txt", "content": "submitted-content\n", "runtime": SimpleNamespace(tool_call_id=None)}
     tool = make_coding_tool("write")
     payload = {"type": "tool_call", "name": tool.name, "id": "direct-call", "args": args} if as_tool_call else args
@@ -793,7 +794,7 @@ async def test_output_cursors_preserve_utf8_and_all_retained_lines(coding):
 @pytest.mark.asyncio
 async def test_bash_nonzero_exit_sets_tool_message_error(coding, monkeypatch):
     service, context, _ = coding
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.invocation_context", lambda runtime: context)
+    monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     runtime = SimpleNamespace(tool_call_id="failed-command")
     message = await make_coding_tool("bash").coroutine(
         runtime=runtime, command=python_command("import sys; print('failure detail'); sys.exit(2)"),

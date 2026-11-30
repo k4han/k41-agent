@@ -15,19 +15,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent.modules.tools.decorators import register_tool
 from agent.modules.tools.domain import ToolCategory, ToolDescriptor, ToolSource
+from agent.modules.tools.middleware import apply_default_middleware
 from agent.modules.tools.permissions.risk import RiskLevel
-from agent.modules.tools.policy import DISCOVERY_TOOL_NAMES
-from agent.modules.tools.resolver import discovery_catalog
+from agent.modules.tools.execution import resolve_dispatched_calls as resolve_dispatched_calls
+from agent.modules.tools.resolver import AgentToolCatalog
 from agent.modules.tools.result import ToolError, ToolErrorCode
 from agent.modules.tools.runtime.context import ToolContext
-from agent.modules.tools.sources.mcp import _extract_server_name
+from agent.modules.tools.sources.mcp import mcp_server_name
 
 logger = logging.getLogger(__name__)
 
 
 def _group(descriptor: ToolDescriptor) -> str:
     if descriptor.source == ToolSource.MCP:
-        return "mcp:" + _extract_server_name(descriptor.name)
+        return "mcp:" + mcp_server_name(descriptor)
     if descriptor.category == ToolCategory.UTILITY:
         return descriptor.name
     return descriptor.category.value
@@ -128,23 +129,37 @@ class SearchToolsInput(BaseModel):
     )
 
 
-@register_tool(category=ToolCategory.UTILITY, risk=RiskLevel.SAFE, may_interrupt=False)
-@tool(args_schema=SearchToolsInput, response_format="content_and_artifact")
-async def search_tools(
-    query: str, runtime: Annotated[ToolRuntime[Any, Any], InjectedToolArg]
-) -> tuple[str, dict]:
-    """Find on-demand tools by task, group, or exact name. Returns usage and input schemas.
+def _search_tool(
+    catalog: AgentToolCatalog | None = None, deferred: dict[str, ToolDescriptor] | None = None,
+):
+    @tool(args_schema=SearchToolsInput, response_format="content_and_artifact")
+    async def search_tools(
+        query: str, runtime: Annotated[ToolRuntime[Any, Any], InjectedToolArg],
+    ) -> tuple[str, dict]:
+        """Find on-demand tools by task, group, or exact name. Returns usage and input schemas.
 
-    Call execute_tool with the returned name and a JSON arguments object to use a tool.
-    """
-    catalog = discovery_catalog(runtime.tools)
-    if catalog is None:
-        raise ToolError(
-            ToolErrorCode.PERMISSION_DENIED,
-            "Tool discovery is disabled for this agent.",
-        )
+        Call execute_tool with the returned name and a JSON arguments object to use a tool.
+        """
+        if catalog is None:
+            raise ToolError(ToolErrorCode.PERMISSION_DENIED, "Tool discovery is disabled for this agent.")
+        available = deferred
+        if available is None:
+            ctx = ToolContext.from_runtime(runtime)
+            available = catalog.deferred_for_run(ctx.workspace_or_dir, runtime.config)
+        return await _search(query, runtime, catalog, available)
+
+    return search_tools
+
+
+search_tools = register_tool(category=ToolCategory.UTILITY, risk=RiskLevel.SAFE, may_interrupt=False)(_search_tool())
+
+
+def bind_search_tools(catalog: AgentToolCatalog, deferred: dict[str, ToolDescriptor] | None = None):
+    return apply_default_middleware(_search_tool(catalog, deferred))
+
+
+async def _search(query, runtime, catalog: AgentToolCatalog, deferred: dict[str, ToolDescriptor]):
     ctx = ToolContext.from_runtime(runtime)
-    deferred = catalog.deferred_for_run(ctx.workspace_or_dir, runtime.config)
     matches = await _matching_tools(query, deferred)
     definitions = []
     for descriptor in sorted(matches, key=lambda d: d.name):
@@ -202,49 +217,3 @@ def execute_tool(tool_name: str, arguments: dict[str, Any]) -> str:
         ToolErrorCode.PERMISSION_DENIED,
         "Tool dispatch requires an enabled agent workflow.",
     )
-
-
-def resolve_dispatched_calls(calls, tools, workspace, config, *, restored_ids=frozenset()):
-    """Translate wrapper calls without making their targets directly callable."""
-    direct = {item.name: item for item in tools}
-    catalog = discovery_catalog(tools)
-    if catalog is None or "execute_tool" not in direct:
-        raise ToolError(
-            ToolErrorCode.PERMISSION_DENIED, "Tool dispatch is disabled for this agent."
-        )
-    call_ids = [call.get("id") for call in calls]
-    if not all(call_ids) or len(set(call_ids)) != len(call_ids):
-        raise ToolError(
-            ToolErrorCode.INVALID_INPUT, "Each tool call needs a distinct, nonempty ID."
-        )
-    deferred = catalog.deferred_for_run(workspace, config)
-    effective = []
-    targets = {}
-    for call in calls:
-        if call["name"] != "execute_tool":
-            if call["name"] not in direct and call["id"] not in restored_ids:
-                raise ToolError(
-                    ToolErrorCode.PERMISSION_DENIED,
-                    f"Tool '{call['name']}' is unavailable for direct calls.",
-                )
-            effective.append(call)
-            continue
-        request = ExecuteToolInput.model_validate(call["args"])
-        name = request.tool_name
-        if name in DISCOVERY_TOOL_NAMES:
-            raise ToolError(
-                ToolErrorCode.INVALID_INPUT,
-                "Discovery tools cannot be dispatched recursively.",
-            )
-        if name in deferred:
-            target = catalog.materialize(name)
-        elif name in direct and name in catalog.preloaded:
-            target = direct[name]
-        else:
-            raise ToolError(
-                ToolErrorCode.PERMISSION_DENIED,
-                f"Tool '{name}' is unavailable to this agent.",
-            )
-        targets[call["id"]] = target
-        effective.append({**call, "name": name, "args": request.arguments})
-    return effective, targets

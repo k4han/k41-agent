@@ -1,7 +1,7 @@
 """Decorator-based registration for built-in tools.
 
-Applying ``@register_tool`` attaches metadata to a ``BaseTool`` instance.
-``BuiltinToolSource`` discovers those instances directly from their modules.
+Applying ``@register_tool`` defines a descriptor for the module's tool instance.
+``BuiltinToolSource`` discovers the descriptors directly from those modules.
 
 Tools live as the result of the LangChain ``@tool`` decorator (or
 ``StructuredTool.from_function``), so this decorator must operate on the
@@ -10,10 +10,7 @@ Tools live as the result of the LangChain ``@tool`` decorator (or
 
 from __future__ import annotations
 
-from agent.modules.tools.permissions.risk import RiskLevel
-
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 
 from langchain_core.tools import BaseTool
 
@@ -23,29 +20,19 @@ from agent.modules.tools.domain import (
     ToolConfigSchema,
     ToolConfigValue,
     ToolConfigNormalizer,
+    ToolDescriptor,
     ToolFactory,
+    ToolSource,
 )
+from agent.modules.tools.permissions.risk import RiskLevel
 
 META_ATTR = "__k41_tool_meta__"
+ToolRegistration = ToolDescriptor
 
 
-@dataclass(frozen=True)
-class ToolRegistration:
-    """Metadata captured by ``@register_tool`` before a descriptor is built."""
-
-    category: ToolCategory
-    capabilities: frozenset[ToolCapability]
-    tags: frozenset[str]
-    explicit_id: str | None
-    version: str
-    config_schema: ToolConfigSchema | None
-    default_config: dict[str, ToolConfigValue]
-    factory: ToolFactory | None
-    config_normalizer: ToolConfigNormalizer | None
-    risk: RiskLevel | None = None
-    self_authorizing: bool = False
-    may_interrupt: bool | None = None
-    prepare_permissions: Callable | None = None
+def registered_descriptor(tool: BaseTool) -> ToolDescriptor | None:
+    descriptor = getattr(tool, META_ATTR, None)
+    return descriptor if isinstance(descriptor, ToolDescriptor) else None
 
 
 def register_tool(
@@ -82,19 +69,24 @@ def register_tool(
             ToolCapability.WRITE_FS, ToolCapability.EXEC_SHELL, ToolCapability.MUTATES_STATE,
         }):
             raise ValueError(f"Safe tool {tool_obj.name!r} declares mutating capabilities.")
-        meta = ToolRegistration(
+        descriptor = ToolDescriptor(
+            id=id or f"builtin.{category.value}.{tool_obj.name}",
+            name=tool_obj.name,
+            description=tool_obj.description,
+            source=ToolSource.BUILTIN,
+            tool=tool_obj,
             category=category, risk=risk, self_authorizing=self_authorizing,
             may_interrupt=may_interrupt, prepare_permissions=prepare_permissions,
             capabilities=declared_capabilities,
             tags=frozenset(tags),
-            explicit_id=id,
             version=version,
+            args_schema=tool_obj.args_schema,
             config_schema=config_schema,
             default_config=dict(default_config or {}),
             factory=factory,
             config_normalizer=config_normalizer,
         )
-        setattr(tool_obj, META_ATTR, meta)
+        setattr(tool_obj, META_ATTR, descriptor)
         # local import to avoid circular dependency at module-import time
         from agent.modules.tools.middleware import apply_default_middleware
 
@@ -107,5 +99,6 @@ def register_tool(
 __all__ = [
     "META_ATTR",
     "ToolRegistration",
+    "registered_descriptor",
     "register_tool",
 ]

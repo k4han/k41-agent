@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from agent.modules.tools.coding.contracts import CodingError, InvocationContext, RuntimeResult as ToolResult
+from agent.modules.tools.runtime.contracts import CodingError, InvocationContext, RuntimeResult as ToolResult
 from agent.modules.tools.coding.names import FILE_TOOLS
-from agent.modules.tools.coding.paths import comparable_path
-from agent.modules.tools.coding.storage import digest
+from agent.modules.tools.runtime.paths import comparable_path
+from agent.modules.tools.runtime.storage import digest
 from agent.modules.tools.runtime.shell_guard import check_command_blocked
 
 

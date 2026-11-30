@@ -127,7 +127,7 @@ def virtual_generated_image_path(filename: str) -> str:
 
 def ensure_git_exclude(workspace_root: Path | str, pattern: str = f"{THREAD_STORAGE_MOUNT}/") -> None:
     """Ensure a pattern is excluded in .git/info/exclude if .git exists."""
-    from agent.modules.tools.coding.storage import ensure_workspace_exclude
+    from agent.modules.tools.runtime.storage import ensure_workspace_exclude
 
     if pattern == f"{THREAD_STORAGE_MOUNT}/":
         ensure_workspace_exclude(Path(workspace_root))
@@ -425,7 +425,7 @@ async def hydrate_workspace_storage_to_sandbox(
         source_root = ensure_workspace_storage_root(workspace_scope)
         if not source_root.is_dir():
             return
-        file_io = await get_workspace_file_io(ref, thread_id=thread_id)
+        await get_workspace_file_io(ref, thread_id=thread_id)
         for current_root, _dirs, files in managed_storage_walk(source_root):
             rel_dir = os.path.relpath(current_root, source_root)
             for filename in files:

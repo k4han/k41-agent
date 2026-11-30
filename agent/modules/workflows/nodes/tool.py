@@ -10,37 +10,25 @@ from langgraph.constants import CONFIG_KEY_CHECKPOINTER
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
 
-from agent.modules.tools import (
-    ASK_USER_INTERRUPT_TYPE,
-    ASK_USER_TOOL_NAME,
-    PLAN_MODE_TOOL_NAME,
-    PLAN_REVIEW_INTERRUPT_TYPE,
-    ToolResolver,
-    ToolError,
-    ToolErrorCode,
-    browser_batch_error,
-    get_runtime_context_value,
-    get_tool_by_name,
-    prepare_tool_batch,
-    retain_tool_messages,
-    resolve_dispatched_calls,
-)
-from agent.modules.workflows.run_config import WorkflowContext
+from agent.modules.tools import ToolError, ToolErrorCode, ToolResolver, browser_batch_error, get_tool_by_name
+from agent.modules.tools import ASK_USER_INTERRUPT_TYPE, ASK_USER_TOOL_NAME
+from agent.modules.tools import PLAN_MODE_TOOL_NAME, PLAN_REVIEW_INTERRUPT_TYPE
+from agent.modules.tools import execution
+from agent.modules.tools import permission_execution
+from agent.modules.tools import get_runtime_context_value as get_context_value
+from agent.modules.tools import retain_tool_messages
 from agent.modules.tools import coding_authorization_scope
+from agent.modules.workflows.run_config import WorkflowContext
 
 
 MAX_PARALLEL_TOOL_CALLS = 8
 
 
-def _execution_batches(calls, tools):
+def _execution_batches(planned):
     """Group explicitly independent reads; other calls form ordering barriers."""
-    parallel_names = {
-        tool.name for tool in tools
-        if (getattr(tool, "metadata", None) or {}).get("parallel_safe") is True
-    }
     batch = []
-    for call in calls:
-        if call.get("name") not in parallel_names:
+    for call, tool in planned:
+        if (getattr(tool, "metadata", None) or {}).get("parallel_safe") is not True:
             if batch:
                 yield batch
                 batch = []
@@ -170,12 +158,12 @@ async def tool_node(
     from langgraph.func import task
 
     logger = logging.getLogger(__name__)
-    allowed_tool_names = get_runtime_context_value(
+    allowed_tool_names = get_context_value(
         runtime.context,
         "allowed_tool_names",
         None,
     )
-    agent_name = get_runtime_context_value(
+    agent_name = get_context_value(
         runtime.context,
         "agent_name",
         "default",
@@ -212,19 +200,14 @@ async def tool_node(
     except Exception:
         pass
 
-    tools: list[BaseTool] = await ToolResolver().aresolve_for_agent(
-        agent_name,
-        override_tool_names=allowed_tool_names,
-    )
-    from agent.modules.tools import tools_for_run
-    tools = tools_for_run(tools, config)
-    workspace = get_runtime_context_value(runtime.context, "workspace", None)
+    workspace = get_context_value(runtime.context, "workspace", None)
     if workspace is None:
-        workspace = get_runtime_context_value(runtime.context, "working_dir", None)
-    if workspace is not None:
-        tools = ToolResolver().for_workspace(tools, workspace)
+        workspace = get_context_value(runtime.context, "working_dir", None)
+    run_tools = await ToolResolver().resolve_for_run(
+        agent_name, workspace=workspace, config=config, override_tool_names=allowed_tool_names,
+    )
     from agent.modules.workflows.decision_context import bind_decision_context_tool
-    tools = bind_decision_context_tool(tools, state)
+    tools = run_tools.direct = bind_decision_context_tool(run_tools.direct, state)
     pending_controls = {}
     for call_id, name in control_calls.items():
         if call_id in pending_ids and (not plan_handoff or name == PLAN_MODE_TOOL_NAME):
@@ -242,22 +225,17 @@ async def tool_node(
     cancel_reason = (
         "This tool call was cancelled because plan approval switched agents." if plan_handoff else ""
     )
-    batch_tools = [*tools, *targets.values()]
     original_active = state.get("active_skills", {})
     state = {**state, "active_skills": dict(original_active)}
     next_config = {**config, "configurable": dict(config.get("configurable", {}))}
+    planned = []
     with coding_authorization_scope():
         if calls:
             next_config["configurable"]["coding_message_id"] = str(getattr(state["messages"][-1], "id", "") or "")
         if calls and not cancel_reason:
-            from agent.modules.tools import prepare_permissions
             try:
-                if any(call["name"] == "execute_tool" for call in calls):
-                    calls, dispatched = resolve_dispatched_calls(
-                        calls, tools, workspace, config, restored_ids=targets.keys(),
-                    )
-                    targets.update(dispatched)
-                    batch_tools = [*tools, *targets.values()]
+                calls, dispatched = execution.resolve_dispatched_calls(calls, run_tools, restored_ids=targets.keys())
+                targets.update(dispatched)
                 control_error = _parallel_control_tool_error(calls)
                 if control_error:
                     return control_error
@@ -265,8 +243,12 @@ async def tool_node(
                 if browser_error:
                     return {"messages": [ToolMessage(content=browser_error, tool_call_id=call["id"],
                                                      name=call["name"], status="error") for call in calls]}
-                await prepare_permissions(batch_tools, calls, SimpleNamespace(
-                    context=runtime.context, state=state, config=next_config))
+                planned = execution.select_tool_calls(tools, calls, targets)
+                failure = await execution.prepare_tool_calls(
+                    planned,
+                    SimpleNamespace(context=runtime.context, state=state, config=next_config),
+                    describe=run_tools.descriptor,
+                )
             except (ToolError, ValueError, OSError, KeyError, TypeError) as exc:
                 if pending_controls and isinstance(exc, ToolError) and exc.code is ToolErrorCode.PERMISSION_DENIED:
                     cancel_reason = f"This tool call was cancelled after tool access changed: {exc}"
@@ -276,17 +258,12 @@ async def tool_node(
                     return {"messages": [ToolMessage(content=f"[error] {code}: Batch stopped before execution: {exc}",
                             artifact={"error": {"code": code, "message": str(exc)}, "batch_stopped_before_execution": True},
                             name=call["name"], tool_call_id=call["id"], status="error") for call in calls]}
-            if not cancel_reason:
-                failure = await prepare_tool_batch(tools, calls, SimpleNamespace(
-                    context=runtime.context, state=state, config=next_config,
-                ), dispatched=targets)
+            else:
                 if failure is not None:
                     return await retain_tool_messages({"messages": [ToolMessage(
                         content=failure.content, artifact=failure.model_dump(exclude={"content"}),
                         name=call["name"], tool_call_id=call["id"], status="error",
                     ) for call in calls]}, SimpleNamespace(context=runtime.context, config=next_config))
-        from agent.modules.tools import permission_execution
-
         @task
         async def execute_tool_call(call):
             # Each completed call has a durable result. Later interrupts replay only
@@ -306,12 +283,16 @@ async def tool_node(
                 "coding_message_id": next_config["configurable"].get("coding_message_id", ""),
             }}
             with permission_execution():
-                available = [*tools, target] if target is not None else tools
+                available = tools
+                if target is not None:
+                    available = [item for item in tools if item.name != target.name] + [target]
                 return await ToolNode(available).ainvoke(single, config=task_config, runtime=runtime)
 
         from langgraph.types import Command
         result = []
-        for batch in _execution_batches(calls, [] if cancel_reason else batch_tools):
+        if cancel_reason:
+            planned = [(call, None) for call in calls]
+        for batch in _execution_batches(planned):
             # Keep task positions stable on replay, including completed siblings
             # and siblings cancelled after a handoff or a policy change.
             values = await asyncio.gather(*(execute_tool_call(call) for call in batch))

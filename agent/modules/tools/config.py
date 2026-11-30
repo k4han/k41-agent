@@ -78,7 +78,7 @@ def normalize_tool_setting_value(key: str, value: Any) -> Any:
         return PermissionMode(value).value if value else None
     if key == "tools.permissions":
         import json
-        from agent.modules.tools.coding.models import PermissionRule
+        from agent.modules.tools.permissions.models import PermissionRule
         if value is None or value == "":
             return None
         if isinstance(value, str):

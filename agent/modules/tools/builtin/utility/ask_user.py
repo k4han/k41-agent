@@ -7,7 +7,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field, model_validator
 
 from agent.modules.tools.builtin.utility.plan_resume import PlanResumePayload
-from agent.modules.tools.coding.models import AcpPermissionResume, PermissionResume
+from agent.modules.tools.permissions.models import AcpPermissionResume, PermissionResume
 from agent.modules.browser import BrowserHandoffResume
 from agent.modules.tools.permissions.risk import RiskLevel
 from agent.modules.tools.decorators import register_tool

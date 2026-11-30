@@ -133,7 +133,7 @@ class ToolDescriptor:
     description: str
     source: ToolSource
     category: ToolCategory
-    tool: "BaseTool"
+    tool: "BaseTool" = field(repr=False, compare=False)
     risk: RiskLevel | None = None
     self_authorizing: bool = False
     may_interrupt: bool | None = None
@@ -146,6 +146,7 @@ class ToolDescriptor:
     default_config: dict[str, ToolConfigValue] = field(default_factory=dict)
     factory: ToolFactory | None = None
     config_normalizer: ToolConfigNormalizer | None = None
+    server_name: str | None = None
 
     def has_capability(self, capability: ToolCapability) -> bool:
         return capability in self.capabilities

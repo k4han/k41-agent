@@ -13,7 +13,6 @@ import os
 import platform
 import re
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -22,16 +21,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agent.modules.tools.coding.contracts import CodingError, InvocationContext, RuntimeResult as ToolResult
-from agent.modules.tools.coding.storage import MAX_CAPTURE_BYTES, MAX_MODEL_BYTES, MAX_MODEL_LINES, MAX_STORED_BYTES, OutputStore, bounded_text
-from agent.modules.tools.coding.paths import comparable_path
+from agent.modules.tools.runtime.contracts import CodingError, InvocationContext, RuntimeResult as ToolResult
+from agent.modules.tools.runtime.output_policy import MAX_CAPTURE_BYTES, MAX_MODEL_BYTES, MAX_MODEL_LINES, MAX_STORED_BYTES, bounded_text
+from agent.modules.tools.runtime.paths import comparable_path
+from agent.modules.tools.runtime.process_control import kill_tree, spawn_contained
 if os.name == "nt":
-    from agent.modules.tools.coding.windows_job import cancel_pipe_read, spawn_contained
-else:
-    spawn_contained = subprocess.Popen
+    from agent.modules.tools.runtime.windows_job import cancel_pipe_read
 from agent.modules.tools.runtime.sandbox import build_safe_env
 from agent.modules.tools.runtime.secret_policy import validate_execution_secrets
 from agent.modules.tools.runtime.secret_redaction import SecretRedactor
+from agent.modules.tools.runtime.storage import OutputStore
 from agent.shared.infrastructure.subprocess_utils import hidden_subprocess_kwargs
 
 logger = logging.getLogger(__name__)
@@ -86,31 +85,6 @@ def resolve_shell(configured: str | None = None) -> str:
     if platform.system() == "Windows":
         return shutil.which("pwsh") or shutil.which("powershell") or os.environ.get("COMSPEC", "cmd.exe")
     return shutil.which("bash") or "/bin/sh"
-
-
-def kill_tree(process: subprocess.Popen[bytes]) -> None:
-    if os.name == "nt":
-        containment = getattr(process, "coding_job", None)
-        if containment:
-            try:
-                containment.terminate()
-                return
-            except OSError:
-                pass
-        if process.poll() is not None:
-            return
-        try:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                           capture_output=True, timeout=5, **hidden_subprocess_kwargs())
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-    if process.poll() is None:
-        process.kill()
 
 
 @dataclass
@@ -462,11 +436,11 @@ class ProcessManager:
                             output_refs=output_refs, output_paths=output_paths, capture_truncated=job.capture_truncated,
                             output_truncated=more or cut)
         if finished and data["state"] in {"timeout", "cancelled"}:
-            from agent.modules.tools.coding.contracts import RuntimeError as ResultError
+            from agent.modules.tools.runtime.contracts import RuntimeError as ResultError
             result.status = "error"
             result.error = ResultError(code=data["state"], message=f"Process {data['state']}.")
         elif finished and data["exit_code"] not in {None, 0}:
-            from agent.modules.tools.coding.contracts import RuntimeError as ResultError
+            from agent.modules.tools.runtime.contracts import RuntimeError as ResultError
             result.status = "error"
             result.error = ResultError(code="nonzero_exit", message=outcome,
                                        details={"exit_code": data["exit_code"]})

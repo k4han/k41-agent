@@ -27,20 +27,32 @@ class ToolRegistry:
         self._by_name: dict[str, ToolDescriptor] = {}
 
     def add(self, descriptor: ToolDescriptor) -> None:
-        """Register a descriptor. Duplicate ids raise; duplicate names overwrite."""
+        """Register a descriptor with a unique ID and callable name."""
         if descriptor.id in self._by_id:
             raise ValueError(f"Tool id already registered: {descriptor.id}")
+        if descriptor.name in self._by_name:
+            raise ValueError(f"Tool name already registered: {descriptor.name}")
+        if descriptor.name in self._by_id or descriptor.id in self._by_name:
+            raise ValueError(f"Tool ID and name collide with an existing tool: {descriptor.id}, {descriptor.name}")
         self._by_id[descriptor.id] = descriptor
         self._by_name[descriptor.name] = descriptor
+
+    def add_many(self, descriptors: Iterable[ToolDescriptor]) -> None:
+        """Validate a batch before publishing any of its descriptors."""
+        updated = ToolRegistry()
+        updated._by_id = dict(self._by_id)
+        updated._by_name = dict(self._by_name)
+        for descriptor in descriptors:
+            if updated._by_id.get(descriptor.id) is not descriptor:
+                updated.add(descriptor)
+        self._by_id, self._by_name = updated._by_id, updated._by_name
 
     def remove(self, id_or_name: str) -> None:
         desc = self.get(id_or_name)
         if desc is None:
             return
         self._by_id.pop(desc.id, None)
-        # only drop by_name if it still maps to this descriptor
-        if self._by_name.get(desc.name) is desc:
-            self._by_name.pop(desc.name, None)
+        self._by_name.pop(desc.name, None)
 
     def get(self, id_or_name: str) -> ToolDescriptor | None:
         return self._by_id.get(id_or_name) or self._by_name.get(id_or_name)
