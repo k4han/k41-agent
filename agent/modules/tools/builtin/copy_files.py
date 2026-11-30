@@ -141,12 +141,15 @@ async def _resolved_paths(side: _Side, paths: list[str]) -> list[str]:
 
 async def _read(side: _Side) -> tuple[str, bytes]:
     """Return ("file", content) or ("directory", gzipped tar of its contents)."""
+    from agent.modules.tools.coding.adapter import resolve_invocation_context
+
+    context = None if side.target.auxiliary else await resolve_invocation_context(side.runtime)
     if side.target.backend == "local":
         return await asyncio.to_thread(_read_local, Path(side.absolute),
-                                       authorize=lambda path: _authorize_path(side, "read", str(path)))
+                                       authorize=lambda path: _authorize_path(side, "read", str(path), context))
     backend = await side.raw()
     [absolute] = await _resolved_paths(side, [side.path])
-    _authorize_path(side, "read", absolute)
+    _authorize_path(side, "read", absolute, context)
     path = shlex.quote(absolute)
     kind = (await _remote(backend, f"if [ -d {path} ]; then echo directory; elif [ -f {path} ]; "
                                    f"then wc -c < {path}; else echo missing; fi")).strip().splitlines()[-1:]
@@ -287,20 +290,24 @@ def _authorize(runtime, source: _Side, destination: _Side) -> None:
     authorize_tool(runtime, "copy_files", f"{source.label} -> {destination.label}")
 
 
-def _authorize_path(side: _Side, action: str, absolute: str) -> None:
+def _authorize_path(side: _Side, action: str, absolute: str, context) -> None:
     if side.target.auxiliary:
         return
-    from agent.modules.tools.coding.adapter import apply_target, invocation_context
     from agent.modules.tools.permissions import authorize_tool
-    context = apply_target(invocation_context(side.runtime), side.target)
     authorize_tool(side.runtime, action, absolute, context=context, validate_path=side.target.backend == "local")
 
 
 async def _authorize_members(source: _Side, destination: _Side, names: list[str]) -> None:
+    from agent.modules.tools.coding.adapter import resolve_invocation_context
+
     for side, action in ((source, "read"), (destination, "edit")):
         paths = [posixpath.join(side.path, name) if name else side.path for name in names]
-        for absolute in await _resolved_paths(side, paths):
-            _authorize_path(side, action, absolute)
+        resolved = await _resolved_paths(side, paths)
+        if side.target.auxiliary:
+            continue
+        context = await resolve_invocation_context(side.runtime)
+        for absolute in resolved:
+            _authorize_path(side, action, absolute, context)
 
 
 async def _copy_files(

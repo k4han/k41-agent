@@ -30,10 +30,11 @@ import { formatBytes } from "@/lib/chatAttachments";
 import { useSkillSuggestions } from "@/lib/useSkillSuggestions";
 import { PASTE_AS_ATTACHMENT_THRESHOLD, type PendingAttachment, type ReasoningEffort } from "@/lib/chatTypes";
 import type { TranscriptUserInputRequest } from "@/components/Transcript";
-import type { AgentCard, AgentChatPayload, WorkspaceRef } from "@/types";
+import type { AgentCard, AgentChatPayload, WorkspaceBinding, WorkspaceRef } from "@/types";
 
 export interface ChatComposerProps {
   workspace?: WorkspaceRef | null;
+  workspaceBinding?: WorkspaceBinding | null;
   prompt: string;
   onPromptChange: (value: string) => void;
   onSend: () => void;

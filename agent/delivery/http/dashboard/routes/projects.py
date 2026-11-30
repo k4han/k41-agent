@@ -4,11 +4,12 @@ import asyncio
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent.modules.projects import ProjectWorkspaceError, add_project, get_project, list_projects, update_project
 from agent.modules.projects import get_project_instructions, save_project_instructions
+from agent.modules.projects.skill_overrides import SkillMode, list_project_skills, set_project_skill
 from agent.modules.workspaces import WorkspaceBinding, WorkspaceRef
 from agent.modules.workspaces import MAX_FILE_BYTES
 from agent.delivery.http.dashboard.routes.helpers.workspace import workspace_http_error
@@ -66,6 +67,11 @@ class ProjectInstructionsBody(BaseModel):
             except UnicodeError as exc:
                 raise HTTPException(status_code=400, detail="AGENTS.md must be valid UTF-8 text.") from exc
         return value
+
+
+class ProjectSkillBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: SkillMode
 
 
 class ProjectRuntimeBody(BaseModel):
@@ -367,6 +373,25 @@ async def put_instructions(body: ProjectInstructionsBody, project_id: int = Path
         return await save_project_instructions(project_id, body.content, body.expected_version)
     except Exception as exc:
         raise project_resource_error(exc) from exc
+
+
+@router.get("/dashboard-api/projects/{project_id}/skills")
+async def get_project_skill_settings(project_id: int = Path(ge=1)):
+    try:
+        return await list_project_skills(project_id)
+    except Exception as exc:
+        raise project_resource_error(exc) from exc
+
+
+@router.put("/dashboard-api/projects/{project_id}/skills/{package_id}", status_code=204)
+async def put_project_skill_settings(
+    body: ProjectSkillBody, project_id: int = Path(ge=1), package_id: str = Path(pattern=r"^[a-f0-9]{32}$"),
+):
+    try:
+        await set_project_skill(project_id, package_id, body.mode)
+    except Exception as exc:
+        raise project_resource_error(exc) from exc
+    return Response(status_code=204)
 
 
 @router.get("/dashboard-api/projects")

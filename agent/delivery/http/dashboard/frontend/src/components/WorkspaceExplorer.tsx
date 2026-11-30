@@ -23,12 +23,13 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Settings,
   Terminal,
   Trash2,
   X,
   Zap,
 } from "lucide-solid";
-import { batch, createEffect, createMemo, createResource, createSelector, createSignal, For, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createResource, createSelector, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { Portal } from "solid-js/web";
 
@@ -105,10 +106,11 @@ type WorkspaceResolvePayload = {
   workspace: WorkspaceRef;
 };
 
-type WorkspaceTab = "changes" | "files" | "browser" | "desktop" | `file:${string}`;
+type WorkspaceTab = "changes" | "files" | "browser" | "desktop" | "settings" | `file:${string}`;
 
 const BrowserPanel = lazy(() => import("@/components/BrowserPanel").then(module => ({ default: module.BrowserPanel })));
 const WorkspaceDesktop = lazy(() => import("@/components/WorkspaceDesktop").then(module => ({ default: module.WorkspaceDesktop })));
+const WorkspaceProjectSettings = lazy(() => import("@/components/WorkspaceProjectSettings").then(module => ({ default: module.WorkspaceProjectSettings })));
 const DiffView = lazy(() => import("@/components/WorkspaceDiffView"));
 
 function buildWorkspaceQuery(threadId: string, workspace: WorkspaceRef | null, extra?: Record<string, string>, binding?: WorkspaceBinding | null) {
@@ -261,12 +263,20 @@ export function WorkspaceExplorer(props: {
   const [openTabs, setOpenTabs] = createSignal<WorkspaceTab[]>(defaultTabs());
   const [activeTab, setActiveTab] = createSignal<WorkspaceTab>("files");
   const [lastPrimaryTab, setLastPrimaryTab] = createSignal<WorkspaceTab>("files");
-  const primaryTabs = createMemo(() => openTabs().filter((tab) => !tab.startsWith("file:")));
+  const projectId = () => props.binding?.project_id;
+  const [settingsProject, setSettingsProject] = createSignal<number>();
+  const [settingsDirty, setSettingsDirty] = createSignal(false);
+  const settingsOwner = () => settingsProject() === projectId() ? settingsProject() : undefined;
+  const settingsTabId = `workspace-settings-tab-${createUniqueId()}`;
+  const settingsPanelId = `${settingsTabId}-panel`;
+  let settingsTrigger: HTMLButtonElement | undefined;
+  const primaryTabs = createMemo(() => openTabs().filter((tab) => !tab.startsWith("file:") && (tab !== "settings" || settingsOwner())));
   const fileTabs = createMemo(() => openTabs().filter((tab) => tab.startsWith("file:")));
   const browserActive = () => lastPrimaryTab() === "browser" && openTabs().includes("browser");
   const desktopActive = () => lastPrimaryTab() === "desktop" && openTabs().includes("desktop");
-  // Browser and desktop take the whole explorer body, like a single full-width panel.
-  const panelActive = () => browserActive() || desktopActive();
+  const settingsActive = () => Boolean(settingsOwner()) && lastPrimaryTab() === "settings";
+  // These views occupy the explorer body while file tabs remain open.
+  const panelActive = () => browserActive() || desktopActive() || settingsActive();
   // Any backend whose catalog entry has the "desktop" capability gets the Desktop tab.
   const desktopBackend = () => {
     const backend = props.workspace?.backend || "";
@@ -728,6 +738,8 @@ export function WorkspaceExplorer(props: {
   };
 
   const hardRefresh = () => {
+    const keepSettings = Boolean(settingsOwner());
+    const currentView = settingsActive() ? "settings" : "files";
     generation += 1;
     requestController.abort();
     requestController = new AbortController();
@@ -766,9 +778,9 @@ export function WorkspaceExplorer(props: {
       setDiffPayload(null);
       setDiffLoading(false);
       setDiffError("");
-      setOpenTabs(defaultTabs());
-      setActiveTab("files");
-      setLastPrimaryTab("files");
+      setOpenTabs(keepSettings ? ["files", "settings"] : defaultTabs());
+      setActiveTab(currentView);
+      setLastPrimaryTab(currentView);
       syncBrowserTab();
       if (computerSession.state()?.running) addBackgroundTab("desktop");
       setActionMenuPath(null);
@@ -924,7 +936,8 @@ export function WorkspaceExplorer(props: {
 
   const openTab = (tab: WorkspaceTab) => {
     setOpenTabs((current) => (current.includes(tab) ? current : [...current, tab]));
-    if ((tab !== "browser" && tab !== "desktop") || !activeTab().startsWith("file:")) setActiveTab(tab);
+    const fullWidth = tab === "browser" || tab === "desktop" || tab === "settings";
+    if (!fullWidth || !activeTab().startsWith("file:")) setActiveTab(tab);
     if (!tab.startsWith("file:")) {
       setLastPrimaryTab(tab);
     } else {
@@ -936,8 +949,36 @@ export function WorkspaceExplorer(props: {
     }
   };
 
+  const openSettings = () => {
+    const project = projectId();
+    if (!project) return;
+    setSettingsProject(project);
+    openTab("settings");
+    queueMicrotask(() => {
+      const tab = document.getElementById(settingsTabId);
+      tab?.focus({ preventScroll: true });
+      tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  };
+
+  const selectPrimaryTab = (tab: WorkspaceTab) => {
+    if (tab === "settings") {
+      openSettings();
+      return;
+    }
+    setLastPrimaryTab(tab);
+    if (fileExpanded()) setFileView("split");
+    if (!activeTab().startsWith("file:")) setActiveTab(tab);
+  };
+
   const closeTab = (tab: WorkspaceTab, event?: MouseEvent) => {
     event?.stopPropagation();
+    if (tab === "settings") {
+      if (settingsOwner() && settingsDirty() && !window.confirm("Discard unsaved changes and close project settings?")) return;
+      setSettingsProject(undefined);
+      setSettingsDirty(false);
+      if (event) queueMicrotask(() => settingsTrigger?.focus({ preventScroll: true }));
+    }
     if (tab === "browser") dismissedBrowsers.set(props.threadId, browserSession.sessionKey());
     if (tab === "desktop") desktopDismissed = true;
     if (tab === "changes") changesDismissed = true;
@@ -966,6 +1007,10 @@ export function WorkspaceExplorer(props: {
       }
     }
   };
+
+  createEffect(on(projectId, (current) => {
+    if (settingsProject() && settingsProject() !== current) closeTab("settings");
+  }, { defer: true }));
 
   const openBrowser = () => {
     openTab("browser");
@@ -1418,30 +1463,27 @@ export function WorkspaceExplorer(props: {
             {(tab) => {
               const isFiles = tab === "files";
               const isChanges = tab === "changes";
-              const label = isFiles ? "Files" : isChanges ? "Changes" : tab === "desktop" ? "Desktop" : "Browser";
+              const isSettings = tab === "settings";
+              const label = isFiles ? "Files" : isChanges ? "Changes" : isSettings ? "Settings" : tab === "desktop" ? "Desktop" : "Browser";
 
               return (
                 <div
-                  class={`workspace-tab ${lastPrimaryTab() === tab ? "active" : ""}`}
+                  class="workspace-tab"
+                  classList={{ active: lastPrimaryTab() === tab, "workspace-settings-tab": isSettings }}
+                  id={isSettings ? settingsTabId : undefined}
                   role="tab"
                   tabIndex={0}
+                  aria-label={isSettings ? label : undefined}
+                  aria-controls={isSettings ? settingsPanelId : undefined}
                   aria-selected={lastPrimaryTab() === tab}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget) return;
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      setLastPrimaryTab(tab);
-                      if (fileExpanded()) setFileView("split");
-                      if (!activeTab().startsWith("file:")) setActiveTab(tab);
+                      selectPrimaryTab(tab);
                     }
                   }}
-                  onClick={() => {
-                    setLastPrimaryTab(tab);
-                    if (fileExpanded()) setFileView("split");
-                    if (!activeTab().startsWith("file:")) {
-                      setActiveTab(tab);
-                    }
-                  }}
+                  onClick={() => selectPrimaryTab(tab)}
                   onAuxClick={(event) => {
                     if (event.button === 1) {
                       event.preventDefault();
@@ -1460,6 +1502,7 @@ export function WorkspaceExplorer(props: {
                       </Show>
                       <Show when={tab === "browser"}><Globe size={14} /></Show>
                       <Show when={tab === "desktop"}><Monitor size={14} /></Show>
+                      <Show when={isSettings}><Settings size={14} /></Show>
                     </span>
                     <button
                       class="workspace-tab-close"
@@ -1584,6 +1627,13 @@ export function WorkspaceExplorer(props: {
         </div>
 
         <div class="workspace-header-actions">
+          <Show when={projectId()}>
+            <button ref={settingsTrigger} class="workspace-icon-btn workspace-settings-trigger" type="button"
+              title="Project settings" aria-label="Project settings" aria-pressed={settingsActive()}
+              aria-controls={settingsOwner() ? settingsPanelId : undefined} onClick={openSettings}>
+              <Settings size={16} />
+            </button>
+          </Show>
           <button
             class={`workspace-icon-btn ${manualRefreshing() ? "is-refreshing" : ""}`}
             type="button"
@@ -1797,6 +1847,16 @@ export function WorkspaceExplorer(props: {
             <Suspense><WorkspaceDesktop backend={desktopBackend()} locator={desktopLocator()} active={canAutoRefresh() && desktopActive()} compact={isCompact()} /></Suspense>
           </section>
         </Show>
+        <Show when={settingsOwner()} keyed>{(project) => (
+          <section class="workspace-project-settings workspace-tab-panel" id={settingsPanelId} role="tabpanel"
+            aria-labelledby={settingsTabId} hidden={!settingsActive()}>
+            <Suspense fallback={<div class="empty compact" role="status">Loading project settings...</div>}>
+              <WorkspaceProjectSettings projectId={project} projectLabel={props.binding?.scope?.label}
+                active={settingsActive() && props.visible !== false} wide={containerWidth() >= 640}
+                dirty={settingsDirty()} onDirtyChange={setSettingsDirty} />
+            </Suspense>
+          </section>
+        )}</Show>
         <Show when={openTabs().includes("changes")}>
           <section
             class="workspace-section workspace-tab-panel"

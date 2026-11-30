@@ -63,6 +63,21 @@ class ProjectSecret(BaseModel):
     __table_args__ = (UniqueConstraint("project_id", "name", name="uq_project_secret_name"),)
 
 
+class ProjectSkillOverride(BaseModel):
+    """A project's choice for one skill source. Missing rows inherit defaults."""
+
+    __tablename__ = "project_skill_overrides"
+
+    project_id = Column(Integer, nullable=False)
+    source_scope = Column(String(16), nullable=False)
+    source_key = Column(Text, nullable=False)
+    enabled = Column(Boolean, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "source_scope", "source_key", name="uq_project_skill_override"),
+    )
+
+
 class WorkspaceRuntime(BaseModel):
     """The replaceable execution instance of one durable workspace."""
 

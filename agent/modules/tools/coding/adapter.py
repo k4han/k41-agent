@@ -42,7 +42,7 @@ TARGET_NOTE = (
 TARGET_DESCRIPTION = "ID of an auxiliary machine created in this conversation. Omit for the main workspace."
 
 
-def invocation_context(runtime: Any) -> InvocationContext:
+def invocation_context(runtime: Any, *, skill_overrides=None) -> InvocationContext:
     from agent.modules.tools.builtin.workspace import get_workspace
     from agent.modules.agents import get_catalog_service
     from agent.shared.config.service import get_config_service
@@ -63,7 +63,8 @@ def invocation_context(runtime: Any) -> InvocationContext:
     state = getattr(runtime, "state", None) or {}
     active = [item for item in state.get("active_skills", {}).values()
               if packages.authorize_active(item, workspace=workspace, agent_name=agent_name,
-                                           allowed_names=get_context_value(raw, "allowed_skill_names", None))]
+                                           allowed_names=get_context_value(raw, "allowed_skill_names", None),
+                                           overrides=skill_overrides)]
     skill_roots = tuple(item["skill_root"] for item in active)
     skill_environment = tuple((item["environment_variable"], item["skill_root"]) for item in active if item.get("environment_variable"))
     if len(active) == 1:
@@ -89,8 +90,26 @@ def apply_target(context: InvocationContext, target: Any) -> InvocationContext:
                    project_id=None, project_workspace_id=None, runtime_generation=None)
 
 
-async def targeted_context(runtime: Any, target: str | None) -> InvocationContext:
-    context = invocation_context(runtime)
+async def _runtime_skill_overrides(runtime: Any):
+    if not (getattr(runtime, "state", None) or {}).get("active_skills"):
+        return {}
+    from agent.modules.projects.skill_overrides import resolve_skill_overrides
+    from agent.modules.tools.builtin.workspace import get_workspace
+
+    _, overrides = await resolve_skill_overrides(get_workspace(runtime), thread_id=get_thread_id(runtime.config))
+    return overrides
+
+
+async def resolve_invocation_context(runtime: Any, *, skill_overrides=None) -> InvocationContext:
+    if skill_overrides is None:
+        skill_overrides = await _runtime_skill_overrides(runtime)
+    if not skill_overrides:
+        return invocation_context(runtime)
+    return invocation_context(runtime, skill_overrides=skill_overrides)
+
+
+async def targeted_context(runtime: Any, target: str | None, *, skill_overrides=None) -> InvocationContext:
+    context = await resolve_invocation_context(runtime, skill_overrides=skill_overrides)
     if not target:
         return context
     from agent.modules.tools.result import ToolError
@@ -169,6 +188,7 @@ async def prepare_tool_batch(tools, calls, runtime, *, dispatched=None) -> ToolR
     try:
         state = getattr(runtime, "state", None) or {}
         from agent.modules.tools.builtin.workspace import get_workspace
+        overrides = await _runtime_skill_overrides(runtime)
         if state.get("active_skills") and get_workspace(runtime).backend != "local":
             from agent.modules.skills import get_skill_packages
             from agent.modules.tools.runtime.context import ToolContext
@@ -177,7 +197,8 @@ async def prepare_tool_batch(tools, calls, runtime, *, dispatched=None) -> ToolR
             active = dict(state["active_skills"])
             for key, entry in active.items():
                 if packages.authorize_active(entry, workspace=tool_context.workspace_or_dir, agent_name=tool_context.agent_name,
-                                             allowed_names=get_context_value(getattr(runtime, "context", None), "allowed_skill_names", None)):
+                                             allowed_names=get_context_value(getattr(runtime, "context", None), "allowed_skill_names", None),
+                                             overrides=overrides):
                     active[key] = await packages.restore(entry, workspace=tool_context.workspace_or_dir,
                                                          thread_id=tool_context.thread_id or "")
             state["active_skills"] = active
@@ -189,7 +210,7 @@ async def prepare_tool_batch(tools, calls, runtime, *, dispatched=None) -> ToolR
                 context = await targeted_context(SimpleNamespace(
                     context=runtime.context, state=runtime.state,
                     config=runtime.config, tool_call_id=call["id"],
-                ), target)
+                ), target, skill_overrides=overrides)
                 invocations.append(CodingInvocation(definition, args, context))
     except (CodingError, ValueError, OSError) as exc:
         result = service.failure(exc)

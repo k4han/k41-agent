@@ -121,6 +121,11 @@ body.workspace-resizing * {
   cursor: not-allowed;
 }
 
+.workspace-settings-trigger[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--accent-subtle);
+}
+
 .workspace-icon-btn.is-refreshing svg {
   animation: workspace-spin 750ms linear infinite;
 }
@@ -402,6 +407,17 @@ body.workspace-resizing * {
   opacity: 1 !important;
   background: color-mix(in srgb, var(--fg) 14%, transparent);
   color: var(--fg);
+}
+
+@media (hover: none) {
+  .workspace-tab.workspace-settings-tab .workspace-tab-icon {
+    opacity: 0;
+  }
+
+  .workspace-settings-tab .workspace-tab-close {
+    opacity: 0.75;
+    pointer-events: auto;
+  }
 }
 
 .workspace-tab-label {

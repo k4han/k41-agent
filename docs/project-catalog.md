@@ -26,25 +26,33 @@ Project workspaces own their saved files independently of cloud sandbox
 expiration. Opening a project resolves its current runtime and restores saved
 files when necessary. See [durable project workspaces](project-workspaces.md).
 
-## Project resources
+## Project settings
 
 Select a project name or **View project** in its actions menu to open
-`/projects/{id}`. The **AGENTS.md** tab previews the root instruction document as
-Markdown or source, and supports manual editing and creation. Creating a document
+`/projects/{id}`. From a conversation, select **Project settings** in the
+Workspace toolbar to open the **Settings** workspace tab. Use **General** to
+edit the project name. The **AGENTS.md** section
+previews the root instruction document as Markdown or source and supports manual
+editing and creation. Creating a document
 does not write a file until it is saved. Unsaved edits prompt before navigation,
 and version conflicts preserve the draft until it is discarded or reloaded.
 Only the root `AGENTS.md` is managed; nested instructions and `CLAUDE.md` are not
 discovered. This view does not change instruction loading during agent execution.
 
-The **Skills** tab lists project and shared packages together, retaining source
-precedence, disabled states, shadowing and diagnostics. Packages and their paged
-resource directories are read-only here. Documents can be previewed as Markdown
-or source, and resources can be read or downloaded. Use Skills settings for
-package management. The **Browser** tab selects the login profile for the project's
-new conversations, with account default, specific profile, or separate logins.
+The **Skills** tab lists global packages and packages discovered in the project's
+main workspace. Each package can inherit its default or be enabled or disabled
+for this project. A project can enable a globally disabled package subject to
+the agent's skill permissions. Source precedence determines which enabled
+package wins when names match. Changes apply the next time skill availability is
+checked in the project, including in existing conversations. Preview documents
+and download resources here. Use Skills settings to manage package contents.
+
+The **Secrets** tab manages encrypted environment credentials for new commands.
+The **Browser** tab selects the login profile for the project's new
+conversations, using the account default or a specific profile.
 Create, rename, delete, and manage account defaults in **Settings > Browser**; see the
 [browser guide](browser-use.md). The selected tab survives reloads through
-`?tab=instructions`, `?tab=skills`, or `?tab=browser`.
+`?tab=general`, `?tab=instructions`, `?tab=skills`, `?tab=secrets`, or `?tab=browser`.
 
 Resource access applies to all catalog statuses and never changes catalog status.
 Instruction and skill reads can use the last saved copy when execution is
@@ -63,6 +71,11 @@ All endpoints use the dashboard's existing authentication and CSRF protection.
   `status` (`active` or `archived`).
 - `DELETE /dashboard-api/projects/{id}`: marks the project as removed.
 - `GET /dashboard-api/projects/{id}`: returns the existing project summary.
+- `GET /dashboard-api/projects/{id}/skills`: returns packages with `mode`,
+  `default_enabled` and effective availability. `project_scan_error` reports
+  unavailable project files while global packages remain configurable.
+- `PUT /dashboard-api/projects/{id}/skills/{package_id}`: accepts `mode`
+  (`inherit`, `enabled` or `disabled`). Returns HTTP 204 after saving the project choice.
 - `GET /dashboard-api/projects/{id}/instructions`: returns `path`, `exists`,
   `content` and `version` for the root `AGENTS.md`. A missing document returns
   empty content, `exists=false` and `version=null`.

@@ -3,6 +3,7 @@ import "@/styles/routes/projects.css";
 import { A, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { AppShell } from "@/components/AppShell";
+import { ProjectGeneral } from "@/components/ProjectGeneral";
 import { ProjectInstructions } from "@/components/ProjectInstructions";
 import { ProjectSkills } from "@/components/ProjectSkills";
 import { ProjectSecrets } from "@/components/ProjectSecrets";
@@ -15,12 +16,13 @@ import { runtimeTransitionBusy } from "@/lib/useWorkspaceRuntime";
 import { useToast } from "@/components/Toast";
 import { apiFetch, postJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
-import { projectChatState, prepareProjectChatWorkspace } from "@/lib/projects";
+import { projectChatState, prepareProjectChatWorkspace, renameProject } from "@/lib/projects";
 import { sameJsonValue } from "@/lib/utils";
 import { useVisibleInterval } from "@/lib/useVisibleInterval";
 import type { ProjectSummary } from "@/types";
 
 const RESOURCE_TABS = [
+  { id: "general", label: "General" },
   { id: "instructions", label: "AGENTS.md" },
   { id: "skills", label: "Skills" },
   { id: "secrets", label: "Secrets" },
@@ -96,6 +98,17 @@ export function ProjectDetailPage() {
     } finally { setSaving(false); void load(true); }
   };
 
+  const saveName = async (label: string) => {
+    const current = project();
+    if (!current || saving() || loading()) return;
+    const version = ++revision;
+    setSaving(true);
+    try {
+      const result = await renameProject(current.id, label);
+      if (version === revision) setProject(result);
+    } finally { setSaving(false); }
+  };
+
   return <AppShell
     title={project()?.label || "Project"}
     subtitle={project()?.workspace.execution.locator}
@@ -144,7 +157,7 @@ export function ProjectDetailPage() {
             </div>}</For>
           </section>
         </Show>
-        <nav class="project-resource-tabs" aria-label="Project resources" role="tablist">
+        <nav class="project-resource-tabs" aria-label="Project settings" role="tablist">
           <For each={RESOURCE_TABS}>
             {(item) => (
               <A
@@ -159,10 +172,13 @@ export function ProjectDetailPage() {
             )}
           </For>
         </nav>
+        <Show when={tab() === "general"}>
+          <ProjectGeneral label={current().label} busy={saving() || loading()} onRename={saveName} />
+        </Show>
         <Show when={tab() === "instructions"}>
           <ProjectInstructions projectId={current().id} workspaceId={current().workspace.project_workspace_id} />
         </Show>
-        <Show when={tab() === "skills"}><ProjectSkills workspace={current().workspace.execution} /></Show>
+        <Show when={tab() === "skills"}><ProjectSkills projectId={current().id} /></Show>
         <Show when={tab() === "secrets"}><ProjectSecrets projectId={current().id} /></Show>
         <Show when={tab() === "browser"}><ProjectBrowserProfiles projectId={current().id} /></Show>
       </>}</Show>

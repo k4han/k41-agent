@@ -43,11 +43,30 @@ class SkillsService:
                     skills[name] = skill
         return skills
 
+    async def _project_packages(self, workspace, repository_dir, thread_id):
+        from agent.modules.projects.skill_overrides import resolve_skill_overrides
+        from agent.modules.skills.packages import apply_skill_overrides
+
+        binding, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
+        if binding is None:
+            return None
+        packages, _ = await self.packages.project_inventory(
+            binding.execution, repository_dir=repository_dir, thread_id=thread_id,
+        )
+        return apply_skill_overrides(packages, overrides)
+
     async def catalog_xml(
         self, *, names: Sequence[str] | None, workspace: Any,
         repository_dir: str, thread_id: str | None,
     ) -> str:
         allowed = allowed_names(names)
+        project_packages = await self._project_packages(workspace, repository_dir, thread_id)
+        if project_packages is not None:
+            return skill_catalog_xml(sorted(
+                (SkillSummary(package.name, package.description, skill_path(package))
+                 for package in project_packages if package.available_to(allowed)),
+                key=lambda skill: skill.name,
+            ))
         skills = {}
         if allowed is None or allowed:
             for package in await self.packages.inventory(scope="global"):
@@ -65,6 +84,10 @@ class SkillsService:
         name = str(name or "").strip()
         if not name:
             return None
+        allowed = allowed_names(names)
+        project_packages = await self._project_packages(workspace, repository_dir, thread_id)
+        if project_packages is not None:
+            return await self._package_content_xml(name, project_packages, allowed, thread_id)
         local = await self._local(workspace, repository_dir, thread_id)
         skill = local.get(name)
         if skill is not None:
@@ -72,16 +95,23 @@ class SkillsService:
                 skill, workspace=workspace, thread_id=thread_id,
             )
             return skill_content_xml(skill)
-        allowed = allowed_names(names)
         if allowed is not None and name not in allowed:
             return None
-        for package in await self.packages.inventory(scope="global"):
-            if package.name != name or not package.enabled or package.shadowed:
+        return await self._package_content_xml(name, await self.packages.inventory(scope="global"), allowed, thread_id)
+
+    async def _package_content_xml(self, name, packages, allowed, thread_id):
+        for package in packages:
+            if package.name != name or not package.available_to(allowed):
                 continue
-            transport = self.packages.transport(package, thread_id)
+            transport = self.packages.transport(package, thread_id if package.source.scope == "project" else None)
             raw, _ = await transport.read(self.packages.resource_path(package, "SKILL.md"))
             resources = (await transport.operation("resources", package.source.directory))["resources"]
-            skill = parse_skill_md(raw.decode("utf-8-sig"), Path(package.source.root) / package.source.directory,
-                                  resources=resources)
+            skill = parse_skill_md(raw.decode("utf-8-sig"), skill_path(package), resources=resources)
             return skill_content_xml(skill) if skill is not None else None
         return None
+
+
+def skill_path(package) -> Path:
+    if package.source.scope == "project":
+        return Path(package.source.directory)
+    return Path(package.source.root) / package.source.directory

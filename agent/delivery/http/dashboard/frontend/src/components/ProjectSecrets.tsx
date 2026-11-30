@@ -5,7 +5,7 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 type ProjectSecret = { name: string; enabled: boolean; created_at: string; updated_at: string };
 
-export function ProjectSecrets(props: { projectId: number }) {
+export function ProjectSecrets(props: { projectId: number; compact?: boolean; onDirtyChange?: (dirty: boolean) => void }) {
   const [secrets, setSecrets] = createSignal<ProjectSecret[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
@@ -21,7 +21,7 @@ export function ProjectSecrets(props: { projectId: number }) {
   const url = () => `${API_PATHS.projects}/${projectId()}/secrets`;
   const closeForm = () => { setValue(""); setName(""); setEditing(null); setFormOpen(false); };
   const dirty = () => formOpen() && (value() !== "" || (editing() === null && name() !== ""));
-  useUnsavedChanges(dirty, closeForm);
+  useUnsavedChanges(dirty, closeForm, { onDirtyChange: props.onDirtyChange });
 
   const load = async () => {
     const current = generation;
@@ -75,8 +75,12 @@ export function ProjectSecrets(props: { projectId: number }) {
         }}>Add secret</button>
       </div>
     </div>
-    <p>Enabled secrets are provided as environment variables to all commands in this project on Local, Daytona, and Modal.</p>
-    <p class="hint">Changes apply to newly started commands. Running processes keep their existing values.</p>
+    <Show when={props.compact} fallback={<>
+      <p>Enabled secrets are provided as environment variables to all commands in this project on Local, Daytona, and Modal.</p>
+      <p class="hint">Changes apply to newly started commands. Running processes keep their existing values.</p>
+    </>}>
+      <p class="hint">Enabled secrets are available to newly started project commands.</p>
+    </Show>
     <Show when={error()}><div class="project-error" role="alert">{error()}</div></Show>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={loading()}><p role="status">Loading secrets...</p></Show>

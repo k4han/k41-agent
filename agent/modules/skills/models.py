@@ -45,6 +45,15 @@ class SkillPackageSummary:
     shadowed: bool = False
     diagnostics: tuple[SkillDiagnostic, ...] = ()
 
+    @property
+    def valid(self) -> bool:
+        return all(item.severity != "error" for item in self.diagnostics)
+
+    def available_to(self, allowed_names) -> bool:
+        return self.enabled and not self.shadowed and (
+            self.source.scope == "project" or allowed_names is None or self.name in allowed_names
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ActivatedSkill:

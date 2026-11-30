@@ -8,7 +8,11 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 type Instructions = { path: string; exists: boolean; content: string; version: string | null;
   saved_revision?: string; last_saved_at?: string | null; persistence?: { saved: boolean } };
 
-export function ProjectInstructions(props: { projectId: number; workspaceId?: number | null }) {
+export function ProjectInstructions(props: {
+  projectId: number;
+  workspaceId?: number | null;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [document, setDocument] = createSignal<Instructions | null>(null);
   const [draft, setDraft] = createSignal("");
   const [editing, setEditing] = createSignal(false);
@@ -20,7 +24,7 @@ export function ProjectInstructions(props: { projectId: number; workspaceId?: nu
   let revision = 0;
   const documentKey = createMemo(() => `${props.projectId}:${props.workspaceId ?? ""}`);
   const dirty = () => editing() && document() !== null && (!document()!.exists || draft() !== document()!.content);
-  useUnsavedChanges(dirty, () => setEditing(false));
+  useUnsavedChanges(dirty, () => setEditing(false), { onDirtyChange: props.onDirtyChange });
   const url = () => `${API_PATHS.projects}/${props.projectId}/instructions`;
 
   const load = async () => {

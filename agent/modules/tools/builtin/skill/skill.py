@@ -32,9 +32,11 @@ async def skill(
     """
     allowed_names = get_context_value(runtime.context, "allowed_skill_names", None)
     if getattr(runtime, "tool_call_id", None):
+        from agent.modules.projects.skill_overrides import resolve_skill_overrides
         from agent.modules.skills import activation_key, get_skill_packages
         from agent.modules.tools.builtin.workspace import get_workspace
         workspace = get_workspace(runtime)
+        thread_id = get_thread_id(runtime.config) or ""
         agent_name = get_context_value(runtime.context, "agent_name", "default")
         key = activation_key(agent_name, workspace, name)
         if action == "unload":
@@ -44,12 +46,15 @@ async def skill(
         packages = get_skill_packages()
         try:
             if active and not refresh:
-                if not packages.authorize_active(active, workspace=workspace, agent_name=agent_name, allowed_names=allowed_names):
-                    raise ToolError(ToolErrorCode.PERMISSION_DENIED, "skill is not available")
-                loaded = await packages.restore(active, workspace=workspace, thread_id=get_thread_id(runtime.config) or "")
+                _, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
+                if not packages.authorize_active(active, workspace=workspace, agent_name=agent_name,
+                                                 allowed_names=allowed_names, overrides=overrides):
+                    active = None
+            if active and not refresh:
+                loaded = await packages.restore(active, workspace=workspace, thread_id=thread_id)
             else:
                 loaded = asdict(await packages.activate(name, workspace=workspace,
-                    thread_id=get_thread_id(runtime.config) or "", agent_name=agent_name, allowed_names=allowed_names))
+                    thread_id=thread_id, agent_name=agent_name, allowed_names=allowed_names))
                 loaded["context_call_id"] = runtime.tool_call_id
             if not loaded.get("context_call_id"):
                 from agent.modules.skills import bind_skill_context

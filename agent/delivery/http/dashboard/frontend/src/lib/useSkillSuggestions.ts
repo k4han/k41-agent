@@ -2,11 +2,12 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { apiFetch } from "@/lib/api";
 import { filterSkillOptions, getSkillQuery, insertSkillSuggestion, type SkillOption } from "@/lib/skillSuggestions";
-import type { WorkspaceRef } from "@/types";
+import type { WorkspaceBinding, WorkspaceRef } from "@/types";
 
 export function useSkillSuggestions(props: {
   prompt: string;
   workspace?: WorkspaceRef | null;
+  workspaceBinding?: WorkspaceBinding | null;
   inputDisabled: boolean;
   currentThreadId: string;
   onPromptChange: (value: string) => void;
@@ -18,7 +19,10 @@ export function useSkillSuggestions(props: {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal("");
   const [activeIndex, setActiveIndex] = createSignal(0);
-  const workspaceKey = createMemo(() => JSON.stringify(props.workspace || null));
+  const workspaceKey = createMemo(() => {
+    const binding = props.workspaceBinding;
+    return JSON.stringify(binding?.project_id ? binding : props.workspace ?? null);
+  });
   const query = createMemo(() => getSkillQuery(props.prompt, selection().start, selection().end));
   const open = createMemo(() => focused() && !props.inputDisabled && !dismissed() && query() !== null);
   const matches = createMemo(() => {
@@ -34,13 +38,15 @@ export function useSkillSuggestions(props: {
 
   createEffect(() => {
     if (!open()) return;
-    const workspace = JSON.parse(workspaceKey()) as WorkspaceRef | null;
+    const workspace = workspaceKey();
     const controller = new AbortController();
     setOptions([]);
     setError("");
     setLoading(true);
-    const params = workspace ? `?workspace=${encodeURIComponent(JSON.stringify(workspace))}` : "";
-    void apiFetch<{ packages: SkillOption[] }>(`/dashboard-api/skill-packages${params}`, { signal: controller.signal })
+    const params = new URLSearchParams({ effective: "true" });
+    if (workspace !== "null") params.set("workspace", workspace);
+    if (props.currentThreadId) params.set("thread_id", props.currentThreadId);
+    void apiFetch<{ packages: SkillOption[] }>(`/dashboard-api/skill-packages?${params}`, { signal: controller.signal, cache: "no-store" })
       .then((response) => {
         if (!controller.signal.aborted) setOptions(response.packages);
       })

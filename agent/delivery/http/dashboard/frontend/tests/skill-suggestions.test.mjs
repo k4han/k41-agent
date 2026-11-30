@@ -80,7 +80,7 @@ test('an already focused input opens suggestions and late workspace responses ar
   runInNewContext(ts.transpileModule(hookSource, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
-    exports: hook, AbortController,
+    exports: hook, AbortController, URLSearchParams,
     document: { activeElement: input, getElementById: () => null },
     require: (name) => {
       if (name === 'solid-js') return solid;
@@ -108,7 +108,9 @@ test('an already focused input opens suggestions and late workspace responses ar
   assert.equal(requests[0].init.signal.aborted, true);
   suggestions.syncSelection(true);
   const currentRequest = requests.at(-1);
-  assert.equal(JSON.parse(new URL(currentRequest.url, 'http://localhost').searchParams.get('workspace')).locator, 'D:/other');
+  const params = new URL(currentRequest.url, 'http://localhost').searchParams;
+  assert.equal(params.get('effective'), 'true');
+  assert.equal(JSON.parse(params.get('workspace')).locator, 'D:/other');
   const option = name => ({ id: name, name, description: '', enabled: true, shadowed: false });
   currentRequest.resolve({ packages: [option('current')] });
   await new Promise(resolve => setImmediate(resolve));

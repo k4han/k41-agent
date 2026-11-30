@@ -31,6 +31,15 @@ let switchFailure = false;
 const runtimeRequests = [];
 const hostSyncRequests = [];
 const localSyncRequests = [];
+const skillSuggestionsRequests = [];
+const projectSettingsPath = '/dashboard-api/projects/41';
+const projectSkill = {
+  id: 'project-skill', name: 'repo-workflow', description: 'Run the checks for this repository.',
+  shadowed: false, diagnostics: [],
+  source: { scope: 'project', root, directory: '.agent/skills/repo-workflow', workspace },
+};
+let projectSkillMode = 'inherit';
+let projectSecrets = [];
 let runtimeStatusRequests = 0;
 let runtimePayload = { kind: 'shared', workspace: { project_id: 41, project_workspace_id: 51, runtime_generation: 1,
   scope: { key: 'shared-project', kind: 'local', label: 'Shared project', metadata: {} }, execution: { ...workspace, label: 'Shared project' } },
@@ -47,6 +56,13 @@ const fixtures = {
     { name: 'modal', title: 'Modal', enabled: false },
   ] },
   '/dashboard-api/github': { repositories: [{ repository_id: 42, full_name: 'team/composer-project', default_branch: 'main' }] },
+  [projectSettingsPath]: {
+    id: 41, key: 'shared-project', label: 'Shared project', status: 'active',
+    workspace: structuredClone(runtimePayload.workspace), runtime: { status: 'ready', generation: 1 },
+  },
+  [`${projectSettingsPath}/instructions`]: { path: 'AGENTS.md', exists: true, content: '# Project guide\nUse uv.', version: 'project-guide-version' },
+  '/dashboard-api/browser/profiles': { profiles: [{ profile_id: 'work-profile', name: 'Work', is_builtin: true }] },
+  '/dashboard-api/browser/projects/41/profile': { mode: 'inherit', profile_id: null, default_profile_id: 'work-profile', effective_profile_id: 'work-profile' },
   '/dashboard-api/sandboxes': { sandboxes: [{ sandbox_id: 'composer-sandbox', label: 'Composer sandbox', backend: 'daytona', root: '/workspace' }] },
   '/dashboard-api/workspace/browse': { path: root, parent: path.dirname(root), entries: [], roots: [], truncated: false },
   '/dashboard-api/agents/cards': { cards: [{ name: 'default', display_name: 'Default agent with a long display name', provider: 'test', model: modelName, valid: true }] },
@@ -95,6 +111,50 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('X-CSRF-Token', 'workspace-test-csrf');
     const reply = value => res.end(JSON.stringify(value));
+    const readJson = async () => {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      return JSON.parse(raw);
+    };
+    if (url.pathname === projectSettingsPath && req.method === 'PATCH') {
+      const { label } = await readJson();
+      const project = fixtures[projectSettingsPath];
+      project.label = label;
+      project.workspace.scope.label = label;
+      if (runtimePayload.workspace.project_id === project.id) runtimePayload.workspace.scope.label = label;
+      return reply(project);
+    }
+    if (url.pathname === `${projectSettingsPath}/skills`) {
+      return reply({ project_scan_error: null, packages: [
+        { ...projectSkill, enabled: projectSkillMode !== 'disabled', default_enabled: true, mode: projectSkillMode },
+        { id: 'global-skill', name: 'code-review', description: 'Review a change and surface actionable feedback.',
+          enabled: true, default_enabled: true, mode: 'inherit', shadowed: false, diagnostics: [],
+          source: { scope: 'global', root: '/home/user/.k41-agent/skills', directory: 'code-review' } },
+      ] });
+    }
+    if (url.pathname === `${projectSettingsPath}/skills/project-skill` && req.method === 'PUT') {
+      projectSkillMode = (await readJson()).mode;
+      res.writeHead(204); res.end(); return;
+    }
+    if (url.pathname === '/dashboard-api/skill-packages/project-skill') {
+      const body = '# Repository workflow';
+      return reply({ package: { ...projectSkill, enabled: projectSkillMode !== 'disabled',
+        valid: true, body, content: body, frontmatter: {}, file_version: 'project-skill-version' } });
+    }
+    if (url.pathname === '/dashboard-api/skill-packages/project-skill/files') {
+      return reply({ entries: [], next_offset: null });
+    }
+    if (url.pathname === `${projectSettingsPath}/secrets`) {
+      if (req.method === 'POST') {
+        const body = await readJson();
+        assert.equal(body.value, 'workspace-test-value');
+        const secret = { name: body.name, enabled: true, updated_at: '2026-01-01T00:00:00Z' };
+        projectSecrets = [secret];
+        res.statusCode = 201;
+        return reply(secret);
+      }
+      return reply({ secrets: projectSecrets });
+    }
     if (url.pathname === '/dashboard-api/workspace/host-sync') {
       let raw = '';
       for await (const chunk of req) raw += chunk;
@@ -113,6 +173,17 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/dashboard-api/workspace/runtime/')) {
       runtimeStatusRequests += 1;
       return reply(runtimeScenario ? runtimePayload : { workspace: null, runtime: null });
+    }
+    if (url.pathname === '/dashboard-api/skill-packages') {
+      skillSuggestionsRequests.push({
+        effective: url.searchParams.get('effective'),
+        workspace: JSON.parse(url.searchParams.get('workspace')),
+        threadId: url.searchParams.get('thread_id'),
+      });
+      return reply({ packages: [
+        { id: 'available-skill', name: 'available-skill', description: 'Available', enabled: true, shadowed: false },
+        { id: 'inactive-skill', name: 'inactive-skill', description: 'Disabled', enabled: false, shadowed: false },
+      ] });
     }
     if (url.pathname === '/dashboard-api/projects/41/runtime/switch') {
       let raw = '';
@@ -240,7 +311,7 @@ try {
   assert.equal(await js('!!document.querySelector(".workspace-explorer")'), false, 'the unopened workspace must not mount');
   assert.equal(await js('performance.getEntriesByType("resource").some(entry => /\\/WorkspaceExplorer-[^/]+\\.js$/.test(entry.name))'), false,
     'chat must not download the unopened workspace chunk');
-  await js(`document.querySelector('button[aria-label="Close workspace explorer"]')?.click()`);
+  await js(`document.querySelector('button[aria-label="Collapse workspace"]')?.click()`);
   await delay(300);
   assert.equal(await js('document.querySelector(".composer-workspace-label").textContent'), 'No workspace');
   assert.equal(await js('!!document.querySelector(".chat-welcome-hero .workspace-selector")'), false, 'welcome must not duplicate project selection');
@@ -476,9 +547,10 @@ try {
   await until(() => js('!!document.querySelector(".chat-prompt-input") && !document.querySelector(".chat-prompt-input").disabled'), 'existing conversation');
   await js(`document.querySelector('button[aria-label="Open workspace"]')?.click()`);
   await until(() => js('!!document.querySelector(".workspace-tree-row") && !!document.querySelector(".chat-prompt-input") && !document.querySelector(".chat-prompt-input").disabled'), 'production chat and local workspace');
+  assert.equal(await js('!!document.querySelector(".workspace-header-actions [aria-label=\'Project settings\']")'), false, 'project settings require a bound project');
   assert.equal(await js('performance.getEntriesByType("resource").filter(entry => /\\/WorkspaceExplorer-[^/]+\\.js$/.test(entry.name)).length'), 1,
     'opening the workspace loads its separate chunk once');
-  await js('window.workspaceElement = document.querySelector(".workspace-explorer"); document.querySelector(\'button[aria-label="Close workspace explorer"]\').click()');
+  await js('window.workspaceElement = document.querySelector(".workspace-explorer"); document.querySelector(\'button[aria-label="Collapse workspace"]\').click()');
   assert.equal(await js('workspaceElement === document.querySelector(".workspace-explorer")'), true, 'closing retains the mounted workspace');
   await js('document.querySelector(\'button[aria-label="Open workspace"]\').click()');
   assert.equal(await js('workspaceElement === document.querySelector(".workspace-explorer")'), true, 'reopening retains workspace state');
@@ -822,7 +894,7 @@ try {
       && groups[0].nextElementSibling.nextElementSibling === groups[1]
       && groups[1].nextElementSibling.textContent.includes('Done.');
   })()`), true, 'history refresh preserves chronological groups and independent assistant messages');
-  await js(`document.querySelector('button[aria-label="Close workspace explorer"]')?.click()`);
+  await js(`document.querySelector('button[aria-label="Collapse workspace"]')?.click()`);
   await delay(300);
   for (const width of [320, 375, 480, 560, 960]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
@@ -945,6 +1017,130 @@ try {
   assert.equal(sentMessages.at(-1).workspace.execution.locator, 'switched-sandbox');
   assert.equal(sentMessages.at(-1).workspace.project_workspace_id, 51);
   assert.equal(workspaceResolutions.length, resolutionsBeforeQuestion, 'a resumed question must not resolve execution');
+  await js(`(() => {
+    const input = document.querySelector('.chat-prompt-input');
+    input.focus();
+    input.value = '/';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await until(() => js(`document.getElementById('chat-skill-option-0')?.textContent.includes('available-skill')`), 'effective project skill suggestions');
+  assert.equal(await js(`!!document.getElementById('chat-skill-option-1')`), false);
+  assert.equal(skillSuggestionsRequests.at(-1).effective, 'true');
+  assert.equal(skillSuggestionsRequests.at(-1).threadId, 'workspace-chat');
+  assert.equal(skillSuggestionsRequests.at(-1).workspace.project_id, 41);
+  await escape();
+  runtimePayload = { ...runtimePayload, workspace: structuredClone(fixtures[projectSettingsPath].workspace),
+    runtime: { status: 'ready', generation: 1, transition: null } };
+  fixtures['/dashboard-api/chat-history/workspace-chat'].workspace = runtimePayload.workspace;
+  const projectSettingsButton = '.workspace-header-actions [aria-label="Project settings"]';
+  const settingsPanel = '.workspace-project-settings';
+  const settingsTab = '.workspace-primary-tabs [aria-label="Settings"]';
+  const settingsSection = name => `.workspace-settings-sections [id$="-${name}"]`;
+  const settingsName = `${settingsPanel} [aria-label="General project settings"] input`;
+  const skillCard = `${settingsPanel} .project-skill-card:first-child`;
+  const skillName = `${skillCard} h2 button`;
+  const skillSwitch = `${skillCard} [role="switch"]`;
+  const skillIsChecked = checked => js(`!!document.querySelector('${skillSwitch}[aria-checked="${checked}"]:not(:disabled)')`);
+  const fill = (selector, value) => js(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const clickSettingsAction = text => js(`[...document.querySelectorAll('${settingsPanel} button')]
+    .find(button => button.textContent.trim() === ${JSON.stringify(text)}).click()`);
+  const checkSettingsFit = () => js(`(() => {
+    const pane = document.querySelector('.workspace-settings-content');
+    return pane.clientWidth > 0 && pane.scrollWidth <= pane.clientWidth + 1;
+  })()`);
+  for (const mobile of [false, true]) {
+    await call('Emulation.setDeviceMetricsOverride', { width: mobile ? 390 : 1280, height: 900, deviceScaleFactor: 1, mobile });
+    await call('Page.navigate', { url: base + '/c/workspace-chat' });
+    await until(() => js(`document.querySelector('.composer-workspace-label')?.textContent.includes(${JSON.stringify(fixtures[projectSettingsPath].label)})`), 'project bound to workspace');
+    await js(`document.querySelector('button[aria-label="Open workspace"]')?.click()`);
+    await until(() => js(`!!document.querySelector(${JSON.stringify(projectSettingsButton)})`), 'project settings entry in workspace');
+    if (!mobile) {
+      await until(() => js(`!![...document.querySelectorAll('.workspace-tree-row')].find(row => row.textContent.includes('source.txt'))`), 'project workspace source file');
+      await js(`[...document.querySelectorAll('.workspace-tree-row')].find(row => row.textContent.includes('source.txt')).click()`);
+      await until(() => js(`!!document.querySelector('.workspace-file-panel')?.textContent.trim()`), 'source file open before settings');
+      await js(`window.settingsTestFilePane = document.querySelector('.workspace-file-panel')`);
+    }
+    await js(`window.settingsTestTranscript = document.querySelector('.transcript')`);
+    await click(projectSettingsButton);
+    await until(() => js(`document.querySelector('${settingsName}')?.value === ${JSON.stringify(fixtures[projectSettingsPath].label)}`), 'workspace opens general project settings');
+    assert.equal(await js(`location.pathname === '/c/workspace-chat' && location.search === ''
+      && document.querySelector('.transcript') === window.settingsTestTranscript`), true, 'opening settings preserves chat and location');
+    assert.equal(await js(`document.querySelector('${settingsTab}').getAttribute('aria-selected')`), 'true');
+    assert.equal(await checkSettingsFit(), true);
+    if (!mobile) {
+      await fill(settingsName, 'Workspace project');
+      await js(`[...document.querySelectorAll('.workspace-primary-tabs [role="tab"]')].find(tab => tab.title === 'Files Explorer').click()`);
+      assert.equal(await js(`!window.settingsTestFilePane.hidden && document.querySelector('.workspace-file-panel') === window.settingsTestFilePane`), true, 'settings preserves the open file');
+      await click(settingsTab);
+      assert.equal(await js(`document.querySelector('${settingsName}').value`), 'Workspace project', 'switching to another workspace tab keeps the name draft');
+      await clickSettingsAction('Save name');
+      await until(() => js(`document.querySelector('.workspace-settings-title p')?.textContent === 'Workspace project'`), 'project rename updates the settings header');
+      await until(() => js(`document.querySelector('.composer-workspace-label')?.textContent.includes('Workspace project')`), 'project rename updates the chat workspace label');
+      assert.equal(fixtures[projectSettingsPath].label, 'Workspace project');
+      await click('.workspace-header-actions [aria-label="Expand workspace"]');
+      await until(() => js(`document.querySelector('.workspace-settings-sections').getAttribute('aria-orientation') === 'vertical'`), 'expanded workspace settings use a sidebar');
+    } else {
+      assert.equal(await js(`document.querySelector('.workspace-settings-sections').getAttribute('aria-orientation')`), 'horizontal', 'mobile settings use horizontal navigation');
+    }
+    await click(settingsSection('skills'));
+    await until(() => js(`document.querySelectorAll('${settingsPanel} .project-skill-card [role="switch"]').length === 2`), 'project and global skill switches in the workspace');
+    assert.equal(await skillIsChecked(true), true, 'the switch reflects inherited availability');
+    assert.equal(await checkSettingsFit(), true);
+    assert.equal(await js(`(() => {
+      const name = document.querySelector('${skillName}').getBoundingClientRect();
+      const control = document.querySelector('${skillSwitch}').getBoundingClientRect();
+      return name.right <= control.left && name.top < control.bottom && control.top < name.bottom;
+    })()`), true, 'the skill name and switch share a row');
+    assert.equal(await js(`[...document.querySelectorAll('${settingsPanel} .project-skill-card button')]
+      .some(button => button.textContent.trim() === 'View skill')`), false, 'the skill name replaces the separate view button');
+    await screenshot(mobile ? 'workspace-skills-mobile' : 'workspace-skills-expanded');
+    await click(skillName);
+    await until(() => js(`document.querySelector('[aria-label="Skill instructions"] h1')?.textContent === 'Repository workflow'`), 'the skill name opens its instructions');
+    await click('[role="dialog"] .dialog-close-btn');
+    assert.equal(projectSkillMode, 'inherit', 'opening the skill does not change its availability');
+    await click(skillSwitch);
+    await until(() => skillIsChecked(false), 'workspace skill disabled');
+    assert.equal(projectSkillMode, 'disabled');
+    assert.equal(await checkSettingsFit(), true);
+    if (!mobile) {
+      await click(skillSwitch);
+      await until(() => skillIsChecked(true), 'workspace skill enabled');
+      assert.equal(projectSkillMode, 'enabled');
+    }
+    await clickSettingsAction('Use default');
+    await until(() => projectSkillMode === 'inherit' && skillIsChecked(true), 'workspace skill default restored');
+    if (!mobile) {
+      await click(settingsSection('instructions'));
+      await until(() => js(`document.querySelector('${settingsPanel} [aria-label="Project instructions"] h1')?.textContent === 'Project guide'`), 'instruction preview stays in workspace');
+      await click(settingsSection('browser'));
+      await until(() => js(`document.querySelector('${settingsPanel} [aria-label="Profile for conversations"] option')?.textContent.includes('Work')`), 'browser settings stay in workspace');
+    }
+    await click(settingsSection('secrets'));
+    await until(() => js(`!!document.querySelector('${settingsPanel} [aria-label="Project secrets"]')`), 'secrets stay in workspace');
+    assert.equal(await checkSettingsFit(), true);
+    if (mobile) {
+      await clickSettingsAction('Add secret');
+      await fill(`${settingsPanel} [aria-label="Secret name"]`, 'WORKSPACE_TOKEN');
+      await fill(`${settingsPanel} [aria-label="Secret value"]`, 'workspace-test-value');
+      await js(`window.workspaceSettingsConfirm = window.confirm;
+        window.confirm = message => { window.workspaceSettingsPrompt = message; return false; };
+        document.querySelector('${settingsTab} [aria-label="Close Settings"]').click();`);
+      assert.match(await js('window.workspaceSettingsPrompt'), /unsaved changes/);
+      assert.equal(await js(`document.querySelector('${settingsPanel} [aria-label="Secret value"]').value`), 'workspace-test-value');
+      await js('window.confirm = window.workspaceSettingsConfirm');
+      await clickSettingsAction('Save secret');
+      await until(() => js(`document.querySelector('${settingsPanel} .project-secret-list')?.textContent.includes('WORKSPACE_TOKEN')`), 'secret saved from the mobile workspace');
+      assert.equal(await js(`!!document.querySelector('${settingsPanel} [aria-label="Secret value"]')`), false);
+    }
+    await js(`document.querySelector('${settingsTab} [aria-label="Close Settings"]').click()`);
+    assert.equal(await js(`!!document.querySelector('${settingsPanel}')`), false);
+    assert.equal(await js('location.pathname'), '/c/workspace-chat');
+  }
+  console.log('PASS: project skill suggestions and opening project settings from desktop and mobile workspaces.');
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
   console.log(process.argv.includes('--runtime-only')
     ? 'PASS: shared workspace backend switching, progress, preserved history, reload, and busy workspace errors.'

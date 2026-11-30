@@ -804,6 +804,11 @@ export function ChatPage() {
   const applyThreadPayload = (payload: ThreadMessagesPayload, preserveStreamError = false, showEarlier = false) => batch(() => {
     flushPendingMessageChunks();
     const previous = threadData()?.thread_id === payload.thread_id ? items() : [];
+    const binding = currentThreadId() === payload.thread_id ? workspaceBinding() : null;
+    const reportedWorkspace = payload.workspace ?? null;
+    const keepBinding = binding?.project_id && reportedWorkspace
+      && !("project_id" in reportedWorkspace && reportedWorkspace.project_id)
+      && workspaceEnvironmentKey(binding.execution) === workspaceEnvironmentKey(workspaceExecution(reportedWorkspace));
     const lastItem = preserveStreamError ? items().at(-1) : undefined;
     const streamErrors = lastItem?.type === "message" && lastItem.role === "error"
       ? [lastItem]
@@ -814,7 +819,7 @@ export function ChatPage() {
     setThreadTitleOverride(payload.title || "");
     setCurrentThreadId(payload.thread_id);
     setActiveCheckpointId(payload.active_checkpoint_id || "");
-    setWorkspace(payload.workspace || null);
+    setWorkspace(keepBinding ? binding : reportedWorkspace);
     if (showEarlier || !persistedStreams.has(payload.thread_id)) {
       updateBrowserHandoff(Boolean(payload.pending_browser_handoffs?.length), payload.thread_id);
       const historyItems = preserveTranscriptIds([
@@ -2574,6 +2579,7 @@ export function ChatPage() {
               />
               <ChatComposer
                 workspace={workspaceRef() || localWorkspaceRef(workingDir())}
+                workspaceBinding={workspaceBinding()}
                 setChatPromptRef={setChatPromptRef}
                 prompt={prompt()}
                 onPromptChange={setPrompt}

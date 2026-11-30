@@ -10,7 +10,7 @@ import zipfile
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import yaml
@@ -83,9 +83,18 @@ class ImportBody(BaseModel):
 
 
 @router.get("")
-async def list_packages(workspace: str | None = None, scope: Literal["global", "project"] | None = None):
+async def list_packages(
+    workspace: str | None = None, scope: Literal["global", "project"] | None = None,
+    effective: bool = False, thread_id: str | None = Query(default=None, max_length=512),
+):
     try:
-        return {"packages": [asdict(item) for item in await get_skill_packages().inventory(workspace_value(workspace), scope)]}
+        packages = get_skill_packages()
+        ref = workspace_value(workspace)
+        if effective:
+            items = await packages.effective_inventory(ref, scope=scope, thread_id=thread_id)
+        else:
+            items = await packages.inventory(ref, scope)
+        return {"packages": [asdict(item) for item in items]}
     except Exception as exc:
         raise package_error(exc) from exc
 

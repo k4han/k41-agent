@@ -151,6 +151,7 @@ async def active_context(
     state: dict, *, workspace, thread_id: str, agent_name: str, names, tools,
     command_groups: list[SkillCommandGroup] | None = None,
 ) -> tuple[list, dict, list[str]]:
+    from agent.modules.projects.skill_overrides import resolve_skill_overrides
     from agent.modules.skills.packages import get_skill_packages
 
     history = state.get("messages", [])
@@ -165,6 +166,13 @@ async def active_context(
             raise PermissionError("This agent does not have the skill tool enabled.")
         return model_skill_history(history, {}), {}, processed
     packages = get_skill_packages()
+    if active:
+        _, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
+        active = {
+            key: entry for key, entry in active.items()
+            if packages.authorize_active(entry, workspace=workspace, agent_name=agent_name,
+                                         allowed_names=names, overrides=overrides)
+        }
     for commands, message_id in pending:
         for action, name in commands:
             key = activation_key(agent_name, workspace, name)
@@ -181,12 +189,8 @@ async def active_context(
                     call_id=skill_context_id(key, active[key]["version"], f"{thread_id}:{message_id}:{action}"),
                     instructions=instructions, refresh=action == "refresh"))
         processed = [*processed[-99:], message_id]
-    for key, entry in list(active.items()):
-        if packages.authorize_active(entry, workspace=workspace, agent_name=agent_name, allowed_names=names):
-            entry = await packages.restore(entry, workspace=workspace, thread_id=thread_id, defer_execution=True)
-            active[key] = entry
-        else:
-            active.pop(key, None)
+    for key, entry in active.items():
+        active[key] = await packages.restore(entry, workspace=workspace, thread_id=thread_id, defer_execution=True)
     if command_messages:
         history = [*history, *command_messages]
     active = bind_skill_context(active, history)

@@ -26,7 +26,7 @@ def load_orm_models() -> tuple[type[object], ...]:
         MCPServerInstall,
     )
     from agent.modules.prompt_variables import PromptVariable
-    from agent.modules.projects import Project, ProjectSecret, ProjectWorkspace, WorkspaceRuntime
+    from agent.modules.projects import Project, ProjectSecret, ProjectSkillOverride, ProjectWorkspace, WorkspaceRuntime
     from agent.modules.scheduler import SchedulerJobRun
     from agent.modules.usage import LLMUsageEvent
     from agent.modules.workspaces import ThreadMachine, ThreadWorkspace
@@ -68,6 +68,7 @@ def load_orm_models() -> tuple[type[object], ...]:
         PromptVariable,
         Project,
         ProjectSecret,
+        ProjectSkillOverride,
         ProjectWorkspace,
         WorkspaceRuntime,
         LLMUsageEvent,

@@ -50,6 +50,8 @@
 .project-instructions-field { display: grid; gap: 8px; margin: 16px 0; }
 .project-instructions-editor { width: 100%; min-height: 360px; resize: vertical; font-family: monospace; tab-size: 2; }
 .project-skills { display: grid; gap: 16px; min-width: 0; }
+.project-skill-search { flex: 1 1 auto; min-width: 0; }
+.project-skill-card .project-skill-mode { width: auto; max-width: 100%; }
 .project-resource-files { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-resource-files .btn { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .project-resource-file { border-top: 1px solid var(--border); padding-top: 16px; min-width: 0; }

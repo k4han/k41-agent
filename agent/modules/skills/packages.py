@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import io
 import json
@@ -24,7 +24,9 @@ from agent.modules.skills.package_io import WorkspacePackageIO
 from agent.modules.skills.package_worker import native_path, pack_directory, unpack_archive, safe_path
 from agent.modules.skills.parser import parse_skill_md
 from agent.modules.skills.repository import normalize_skill_name
-from agent.modules.skills.sources import global_repositories, package_id, repository_roots, workspace_key
+from agent.modules.skills.sources import (
+    SkillOverrides, global_repositories, package_id, repository_roots, skill_override_key, workspace_key,
+)
 from agent.modules.skills.execution import CACHE_LAYOUT, cache_path, environment_variable, execution_path
 from agent.modules.skills.prompts import build_skill_instructions
 from agent.modules.workspaces import resolve_workspace_ref
@@ -32,6 +34,24 @@ from agent.shared.infrastructure.revisions import SKILLS_REVISION, get_revision
 
 logger = logging.getLogger(__name__)
 DISABLED_STATE_TTL_SECONDS = 1.0
+
+
+def apply_skill_overrides(packages: list[SkillPackageSummary], overrides: SkillOverrides) -> list[SkillPackageSummary]:
+    """Apply project choices before resolving same-name packages in source order."""
+    result = []
+    seen = set()
+    for package in packages:
+        source = package.source
+        key = skill_override_key(source.scope, package.id, source.directory)
+        enabled = overrides.get(key, package.enabled) and package.valid
+        shadowed = package.name in seen
+        if enabled:
+            seen.add(package.name)
+        if enabled != package.enabled or shadowed != package.shadowed:
+            package = replace(package, enabled=enabled, shadowed=shadowed)
+        result.append(package)
+    return result
+
 
 def validate_document(content: str, *, name: str | None = None, strict: bool = False) -> dict:
     directory = Path(name or "skill")
@@ -150,28 +170,32 @@ class SkillPackages:
         disabled.difference_update(key for key, enabled in self._disabled_state.items() if enabled)
         return disabled
 
-    def authorize_active(self, active: dict, *, workspace, agent_name: str, allowed_names=None) -> bool:
+    def authorize_active(self, active: dict, *, workspace, agent_name: str, allowed_names=None,
+                         overrides: SkillOverrides | None = None) -> bool:
         """Authorize a pinned checkpoint independently of mutable source availability."""
+        source = active.get("source", {})
+        identity = active.get("id", "")
+        key = skill_override_key(source.get("scope", ""), identity, source.get("directory", ""))
+        enabled = overrides.get(key) if overrides is not None else None
         return (active.get("agent_name") == agent_name
                 and active.get("workspace_key") == workspace_key(workspace)
-                and active.get("id") not in self._disabled()
-                and (active.get("source", {}).get("scope") == "project"
-                     or allowed_names is None or active.get("name") in allowed_names))
+                and (identity not in self._disabled() if enabled is None else enabled)
+                and (source.get("scope") == "project" or allowed_names is None or active.get("name") in allowed_names))
 
-    async def inventory(self, workspace=None, scope: str | None = None) -> list[SkillPackageSummary]:
+    async def inventory(self, workspace=None, scope: str | None = None, *, thread_id: str | None = None,
+                        repository_dir: str | None = None) -> list[SkillPackageSummary]:
         from agent.modules.skills import get_repository_skill_dir
         started = time.monotonic()
         sources = []
         if workspace is not None and scope != "global":
             ref = resolve_workspace_ref(workspace)
             root = ref.locator if ref.backend == "local" else str(ref.metadata.get("root") or "")
-            for directory in repository_roots(get_repository_skill_dir()):
-                sources.append(("project", root, WorkspacePackageIO(ref), directory, ref.model_dump()))
+            for directory in repository_roots(repository_dir or get_repository_skill_dir()):
+                sources.append(("project", root, WorkspacePackageIO(ref, thread_id=thread_id), directory, ref.model_dump()))
         if scope != "project":
             for repository in global_repositories(self.repository):
                 sources.append(("global", str(repository.root), WorkspacePackageIO(str(repository.root)), "", None))
         packages = []
-        seen = set()
         disabled = self._disabled()
         for kind, root, transport, directory, ref in sources:
             result = await transport.operation("scan", directory)
@@ -183,14 +207,38 @@ class SkillPackages:
                 diagnostics = (*diagnostics, *(SkillDiagnostic("invalid_package", message, "resources", "error") for message in entry.get("errors", [])))
                 if result.get("saved_revision"):
                     diagnostics = (*diagnostics, SkillDiagnostic("saved_copy", f"Saved copy from {result['last_saved_at']}."))
-                enabled = identity not in disabled and parsed is not None and not entry.get("errors")
-                shadowed = name in seen
-                if enabled:
-                    seen.add(name)
                 packages.append(SkillPackageSummary(identity, name, parsed.description if parsed else "Invalid skill document.",
-                    SkillSource(identity, kind, root, entry["directory"], ref), entry["version"], enabled, shadowed, diagnostics))
+                    SkillSource(identity, kind, root, entry["directory"], ref), entry["version"],
+                    enabled=identity not in disabled, diagnostics=diagnostics))
         logger.info("Skill discovery packages=%d sources=%d duration_seconds=%.3f", len(packages), len(sources), time.monotonic() - started)
-        return packages
+        return apply_skill_overrides(packages, {})
+
+    async def project_inventory(self, workspace, *, scope: str | None = None, thread_id: str | None = None,
+                                repository_dir: str | None = None) -> tuple[list[SkillPackageSummary], str | None]:
+        """Keep global skills available when the project's files cannot be read."""
+        scan_error = None
+        try:
+            packages = await self.inventory(workspace, "project", thread_id=thread_id, repository_dir=repository_dir)
+        except (OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Could not scan project skills: %s", exc)
+            packages = []
+            scan_error = str(exc) or "Project skills could not be read."
+        if scope != "project":
+            packages.extend(await self.inventory(scope="global"))
+        return packages, scan_error
+
+    async def effective_inventory(self, workspace=None, *, thread_id: str | None = None,
+                                  scope: str | None = None) -> list[SkillPackageSummary]:
+        from agent.modules.projects.skill_overrides import resolve_skill_overrides
+
+        binding, overrides = await resolve_skill_overrides(workspace, thread_id=thread_id)
+        if binding is None:
+            return await self.inventory(workspace, scope, thread_id=thread_id)
+        if scope == "global":
+            packages = await self.inventory(scope="global")
+        else:
+            packages, _ = await self.project_inventory(binding.execution, scope=scope, thread_id=thread_id)
+        return apply_skill_overrides(packages, overrides)
 
     async def find(self, identity: str, workspace=None) -> SkillPackageSummary:
         for package in await self.inventory(workspace):
@@ -439,9 +487,8 @@ class SkillPackages:
         from agent.shared.config import get_config_service
         from agent.modules.tools import conversation_key
         started = time.monotonic()
-        selected = next((item for item in await self.inventory(workspace)
-                         if item.name == name and item.enabled and not item.shadowed
-                         and (item.source.scope == "project" or allowed_names is None or name in allowed_names)), None)
+        selected = next((item for item in await self.effective_inventory(workspace, thread_id=thread_id)
+                         if item.name == name and item.available_to(allowed_names)), None)
         if selected is None:
             raise PermissionError("Skill is unavailable in the current agent/workspace.")
         ref = resolve_workspace_ref(workspace)

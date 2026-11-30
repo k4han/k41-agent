@@ -1,63 +1,154 @@
+import { RefreshCw, Search } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { Dialog } from "@/components/Dialog";
 import { Markdown } from "@/components/Markdown";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, putJson } from "@/lib/api";
+import { API_PATHS } from "@/lib/endpoints";
 import { skillPackageUrl, skillResourcePath } from "@/lib/skillPackages";
-import type { SkillEntry, SkillFileDetail, SkillPackageDetail, SkillPackageSummary } from "@/lib/skillPackages";
+import type { ProjectSkillMode, ProjectSkillPackage, SkillEntry, SkillFileDetail, SkillPackageDetail, SkillPackageSummary } from "@/lib/skillPackages";
 import type { WorkspaceRef } from "@/types";
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Failed to load skills.";
 
-export function ProjectSkills(props: { workspace: WorkspaceRef }) {
-  const [packages, setPackages] = createSignal<SkillPackageSummary[]>([]);
+export function ProjectSkills(props: { projectId: number; compact?: boolean; active?: boolean }) {
+  const [packages, setPackages] = createSignal<ProjectSkillPackage[]>([]);
   const [search, setSearch] = createSignal("");
   const [loading, setLoading] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [scanError, setScanError] = createSignal<string | null>(null);
+  const [notice, setNotice] = createSignal("");
   const [selected, setSelected] = createSignal<SkillPackageSummary | null>(null);
+  const busy = () => loading() || saving();
+  const url = () => `${API_PATHS.projects}/${props.projectId}/skills`;
   let revision = 0;
   const load = async () => {
     const version = ++revision;
     setLoading(true);
     setError("");
     try {
-      const result = await apiFetch<{ packages: SkillPackageSummary[] }>(skillPackageUrl(props.workspace));
-      if (version === revision) setPackages(result.packages);
+      const result = await apiFetch<{ packages: ProjectSkillPackage[]; project_scan_error: string | null }>(url(), { cache: "no-store" });
+      if (version === revision) {
+        setPackages(result.packages);
+        setScanError(result.project_scan_error);
+      }
     } catch (error) {
       if (version === revision) setError(errorMessage(error));
     } finally { if (version === revision) setLoading(false); }
   };
-  createEffect(on(() => skillPackageUrl(props.workspace), () => void load()));
+  const save = async (item: ProjectSkillPackage, mode: ProjectSkillMode) => {
+    if (busy() || mode === item.mode) return;
+    const version = revision;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await putJson<void>(`${url()}/${encodeURIComponent(item.id)}`, { mode });
+    } catch (cause) {
+      if (version === revision) {
+        setSaving(false);
+        setError(cause instanceof Error ? cause.message : "Failed to save skill availability.");
+      }
+      return;
+    }
+    if (version !== revision) return;
+    setSaving(false);
+    setNotice("Skill availability saved.");
+    await load();
+  };
+  createEffect(on(() => props.projectId, () => {
+    setPackages([]);
+    setScanError(null);
+    setSelected(null);
+    setSaving(false);
+    setNotice("");
+    void load();
+  }));
+  createEffect(() => { if (props.active === false) setSelected(null); });
   onCleanup(() => { revision += 1; });
   const shown = createMemo(() => {
     const needle = search().trim().toLowerCase();
     return packages().filter((item) => `${item.name} ${item.description} ${item.source.root}/${item.source.directory}`.toLowerCase().includes(needle));
   });
 
-  return <section class="project-skills" aria-label="Project skills">
-    <div class="projects-toolbar">
-      <input class="input" aria-label="Search skills" placeholder="Search skills by name, description, or path" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
-      <button class="btn" disabled={loading()} onClick={() => void load()}>Refresh skills</button>
+  return <section class="project-skills" classList={{ "project-skills-compact": props.compact }} aria-label="Project skills">
+    <div class="projects-toolbar project-skills-toolbar">
+      <div class="project-skill-search">
+        <Show when={props.compact}><Search size={15} aria-hidden="true" /></Show>
+        <input class="input" aria-label="Search skills" placeholder={props.compact ? "Search skills" : "Search skills by name, description, or path"}
+          value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
+      </div>
+      <button class="btn" type="button" title="Refresh skills" aria-label="Refresh skills" disabled={busy()} onClick={() => void load()}>
+        <Show when={props.compact} fallback="Refresh skills"><RefreshCw size={15} /></Show>
+      </button>
     </div>
-    <Show when={error()}><div class="project-error" role="alert">{error()} <button class="btn" onClick={() => void load()}>Retry skills</button></div></Show>
-    <Show when={loading()}><p role="status">Loading skills...</p></Show>
-    <div class="projects-list" aria-busy={loading()}>
-      <For each={shown()}>{(item) => <article class="panel project-resource-panel project-skill-card">
-        <div class="row-wrap"><h2>{item.name}</h2><span class="badge">{item.source.scope === "project" ? "Project" : "Shared"}</span>
-          <span class="badge">{item.enabled ? "Enabled" : "Disabled or invalid"}</span>
-          <Show when={item.shadowed}><span class="badge">Shadowed</span></Show>
-        </div>
-        <p>{item.description}</p>
-        <p class="project-resource-path mono">{item.source.root}/{item.source.directory}</p>
-        <For each={item.diagnostics}>{(diagnostic) => <p class="hint">{diagnostic.message}</p>}</For>
-        <button class="btn" onClick={() => setSelected(item)}>View skill</button>
-      </article>}</For>
+    <Show when={error()}><div class="project-error" role="alert">{error()} <button class="btn" disabled={busy()} onClick={() => void load()}>Retry skills</button></div></Show>
+    <Show when={scanError()}><p class="project-error" role="alert">Could not scan project skills. {scanError()}</p></Show>
+    <Show when={busy()} fallback={<Show when={notice()}><p role="status">{notice()}</p></Show>}>
+      <p role="status">{saving() ? "Saving skill availability..." : "Loading skills..."}</p>
+    </Show>
+    <div class="projects-list" aria-busy={busy()}>
+      <For each={shown()}>{(item) => {
+        const invalid = item.diagnostics.some((diagnostic) => diagnostic.severity === "error");
+        const status = () => invalid ? "Invalid" : props.compact && item.shadowed ? "Shadowed" : item.enabled ? "Enabled" : "Disabled";
+        const path = `${item.source.root}/${item.source.directory}`;
+        const availabilityLabel = `Project availability for ${item.name} at ${path}`;
+        return <article class="panel project-resource-panel project-skill-card">
+          <div class="project-skill-details">
+            <div class="project-skill-heading">
+              <div class="row-wrap">
+                <h2>
+                  <Show when={props.compact} fallback={item.name}>
+                    <button class="project-skill-name" type="button" aria-haspopup="dialog" onClick={() => setSelected(item)}>{item.name}</button>
+                  </Show>
+                </h2>
+                <span class="badge">{item.source.scope === "project" ? "Project" : "Global"}</span>
+                <span class="badge project-skill-status" data-status={status()}>{status()}</span>
+                <Show when={!props.compact && item.shadowed}><span class="badge">Shadowed</span></Show>
+              </div>
+              <Show when={props.compact}>
+                <button class="toggle-control" classList={{ active: item.enabled }} type="button" role="switch"
+                  aria-checked={item.enabled} aria-label={availabilityLabel} disabled={busy() || invalid}
+                  onClick={() => void save(item, item.enabled ? "disabled" : "enabled")}>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb" /></span>
+                </button>
+              </Show>
+            </div>
+            <p>{item.description}</p>
+            <p class="project-resource-path mono" title={path}>{path}</p>
+            <For each={item.diagnostics}>{(diagnostic) => <p class="hint">{diagnostic.message}</p>}</For>
+          </div>
+          <Show when={!props.compact}>
+            <div class="row-wrap">
+              <select class="input project-skill-mode" aria-label={availabilityLabel} disabled={busy()} onChange={(event) => {
+                const select = event.currentTarget;
+                const mode = select.value as ProjectSkillMode;
+                select.value = item.mode;
+                void save(item, mode);
+              }}>
+                <option value="inherit" selected={item.mode === "inherit"}>Inherit ({item.default_enabled ? "enabled" : "disabled"})</option>
+                <option value="enabled" selected={item.mode === "enabled"} disabled={invalid}>Enable in project</option>
+                <option value="disabled" selected={item.mode === "disabled"}>Disable in project</option>
+              </select>
+              <button class="btn" type="button" onClick={() => setSelected(item)}>View skill</button>
+            </div>
+          </Show>
+          <Show when={props.compact && item.mode !== "inherit"}>
+            <div class="row-wrap">
+              <button class="btn" type="button" disabled={busy()}
+                title={`Default availability is ${item.default_enabled ? "enabled" : "disabled"}`}
+                onClick={() => void save(item, "inherit")}>Use default</button>
+            </div>
+          </Show>
+        </article>;
+      }}</For>
     </div>
     <Show when={!loading() && !error() && !shown().length}><p class="empty">{search().trim() ? "No matching skills." : "No project or shared skills found."}</p></Show>
-    <Show when={selected()} keyed>{(item) => <SkillPackageViewer workspace={props.workspace} item={item} onClose={() => setSelected(null)} />}</Show>
+    <Show when={props.active !== false && selected()} keyed>{(item) => <SkillPackageViewer workspace={item.source.workspace} item={item} onClose={() => setSelected(null)} />}</Show>
   </section>;
 }
 
-function SkillPackageViewer(props: { workspace: WorkspaceRef; item: SkillPackageSummary; onClose: () => void }) {
+function SkillPackageViewer(props: { workspace?: WorkspaceRef | null; item: SkillPackageSummary; onClose: () => void }) {
   const [detail, setDetail] = createSignal<SkillPackageDetail | null>(null);
   const [source, setSource] = createSignal(false);
   const [loading, setLoading] = createSignal(false);

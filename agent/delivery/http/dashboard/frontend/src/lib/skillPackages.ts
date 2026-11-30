@@ -7,8 +7,13 @@ export type SkillPackageSummary = {
   description: string;
   enabled: boolean;
   shadowed: boolean;
-  source: { scope: string; root: string; directory: string };
+  source: { scope: string; root: string; directory: string; workspace?: WorkspaceRef | null };
   diagnostics: SkillDiagnostic[];
+};
+export type ProjectSkillMode = "inherit" | "enabled" | "disabled";
+export type ProjectSkillPackage = SkillPackageSummary & {
+  mode: ProjectSkillMode;
+  default_enabled: boolean;
 };
 export type SkillPackageDetail = SkillPackageSummary & {
   valid: boolean;
@@ -27,9 +32,9 @@ export type SkillFileDetail = {
   preview_truncated?: boolean;
 };
 
-export function skillPackageUrl(workspace: WorkspaceRef, path = "", options: Record<string, string> = {}) {
-  const query = new URLSearchParams({ workspace: JSON.stringify(workspace), ...options });
-  return `/dashboard-api/skill-packages${path}?${query}`;
+export function skillPackageUrl(workspace: WorkspaceRef | null | undefined, path = "", options: Record<string, string> = {}) {
+  const query = new URLSearchParams({ ...(workspace ? { workspace: JSON.stringify(workspace) } : {}), ...options });
+  return `/dashboard-api/skill-packages${path}${query.size ? `?${query}` : ""}`;
 }
 
 export function skillResourcePath(identity: string, path: string) {

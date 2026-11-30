@@ -58,11 +58,14 @@ instruction document. A new document is written only when you save it.
 Use instructions for conventions that apply throughout the project, such as its
 package manager, test commands, and source-language requirements.
 
-## Inspect project skills
+## Configure project skills
 
-The project's **Skills** tab shows project and shared packages, their sources,
-and any disabled or invalid states. Package resources are read-only in this
-view. Use Skills settings for package management.
+Select **Project settings** in the Workspace toolbar to open its **Settings**
+tab, then select **Skills**.
+The list shows global packages and packages found in the main project workspace.
+Select a skill name to view its instructions and resources.
+Use the switch to enable or disable a package for conversations in this project.
+Select **Use default** to remove the project's override for a package.
 
 See [skills](./skills) to activate a workflow from a conversation.
 

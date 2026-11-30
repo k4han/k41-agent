@@ -1,8 +1,9 @@
 import { useBeforeLeave } from "@solidjs/router";
-import { onCleanup, onMount } from "solid-js";
+import { createEffect, onCleanup, onMount } from "solid-js";
 
 export interface UnsavedChangesOptions {
   message?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function useUnsavedChanges(
@@ -11,6 +12,11 @@ export function useUnsavedChanges(
   options?: UnsavedChangesOptions,
 ) {
   const message = options?.message ?? "You have unsaved changes. Discard them and leave this page?";
+  const onDirtyChange = options?.onDirtyChange;
+  if (onDirtyChange) {
+    createEffect(() => onDirtyChange(isDirty()));
+    onCleanup(() => onDirtyChange(false));
+  }
 
   useBeforeLeave((event) => {
     if (!isDirty() || event.defaultPrevented) return;

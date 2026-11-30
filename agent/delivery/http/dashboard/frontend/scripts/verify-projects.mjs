@@ -51,6 +51,8 @@ const instructionRequests = [];
 let failCatalog = false;
 let failInstructions = false;
 let failSkills = false;
+let failSkillSave = false;
+let failProjectScan = false;
 let failSecrets = false;
 let delaySecrets = false;
 let finishSecrets;
@@ -67,9 +69,11 @@ let rejectDefaultProfile = false;
 let rejectProjectProfile = false;
 let instructionDocument = { path: 'AGENTS.md', exists: false, content: '', version: null };
 const skillRequests = [];
+const projectSkillModes = new Map();
 const makeSkill = (id, scope, extra = {}) => ({ id, name: 'demo', description: `A ${scope} skill`, enabled: true,
-  shadowed: scope === 'global', source: { scope, root: scope === 'project' ? '/projects/1' : '/shared', directory: '.agent/skills/demo' }, diagnostics: [], ...extra });
-const skillPackages = [makeSkill('project-demo', 'project'), makeSkill('shared-demo', 'global'),
+  source: { scope, root: scope === 'project' ? '/projects/1' : '/shared', directory: '.agent/skills/demo',
+    workspace: scope === 'project' ? projects[0].workspace.execution : null }, diagnostics: [], ...extra });
+const skillPackages = [makeSkill('project-demo', 'project'), makeSkill('shared-demo', 'global', { enabled: false }),
   makeSkill('invalid-demo', 'project', { name: 'broken', enabled: false, diagnostics: [{ message: 'Invalid document', severity: 'error' }] })];
 const fixtures = {
   '/dashboard-api/browser/configuration': { settings: {}, by_category: { browser: {} }, settings_sources: {} },
@@ -283,6 +287,28 @@ const server = http.createServer(async (req, res) => {
       }
       send(instructionDocument); return;
     }
+    const projectSkills = url.pathname.match(/^\/dashboard-api\/projects\/(\d+)\/skills(?:\/([^/]+))?$/);
+    if (projectSkills) {
+      if (failSkills) { res.writeHead(503); send({ detail: 'Skills unavailable.' }); return; }
+      const projectId = Number(projectSkills[1]);
+      if (!projectSkillModes.has(projectId)) projectSkillModes.set(projectId, new Map());
+      const modes = projectSkillModes.get(projectId);
+      if (req.method === 'PUT') {
+        if (failSkillSave) { res.writeHead(503); send({ detail: 'Skill availability could not be saved.' }); return; }
+        modes.set(projectSkills[2], body.mode);
+        res.writeHead(204); res.end(); return;
+      }
+      const seen = new Set();
+      const candidates = skillPackages.filter(item => !failProjectScan || item.source.scope === 'global');
+      const packages = candidates.map(item => {
+        const mode = modes.get(item.id) || 'inherit';
+        const enabled = mode === 'inherit' ? item.enabled : mode === 'enabled';
+        const shadowed = seen.has(item.name);
+        if (enabled) seen.add(item.name);
+        return { ...item, mode, default_enabled: item.enabled, enabled, shadowed };
+      });
+      send({ packages, project_scan_error: failProjectScan ? 'Workspace files are unavailable.' : null }); return;
+    }
     if (url.pathname.startsWith('/dashboard-api/skill-packages')) {
       skillRequests.push({ method: req.method, path: url.pathname, workspace: JSON.parse(url.searchParams.get('workspace')) });
       if (req.method !== 'GET') { res.writeHead(405); send({ detail: 'Read-only view' }); return; }
@@ -291,7 +317,7 @@ const server = http.createServer(async (req, res) => {
       const match = url.pathname.match(/^\/dashboard-api\/skill-packages\/([^/]+)(.*)$/);
       const item = skillPackages.find(item => item.id === match[1]);
       const content = `---\nname: ${item.name}\ndescription: Guide\n---\n# Skill guide\nRead this first.`;
-      if (!match[2]) { send({ package: { ...item, valid: item.enabled, content, body: '# Skill guide\nRead this first.', frontmatter: {}, file_version: 'version' } }); return; }
+      if (!match[2]) { send({ package: { ...item, valid: !item.diagnostics.some(diagnostic => diagnostic.severity === 'error'), content, body: '# Skill guide\nRead this first.', frontmatter: {}, file_version: 'version' } }); return; }
       if (match[2] === '/files') {
         const directory = url.searchParams.get('path') || '';
         if (directory === 'assets') { send({ entries: [{ name: 'template.bin', path: 'assets/template.bin', kind: 'file', size: 2 }, { name: 'large.txt', path: 'assets/large.txt', kind: 'file', size: 2000000 }], next_offset: null }); return; }
@@ -486,6 +512,14 @@ try {
   await until(() => js(`!!document.querySelector('.project-card h2 a')`), 'project detail entry');
   await js(`document.querySelector('.project-card[aria-label="Renamed project"] h2 a').click()`);
   await until(() => js(`location.pathname === '/projects/1' && !![...document.querySelectorAll('button')].find(b => b.textContent === 'Create AGENTS.md')`), 'missing root instructions');
+  await js(`document.querySelector('.project-resource-tabs a[href$="tab=general"]').click()`);
+  await until(() => js(`!!document.querySelector('[aria-label="General project settings"] input')`), 'general project settings');
+  await input('[aria-label="General project settings"] input', 'Configured project');
+  await clickText('Save name');
+  await until(() => js(`!!document.querySelector('.nav-history-workspace[aria-label="Configured project"]')`), 'general settings rename updates navigation');
+  assert.equal(projects[0].label, 'Configured project');
+  await js(`document.querySelector('.project-resource-tabs a[href$="tab=instructions"]').click()`);
+  await until(() => js(`!![...document.querySelectorAll('button')].find(b => b.textContent === 'Create AGENTS.md')`), 'instructions tab after general settings');
   assert.equal(instructionDocument.exists, false);
   await clickText('Create AGENTS.md');
   await until(() => js(`!!document.querySelector('[aria-label="AGENTS.md content"]')`), 'instruction editor');
@@ -549,6 +583,32 @@ try {
   await until(() => js(`document.querySelectorAll('.project-skill-card').length === 3`), 'project shared and invalid skills');
   assert.equal(await js(`document.querySelectorAll('.project-skill-card')[1].textContent.includes('Shadowed')`), true);
   assert.equal(await js(`document.querySelectorAll('.project-skill-card')[2].textContent.includes('Invalid document')`), true);
+  const changeSkillMode = (index, mode) => js(`(() => {
+    const select = document.querySelectorAll('.project-skill-mode')[${index}];
+    select.value = ${JSON.stringify(mode)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const skillModeIs = (index, mode) => js(`document.querySelectorAll('.project-skill-mode')[${index}]?.value === ${JSON.stringify(mode)} && !document.querySelectorAll('.project-skill-mode')[${index}]?.disabled`);
+  assert.equal(await js(`document.querySelectorAll('.project-skill-mode')[2].querySelector('[value="enabled"]').disabled`), true);
+  await changeSkillMode(0, 'disabled');
+  await until(() => skillModeIs(0, 'disabled'), 'disable project skill');
+  await changeSkillMode(1, 'enabled');
+  await until(() => skillModeIs(1, 'enabled'), 'enable globally disabled skill for this project');
+  assert.equal(await js(`document.querySelectorAll('.project-skill-card')[1].textContent.includes('Shadowed')`), false);
+  await changeSkillMode(0, 'inherit');
+  await until(() => skillModeIs(0, 'inherit'), 'restore project skill inheritance');
+  assert.equal(await js(`document.querySelectorAll('.project-skill-card')[1].textContent.includes('Shadowed')`), true);
+  failSkillSave = true;
+  await changeSkillMode(1, 'disabled');
+  await until(() => js(`document.querySelector('[role="alert"]')?.textContent.includes('could not be saved')`), 'skill save error');
+  assert.equal(await skillModeIs(1, 'enabled'), true, 'a failed save keeps the previous mode');
+  failSkillSave = false;
+  failProjectScan = true;
+  await clickText('Refresh skills');
+  await until(() => js(`document.querySelectorAll('.project-skill-card').length === 1 && document.querySelector('[role="alert"]')?.textContent.includes('Workspace files are unavailable')`), 'partial project skill scan');
+  failProjectScan = false;
+  await clickText('Refresh skills');
+  await until(() => js(`document.querySelectorAll('.project-skill-card').length === 3`), 'project skill scan restored');
   await input('[aria-label="Search skills"]', 'Shared');
   await until(() => js(`document.querySelectorAll('.project-skill-card').length === 1`), 'skill search');
   await clickText('View skill');
@@ -569,17 +629,19 @@ try {
   await until(() => js(`document.querySelector('[aria-label="Resource preview"]')?.textContent.includes('2000000 bytes')`), 'large resource metadata');
   await clickText('Parent directory');
   await until(() => js(`document.querySelector('[aria-label="Skill resources"]').textContent.includes('Folder: assets')`), 'resource parent');
-  assert.ok(skillRequests.every(request => request.method === 'GET' && request.workspace.locator === '/projects/1'));
+  assert.ok(skillRequests.every(request => request.method === 'GET' && request.workspace === null));
   await js(`document.querySelector('.dialog-close-btn').click()`);
   await input('[aria-label="Search skills"]', '');
   await until(() => js(`document.querySelectorAll('.project-skill-card').length === 3`), 'clear skill search');
   await js(`document.querySelector('.project-skill-card button').click()`);
   await until(() => js(`!!document.querySelector('[aria-label="Skill instructions"]')`), 'read-only project skill');
+  assert.ok(skillRequests.some(request => request.workspace?.locator === '/projects/1'));
   assert.equal(await js(`document.querySelectorAll('[role="dialog"] input, [role="dialog"] textarea').length`), 0);
   await js(`document.querySelector('.dialog-close-btn').click()`);
   failInstructions = false;
   await call('Page.reload');
   await until(() => js(`location.search === '?tab=skills' && document.querySelectorAll('.project-skill-card').length === 3`), 'direct skill tab reload');
+  assert.equal(await skillModeIs(1, 'enabled'), true, 'project skill choice survives reload');
   await js(`document.querySelector('.project-resource-tabs a[href$="tab=secrets"]').click()`);
   await until(() => js(`document.querySelector('[aria-label="Project secrets"]')?.textContent.includes('This project has no secrets.')`), 'empty secret list');
   await clickText('Add secret');
@@ -688,11 +750,14 @@ try {
   assert.equal(await js(`!!document.querySelector('[aria-label="Rename Default"]')`), false, 'built-in profile cannot be renamed');
   assert.equal(await js('location.pathname'), '/settings/browser');
   const resetDefault = `document.querySelector('[aria-label="Reset data for Default"]')`;
+  const confirmation = '[role="dialog"] button';
   await until(() => js(`${resetDefault} && !${resetDefault}.disabled`), 'built-in profile can be reset');
-  await js(`window.confirm = message => { window.resetConfirmation = message; return false; }; ${resetDefault}.click()`);
-  assert.match(await js('window.resetConfirmation'), /cookies, saved logins, and site data/);
+  await js(`${resetDefault}.click()`);
+  await until(() => js(`document.querySelector('[role="dialog"]')?.textContent.includes('cookies, saved logins, and site data')`), 'reset confirmation describes the data affected');
+  await clickText('Cancel', confirmation);
   assert.deepEqual(browserProfileResets, [], 'declining confirmation leaves data alone');
-  await js(`window.confirm = () => true; ${resetDefault}.click()`);
+  await js(`${resetDefault}.click()`);
+  await clickText('Reset data', confirmation);
   await until(() => js(`${profilePanel}.textContent.includes('Reset browser data for Default.') && !${resetDefault}.disabled`), 'built-in profile was reset and reloaded');
   assert.deepEqual(browserProfileResets, [builtinBrowserProfile.profile_id]);
   await input('[aria-label="New profile name"]', 'Work');
@@ -738,8 +803,7 @@ try {
   assert.equal(browserProjectProfiles.get(1), workProfile.profile_id);
   rejectProjectProfile = false;
   await js(`document.querySelector('a[href="/settings/browser#login-profiles"]').click()`);
-  await until(() => js(`!!document.querySelector('[aria-label="Rename Work"]')`), 'settings shows project profile usage');
-  assert.ok(await js(`${profilePanel}.querySelector('a[href="/projects/1?tab=browser"]')`), 'profile links to the project using it');
+  await until(() => js(`!!document.querySelector('[aria-label="Rename Work"]')`), 'account settings lists the selected profile');
   await js(`document.querySelector('[aria-label="Rename Work"]').click()`);
   await until(() => js(`!!document.querySelector('[aria-label="New name for Work"]')`), 'rename form');
   await input('[aria-label="New name for Work"]', 'Office');
@@ -747,15 +811,17 @@ try {
   await until(() => js(`!!document.querySelector('[aria-label="Rename Office"]')`), 'login profile renamed');
   workProfile.open_thread_ids = ['open-conversation', 'another-conversation'];
   await clickText('Reload profiles');
-  await until(() => js(`${profilePanel}.textContent.includes('Open in conversation open-conversation') && document.querySelector('[aria-label="Delete Office"]').disabled`), 'open profile cannot be deleted');
+  await until(() => js(`!${profilePanel}.hasAttribute('aria-busy') || ${profilePanel}.getAttribute('aria-busy') === 'false'`), 'login profiles reloaded');
+  assert.equal(await js(`document.querySelector('[aria-label="Delete Office"]').disabled`), true, 'open profile cannot be deleted');
   assert.equal(await js(`document.querySelector('[aria-label="Reset data for Office"]').disabled`), true, 'open profile data cannot be reset');
-  assert.ok(await js(`${profilePanel}.textContent.includes('Open in conversation another-conversation')`), 'all conversations sharing the browser are listed');
   workProfile.open_thread_ids = [];
   await clickText('Reload profiles');
   await until(() => js(`!document.querySelector('[aria-label="Delete Office"]').disabled`), 'closed profile can be deleted');
-  await js(`window.confirm = () => false; document.querySelector('[aria-label="Delete Office"]').click()`);
+  await js(`document.querySelector('[aria-label="Delete Office"]').click()`);
+  await clickText('Cancel', confirmation);
   assert.equal(browserProfiles.length, 2, 'declining the confirmation keeps the profile');
-  await js(`window.confirm = () => true; document.querySelector('[aria-label="Delete Office"]').click()`);
+  await js(`document.querySelector('[aria-label="Delete Office"]').click()`);
+  await clickText('Delete', confirmation);
   await until(() => js(`${defaultSelect}.value === '${builtinBrowserProfile.profile_id}' && ${temporarySelect}.value === '${builtinBrowserProfile.profile_id}'`), 'deleted login profile restores built-in defaults');
   assert.ok(await js(`${profilePanel}.textContent.includes('K41 removes them automatically')`), 'files still in use are reported after deleting a profile');
   assert.equal(browserProjectProfiles.get(1), undefined);
@@ -831,7 +897,7 @@ try {
   assert.equal(detailRequests.filter(id => id === 2).length, beforeFailure);
   assert.equal(await js(`document.body.textContent.includes('Delayed workspace failure.')`), false);
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: project details, instruction editing and conflicts, unsaved guards, read-only skills, resources, downloads, errors, and direct links.');
+  console.log('PASS: project settings, instruction editing and conflicts, scoped skill choices, resources, downloads, errors, and direct links.');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   for (const entry of ['catalog', 'detail', 'sidebar']) {

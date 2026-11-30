@@ -4,7 +4,7 @@ import { apiFetch, putJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
 import type { BrowserProfile, BrowserProjectProfile } from "@/types";
 
-export function ProjectBrowserProfiles(props: { projectId: number }) {
+export function ProjectBrowserProfiles(props: { projectId: number; compact?: boolean }) {
   const [profiles, setProfiles] = createSignal<BrowserProfile[]>([]);
   const [settings, setSettings] = createSignal<BrowserProjectProfile>();
   const [loading, setLoading] = createSignal(false);
@@ -63,7 +63,9 @@ export function ProjectBrowserProfiles(props: { projectId: number }) {
       <button class="btn" disabled={busy()} onClick={() => void load()}>Reload profiles</button>
     </div>
     <p>Choose the login profile inherited by this project's conversations. Changes apply the next time their browser opens.</p>
-    <p class="hint">Conversations share saved logins while keeping their own tabs. A conversation can override this choice from Login profiles in its Browser tab.</p>
+    <Show when={!props.compact}>
+      <p class="hint">Conversations share saved logins while keeping their own tabs. A conversation can override this choice from Login profiles in its Browser tab.</p>
+    </Show>
     <Show when={error()}><div class="project-error" role="alert">{error()}</div></Show>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={loading()}><p role="status">Loading profiles...</p></Show>
@@ -77,6 +79,6 @@ export function ProjectBrowserProfiles(props: { projectId: number }) {
       </select>
     </label>
     <p class="hint">Effective profile: {profileName(settings()?.effective_profile_id) ?? "Default"}.</p>
-    <A class="btn" href="/settings/browser#login-profiles">Manage login profiles</A>
+    <Show when={!props.compact}><A class="btn" href="/settings/browser#login-profiles">Manage login profiles</A></Show>
   </section>;
 }

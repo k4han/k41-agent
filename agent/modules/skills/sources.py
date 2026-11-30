@@ -8,6 +8,13 @@ from agent.modules.skills.repository import FilesystemSkillRepository
 from agent.modules.workspaces import resolve_workspace_ref
 
 
+SkillOverrides = dict[tuple[str, str], bool]
+
+
+def skill_override_key(scope: str, identity: str, directory: str = "") -> tuple[str, str]:
+    return scope, directory if scope == "project" else identity
+
+
 def workspace_key(workspace) -> str:
     ref = resolve_workspace_ref(workspace)
     if ref.metadata.get("project_skill_workspace_key"):

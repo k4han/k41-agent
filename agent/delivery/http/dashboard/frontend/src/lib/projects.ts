@@ -1,13 +1,20 @@
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { navProjectsStore } from "@/lib/navProjectsStore";
-import { apiFetch, postJson } from "@/lib/api";
+import { apiFetch, patchJson, postJson } from "@/lib/api";
 import { newChatNavigationState } from "@/lib/chatNavigation";
 import { API_PATHS } from "@/lib/endpoints";
-import type { WorkspaceBinding, WorkspaceRef } from "@/types";
+import type { ProjectSummary, WorkspaceBinding, WorkspaceRef } from "@/types";
 
 export function notifyProjectsChanged() {
   void navProjectsStore.refreshProjects();
   window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.PROJECTS_CHANGED));
+}
+
+export async function renameProject(projectId: number, label: string): Promise<ProjectSummary> {
+  const project = await patchJson<ProjectSummary>(`${API_PATHS.projects}/${projectId}`, { label });
+  notifyProjectsChanged();
+  window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.WORKSPACE_RUNTIME_CHANGED, { detail: { project_id: projectId } }));
+  return project;
 }
 
 export function projectChatState(workspace: WorkspaceRef | WorkspaceBinding) {
