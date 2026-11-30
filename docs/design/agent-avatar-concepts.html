@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Agent avatars | Kai Console</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #fafafa;
+      --fg: #0a0a0a;
+      --muted: #595959;
+      --muted-2: #6b6b6b;
+      --surface: #fff;
+      --surface-1: #fafafa;
+      --surface-2: #f5f5f5;
+      --surface-3: #ededed;
+      --border: #e5e5e5;
+      --border-strong: #d4d4d4;
+      --info: #2563eb;
+      --chart-3: #8b5cf6;
+      --chart-4: #f59e0b;
+      --running: #0284c7;
+      --running-text: #0369a1;
+      --success: #059669;
+      --success-text: #047857;
+      --danger: #dc2626;
+      --danger-text: #b91c1c;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --shadow-xs: 0 1px 2px #0000000d;
+      --sprite-brightness: 1;
+      --avatar-original: url("data:image/png;base64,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");
+      --avatar-sprite: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAOtSURBVFhH1ZfvclJBDMX7NHL/9JUqUHwTq2+i0FrgAm31ndRRx9oPlrvj+SXZi/qFglTHzGQ2d3fJOZtks+3RfyNVVbRl2UtV1Ut1XbQx3UldFUna1nXZMsb0YUTA7emwn0angzQcPE0j2fVx1YFUWmeOPc9GQ+3ri+iBSOAcUNe+jQAN+ycGUpeF1h0cgqPhwOyBrZd/TkIg5gwFfDA46QjUSgck+D7VqbVHdib7NJVF73BRqMoiSamDFlI/h5ica4/NoQJO7IvlxxMndOCC20WU41QqGvH598VSodTE5+MLIXdQcuyj2Z5zKzrWY/thBIc0GYCuFhdpOT9Pq+bcxuVMKnsxn0g1zjRKMzGuaLjZT+SkXTUXAhRwjK4ObCSaSVqKGCSwF7OxrTU2XkBkPxJcpwyy4uQGyknH5txOrdMu7fSAs9dtNO9ptJ90hduHC6HPIB0QNqEOEFed1OadWBP7DdyiMLEUhtuHSVE8sdNnJ4xdeAEVgM0boMZpgGt0wuM0n772OX0TxZ26IhXtpz5XDv2qMaeXzsJZ6/5XJZpvhGl0S2z/DfZiKj/yhR3utwuFk8OI8+LsQypffkwVareiVIWX3n4DkH2AFmfvU++5VL+xNIYf7HC/XehuVuERAQgUZx9TIceZgJ9QwMUmCnwDzP6e9rO3USrws1MdEGpPgSKgJtPTqXBa4TRCrwhYG87ANsf3CxEQ0UKjE4gIaF+43y4460Jnjsm910AGyvMQwd7opgYgaAdRAUM83G8XgKhgS4NFgh7g9zzb1pDoD9EdbV329Wra3qwu229fP2Gvubas60+5h98C2HP6hUDcQXRAsyc+CuxKc5mMg1+2727m6zuB391+Se9uZmuBtwvt0d+ROxShwkjx0MXy6YyQEfhVicIqCF4v36zfXjXf724/p2+3n1i7V/itp+xEgDx2KUAJLySUDpsPQtg0HSc3sQismjf3b6+n90QCAlIR0JugtIb77eK3YOw57gh4/gGya6gCy8WZryFrejFVA9M10TBi1kFVhDtFgOsTp+tOjzM5OhaoR8NPvomG9fw2z3W/iTTuVISInQgCnJqbEG+/PTx8Ywcwb0GeA9SKMkjwPuz1Z5vC2/6eY3MctquTwGav79+s5Tn1hf3+JjAS8dLhdKkxR2ADhB0k1fWaGa/g625NDWg/8CzklQKi+1khSnlq55evuquaSTBvoBQoXVO/DTeHEf7VovVaCxaIVb/eCgB5lADd6d3/93J09AObsL2cJ6cghQAAAABJRU5ErkJggg==");
+    }
+
+    :root.dark {
+      color-scheme: dark;
+      --bg: #0a0a0a;
+      --fg: #fafafa;
+      --muted: #a3a3a3;
+      --muted-2: #949494;
+      --surface: #111;
+      --surface-1: #141414;
+      --surface-2: #171717;
+      --surface-3: #262626;
+      --border: #ffffff1a;
+      --border-strong: #ffffff29;
+      --info: #60a5fa;
+      --chart-3: #a78bfa;
+      --chart-4: #fbbf24;
+      --running: #38bdf8;
+      --running-text: #7dd3fc;
+      --success: #34d399;
+      --success-text: #6ee7b7;
+      --danger: #f87171;
+      --danger-text: #fca5a5;
+      --shadow-xs: 0 1px 2px #0000004d;
+      --sprite-brightness: 1.22;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    h1, h2, h3, p { margin: 0; }
+    button, select { font: inherit; color: inherit; }
+    select, summary { cursor: pointer; }
+    fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+
+    :is(select, summary):focus-visible,
+    label:has(input:focus-visible) {
+      outline: 2px solid var(--info);
+      outline-offset: 3px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .icon {
+      display: block;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .page-width {
+      width: min(1160px, calc(100% - 48px));
+      margin-inline: auto;
+    }
+
+    .site-header {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .site-header .page-width {
+      display: flex;
+      min-height: 62px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand, .theme-switch, .theme-option {
+      display: flex;
+      align-items: center;
+    }
+
+    .brand { gap: 10px; white-space: nowrap; }
+    .brand strong { font-size: 13px; font-weight: 650; }
+    .brand-divider { width: 1px; height: 16px; background: var(--border); }
+    .brand-section { color: var(--muted); font-size: 12px; }
+
+    .brand-mark {
+      display: grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border-radius: var(--radius-md);
+      background: var(--fg);
+      color: var(--bg);
+    }
+
+    .theme-switch {
+      flex: none;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+    }
+
+    .theme-option {
+      min-height: 27px;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .theme-option .icon { width: 13px; height: 13px; }
+
+    .theme-option:has(input:checked) {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      box-shadow: var(--shadow-xs);
+    }
+
+    main { padding-block: 38px 44px; }
+
+    h1 {
+      font-size: clamp(29px, 4vw, 40px);
+      font-weight: 690;
+      line-height: 1.12;
+      letter-spacing: -.045em;
+    }
+
+    .intro p { margin-top: 9px; color: var(--muted); }
+    .treatment-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+
+    .treatment {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) 14px;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      min-height: 96px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      cursor: pointer;
+    }
+
+    .treatment:hover { border-color: var(--border-strong); }
+
+    .treatment:has(input:checked) {
+      border-color: var(--fg);
+      box-shadow: inset 0 0 0 1px var(--fg);
+    }
+
+    .treatment-copy { display: grid; gap: 4px; }
+    .treatment-copy strong { font-size: 13px; font-weight: 650; }
+    .treatment-copy small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+    .radio-mark {
+      width: 14px;
+      height: 14px;
+      align-self: start;
+      margin-top: 4px;
+      border: 1px solid var(--border-strong);
+      border-radius: 50%;
+    }
+
+    .treatment:has(input:checked) .radio-mark { border: 4px solid var(--fg); }
+
+    .avatar {
+      --avatar-size: 40px;
+      --sprite-size: 32px;
+      --avatar-accent: var(--info);
+      position: relative;
+      display: inline-grid;
+      flex: none;
+      width: var(--avatar-size);
+      height: var(--avatar-size);
+      place-content: center;
+      place-items: center;
+      vertical-align: middle;
+    }
+
+    .avatar::before {
+      content: "";
+      width: var(--sprite-size);
+      aspect-ratio: 1;
+      background: var(--avatar-sprite) center / contain no-repeat;
+      image-rendering: pixelated;
+      filter: brightness(var(--sprite-brightness)) hue-rotate(var(--avatar-hue, 0deg));
+    }
+
+    .avatar[data-treatment="original"]::before {
+      background-image: var(--avatar-original);
+      filter: none;
+    }
+
+    .avatar[data-agent="research"] { --avatar-hue: 50deg; --avatar-accent: var(--chart-3); }
+    .avatar[data-agent="frontend"] { --avatar-hue: -64deg; --avatar-accent: var(--success); }
+    .avatar[data-agent="opencode"] { --avatar-hue: -175deg; --avatar-accent: var(--chart-4); }
+    .avatar[data-agent="scheduler-executor"] { --avatar-accent: var(--muted); }
+    .avatar-compact { --avatar-size: 36px; }
+    .avatar-sample { --avatar-size: 72px; --sprite-size: 64px; }
+
+    .avatar:is(
+      [data-treatment="tile"],
+      [data-treatment="status"],
+      [data-treatment="initials"],
+      [data-treatment="tint"],
+      [data-treatment="runtime"],
+      [data-treatment="glyph"]
+    ) {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+    }
+
+    .avatar[data-treatment="tint"] {
+      border-color: color-mix(in srgb, var(--avatar-accent) 28%, var(--border));
+      background: color-mix(in srgb, var(--avatar-accent) 14%, var(--surface));
+    }
+
+    .avatar[data-treatment="runtime"][data-runtime="acp"]::after {
+      content: "ACP";
+      position: absolute;
+      inset: auto -3px -3px auto;
+      padding: 2px 4px;
+      border: 1px solid var(--surface);
+      border-radius: 4px;
+      background: var(--fg);
+      color: var(--surface);
+      font: 650 9px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    }
+
+    .avatar[data-treatment="glyph"]::before {
+      width: calc(var(--avatar-size) * .65);
+      background: var(--fg);
+      mask: url(#avatar-bot-mask);
+      filter: none;
+    }
+
+    [data-status="ready"], [data-status="completed"] {
+      --status-color: var(--success);
+      --status-text: var(--success-text);
+    }
+
+    [data-status="running"] {
+      --status-color: var(--running);
+      --status-text: var(--running-text);
+    }
+
+    [data-status="failed"] {
+      --status-color: var(--danger);
+      --status-text: var(--danger-text);
+    }
+
+    .avatar[data-treatment="status"] { border-radius: 50%; }
+
+    .avatar[data-treatment="status"][data-status] {
+      border-color: color-mix(in srgb, var(--status-color) 42%, var(--border));
+      background: color-mix(in srgb, var(--status-color) 9%, var(--surface));
+    }
+
+    .avatar[data-treatment="status"][data-status]::after {
+      content: "";
+      position: absolute;
+      inset: auto -1px -1px auto;
+      width: max(8px, calc(var(--avatar-size) * .23));
+      aspect-ratio: 1;
+      border: 2px solid var(--surface);
+      border-radius: 50%;
+      background: var(--status-color);
+    }
+
+    .avatar[data-treatment="initials"]::before {
+      content: attr(data-initials);
+      width: auto;
+      aspect-ratio: auto;
+      background: none;
+      color: var(--fg);
+      font: 650 calc(var(--avatar-size) * .39)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      letter-spacing: -.04em;
+      filter: none;
+    }
+
+    .dashboard-preview { margin-top: 28px; }
+
+    .dashboard-preview:is([data-avatar-size="padded"], [data-avatar-size="full"]) .avatar {
+      --avatar-size: 48px;
+    }
+
+    .dashboard-preview[data-avatar-size="full"] .avatar { --sprite-size: 48px; }
+
+    .section-heading, .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .section-heading { flex-wrap: wrap; margin-bottom: 11px; }
+    h2 { font-size: 16px; font-weight: 660; letter-spacing: -.02em; }
+
+    .preview-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+    }
+
+    .preview-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .preview-control select {
+      min-height: 32px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--fg);
+    }
+
+    .preview-grid { display: grid; grid-template-columns: 1.21fr 1fr; gap: 14px; }
+    .preview-column { display: grid; min-width: 0; align-content: start; gap: 14px; }
+
+    .panel {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .panel-heading {
+      min-height: 46px;
+      padding: 9px 15px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-heading h3, .identity {
+      display: flex;
+      min-width: 0;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-heading h3 { font-size: 13px; font-weight: 650; }
+    .panel-heading .icon { width: 15px; height: 15px; color: var(--muted); }
+    .panel-heading .icon-chevron { width: 12px; }
+    .breadcrumb-parent { color: var(--muted); font-weight: 500; }
+
+    .dimensions {
+      flex: none;
+      color: var(--muted-2);
+      font: 11px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      white-space: nowrap;
+    }
+
+    .thread-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 6px 15px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-1);
+      font-size: 12px;
+    }
+
+    .thread-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .identity-chip { flex: none; gap: 5px; color: var(--muted); font-weight: 550; }
+    .avatar:not([data-treatment="status"]) ~ .presence-label { display: none; }
+
+    .transcript {
+      display: grid;
+      align-content: start;
+      gap: 17px;
+      min-height: 170px;
+      padding: 16px 18px 18px;
+    }
+
+    .user-message {
+      justify-self: end;
+      max-width: 92%;
+      padding: 8px 12px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-2);
+      font-size: 13px;
+    }
+
+    .assistant-message {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
+      gap: 9px;
+    }
+
+    .assistant-message strong { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 650; }
+    .assistant-message p { max-width: 49ch; line-height: 1.55; }
+
+    .picker-sample {
+      display: grid;
+      align-items: start;
+      min-height: 183px;
+      padding: 12px 15px;
+      background: var(--surface-1);
+    }
+
+    .picker summary, .subagent summary { list-style: none; }
+    .picker summary::-webkit-details-marker, .subagent summary::-webkit-details-marker { display: none; }
+
+    .picker-trigger {
+      display: flex;
+      width: max-content;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 7px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .picker-trigger:hover { border-color: var(--border-strong); }
+    .picker-trigger > .icon { width: 13px; height: 13px; color: var(--muted); }
+    .picker[open] .picker-trigger > .icon { rotate: 180deg; }
+
+    .picker-options {
+      display: grid;
+      gap: 2px;
+      margin-top: 5px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .picker-option {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) 14px;
+      min-height: 36px;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .picker-option:has(input:checked) { background: var(--surface-3); font-weight: 600; }
+    .picker-option:hover { background: var(--surface-2); }
+    .picker-option:has(input:focus-visible) { outline-offset: -2px; }
+    .picker-option .icon { width: 14px; height: 14px; visibility: hidden; }
+    .picker-option:has(input:checked) .icon { visibility: visible; }
+
+    .agents-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+
+    .agents-table th, .agents-table td {
+      padding: 7px 15px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+
+    .agents-table th { background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 550; }
+    .agents-table th:first-child { width: 45%; }
+    .agents-table tbody tr:last-child td { border-bottom: 0; }
+    .agents-table .identity { font-weight: 600; }
+    .agents-table td + td { color: var(--muted); }
+
+    .subagent { padding: 5px 12px; }
+
+    .subagent summary {
+      display: grid;
+      grid-template-columns: 14px auto minmax(0, 1fr) auto;
+      min-height: 58px;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 3px;
+      border-radius: var(--radius-sm);
+    }
+
+    .subagent summary:hover { background: var(--surface-1); }
+    .subagent summary:focus-visible { outline-offset: -2px; }
+    .subagent summary > .icon { width: 14px; height: 14px; color: var(--muted); }
+    .subagent[open] summary > .icon { rotate: 90deg; }
+    .identity-copy { display: grid; min-width: 0; gap: 2px; }
+    .identity-copy strong { font-size: 13px; font-weight: 650; }
+    .identity-copy small { color: var(--muted); font-size: 12px; }
+
+    .status-label {
+      padding: 3px 7px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--status-color) 11%, var(--surface));
+      color: var(--status-text);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .subagent-detail {
+      margin: 0 0 9px 21px;
+      padding: 7px 0 7px 13px;
+      border-left: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .thread-list { margin: 0; padding: 0; list-style: none; }
+    .thread-list li { padding: 8px 15px; }
+    .thread-list li + li { border-top: 1px solid var(--border); }
+
+    .scheduler-sample { padding: 12px 15px; }
+
+    .executor-notice {
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+    }
+
+    @media (max-width: 960px) {
+      .treatment-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .treatment { min-height: 82px; }
+    }
+
+    @media (max-width: 740px) {
+      .page-width { width: calc(100% - 32px); }
+      .treatment-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .avatar-sample { --avatar-size: 40px; --sprite-size: 32px; }
+      .preview-grid, .preview-column { display: contents; }
+      .panel + .panel, .preview-column + .preview-column .panel:first-child { margin-top: 12px; }
+      main { padding-top: 27px; }
+    }
+
+    @media (max-width: 410px) {
+      .brand-divider, .brand-section { display: none; }
+      .treatment-list { gap: 8px; }
+      .treatment { grid-template-columns: auto minmax(0, 1fr); gap: 6px; padding: 7px; }
+      .radio-mark { display: none; }
+      .preview-controls { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .preview-control { display: grid; gap: 4px; }
+      .preview-control select { min-width: 0; }
+      .section-heading { gap: 8px; }
+      .panel-heading, .agents-table th, .agents-table td { padding-inline: 10px; }
+      .agents-table th:first-child { width: 50%; }
+    }
+
+    @media (max-width: 350px) {
+      .treatment-list { grid-template-columns: 1fr; }
+      .treatment { min-height: 61px; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="sr-only" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="bot" viewBox="0 0 24 24"><path d="M12 8V4H8m-5 9h2m14 0h2m-5-1v2m-8-2v2"/><rect x="5" y="8" width="14" height="12" rx="2"/></symbol>
+    <mask id="avatar-bot-mask" maskContentUnits="objectBoundingBox">
+      <use href="#bot" width="1" height="1" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.5 6.5 0 0 0 8.268 8.268c.344-.215.825-.003.803.401"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-10 4v3h3"/></symbol>
+    <symbol id="list-tree" viewBox="0 0 24 24"><path d="M21 12h-8m8 6h-8m8-12H8M3 6v12h5m-5-6h5"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="page-width">
+      <div class="brand">
+        <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#bot"/></svg></span>
+        <strong>Kai Console</strong>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-section">Design</span>
+      </div>
+      <fieldset class="theme-switch" id="theme-switch">
+        <legend class="sr-only">Color theme</legend>
+        <label class="theme-option">
+          <input class="sr-only" type="radio" name="theme" value="light" checked>
+          <svg class="icon" aria-hidden="true"><use href="#sun"/></svg>
+          Light
+        </label>
+        <label class="theme-option">
+          <input class="sr-only" type="radio" name="theme" value="dark">
+          <svg class="icon" aria-hidden="true"><use href="#moon"/></svg>
+          Dark
+        </label>
+      </fieldset>
+    </div>
+  </header>
+
+  <main class="page-width">
+    <header class="intro">
+      <h1>Agent avatars</h1>
+      <p>Pick a treatment to try it across the dashboard.</p>
+    </header>
+
+    <fieldset class="treatment-list" id="treatment-list">
+      <legend class="sr-only">Avatar treatment</legend>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="sprite" checked>
+        <span class="avatar avatar-sample" data-treatment="sprite" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Pixel sprite</strong><small>Transparent artwork</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="original">
+        <span class="avatar avatar-sample" data-treatment="original" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Original image</strong><small>Striped background</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="tile">
+        <span class="avatar avatar-sample" data-treatment="tile" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Framed tile</strong><small>Neutral rounded square</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="status">
+        <span class="avatar avatar-sample" data-treatment="status" data-status="running" data-run-status aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Status badge</strong><small>Shows the agent's state</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="initials">
+        <span class="avatar avatar-sample" data-treatment="initials" data-initials="KA" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Initials</strong><small>Fallback for missing images</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="tint">
+        <span class="avatar avatar-sample" data-treatment="tint" data-agent="research" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Agent tint</strong><small>Distinct color for each agent</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="runtime">
+        <span class="avatar avatar-sample" data-treatment="runtime" data-agent="opencode" data-runtime="acp" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>ACP mark</strong><small>Labels agents connected over ACP</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+      <label class="treatment">
+        <input class="sr-only" type="radio" name="treatment" value="glyph">
+        <span class="avatar avatar-sample" data-treatment="glyph" aria-hidden="true"></span>
+        <span class="treatment-copy"><strong>Bot icon</strong><small>Dashboard icon for system agents</small></span>
+        <span class="radio-mark" aria-hidden="true"></span>
+      </label>
+    </fieldset>
+
+    <section class="dashboard-preview" id="dashboard-preview" data-avatar-size="padded" aria-labelledby="preview-title">
+      <header class="section-heading">
+        <h2 id="preview-title">Dashboard preview</h2>
+        <div class="preview-controls">
+          <label class="preview-control">
+            <span>Avatar size</span>
+            <select id="preview-size">
+              <option value="compact">Compact</option>
+              <option value="padded" selected>48 px · Padded</option>
+              <option value="full">48 px · Full</option>
+            </select>
+          </label>
+          <label class="preview-control">
+            <span>Subagent status</span>
+            <select id="run-status">
+              <option value="running" selected>Running</option>
+              <option value="completed">Completed</option>
+              <option value="failed">Failed</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <div class="preview-grid">
+        <div class="preview-column">
+          <section class="panel" aria-labelledby="chat-title">
+            <header class="panel-heading">
+              <h3 id="chat-title"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Chat</h3>
+              <span class="dimensions" data-compact-size="36 / 40 px" title="Avatar size in the header and next to the reply">48 px</span>
+            </header>
+            <div class="thread-bar">
+              <strong class="thread-title">Choosing a chat agent</strong>
+              <span class="identity identity-chip">
+                <span class="avatar avatar-compact" data-preview-avatar data-current-avatar data-agent="kai" data-initials="KA" data-status="ready" aria-hidden="true"></span>
+                <span data-current-name>Kai</span>
+                <span class="sr-only presence-label">Ready</span>
+              </span>
+            </div>
+            <div class="transcript">
+              <p class="user-message">Where can I choose which agent runs a chat?</p>
+              <div class="assistant-message">
+                <span class="avatar" data-preview-avatar data-current-avatar data-agent="kai" data-initials="KA" aria-hidden="true"></span>
+                <div>
+                  <strong data-current-name>Kai</strong>
+                  <p>Use the agent picker below the message box. You can manage the list in Settings → Agents.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="subagent-title">
+            <header class="panel-heading">
+              <h3 id="subagent-title"><svg class="icon" aria-hidden="true"><use href="#list-tree"/></svg>Subagent activity</h3>
+              <span class="dimensions" data-compact-size="36 px">48 px</span>
+            </header>
+            <details class="subagent">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#chevron-right"/></svg>
+                <span class="avatar avatar-compact" data-preview-avatar data-agent="research" data-initials="RE" data-status="running" data-run-status aria-hidden="true"></span>
+                <span class="identity-copy">
+                  <strong>Research</strong>
+                  <small id="subagent-summary">Checking the dashboard source</small>
+                </span>
+                <span class="status-label" id="status-label" role="status" data-status="running" data-run-status>Running</span>
+              </summary>
+              <p class="subagent-detail" id="subagent-detail">Searching the composer and transcript components for agent references.</p>
+            </details>
+          </section>
+
+          <section class="panel" aria-labelledby="recent-title">
+            <header class="panel-heading">
+              <h3 id="recent-title"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Recent chat threads</h3>
+              <span class="dimensions" data-compact-size="36 px">48 px</span>
+            </header>
+            <ul class="thread-list">
+              <li class="identity">
+                <span class="avatar avatar-compact" data-preview-avatar data-agent="research" data-initials="RE" aria-hidden="true"></span>
+                <span class="identity-copy">
+                  <strong>Compare release notes</strong>
+                  <small>Research · 12m ago</small>
+                </span>
+              </li>
+              <li class="identity">
+                <span class="avatar avatar-compact" data-preview-avatar data-agent="opencode" data-runtime="acp" data-initials="OC" aria-hidden="true"></span>
+                <span class="identity-copy">
+                  <strong>Review the composer layout</strong>
+                  <small>OpenCode · 1h ago</small>
+                </span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="panel" aria-labelledby="scheduler-title">
+            <header class="panel-heading">
+              <h3 id="scheduler-title"><svg class="icon" aria-hidden="true"><use href="#calendar"/></svg>Scheduler</h3>
+              <span class="dimensions" data-compact-size="40 px">48 px</span>
+            </header>
+            <div class="scheduler-sample">
+              <div class="identity executor-notice">
+                <span class="avatar" data-preview-avatar data-agent="scheduler-executor" data-initials="SC" aria-hidden="true"></span>
+                <span class="identity-copy">
+                  <strong>scheduler-executor</strong>
+                  <small>Uses the default model for scheduled runs</small>
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="preview-column">
+          <section class="panel" aria-labelledby="picker-title">
+            <header class="panel-heading">
+              <h3 id="picker-title"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Composer agent picker</h3>
+              <span class="dimensions" data-compact-size="36 px">48 px</span>
+            </header>
+            <div class="picker-sample">
+              <details class="picker" open>
+                <summary class="picker-trigger">
+                  <span class="avatar avatar-compact" data-preview-avatar data-current-avatar data-agent="kai" data-initials="KA" aria-hidden="true"></span>
+                  <span data-current-name>Kai</span>
+                  <svg class="icon" aria-hidden="true"><use href="#chevron-down"/></svg>
+                </summary>
+                <fieldset class="picker-options" id="agent-options">
+                  <legend class="sr-only">Chat agent</legend>
+                  <label class="picker-option">
+                    <input class="sr-only" type="radio" name="agent" value="kai" checked>
+                    <span class="avatar avatar-compact" data-preview-avatar data-agent="kai" data-initials="KA" aria-hidden="true"></span>
+                    <span>Kai</span>
+                    <svg class="icon" aria-hidden="true"><use href="#check"/></svg>
+                  </label>
+                  <label class="picker-option">
+                    <input class="sr-only" type="radio" name="agent" value="research">
+                    <span class="avatar avatar-compact" data-preview-avatar data-agent="research" data-initials="RE" aria-hidden="true"></span>
+                    <span>Research</span>
+                    <svg class="icon" aria-hidden="true"><use href="#check"/></svg>
+                  </label>
+                  <label class="picker-option">
+                    <input class="sr-only" type="radio" name="agent" value="frontend">
+                    <span class="avatar avatar-compact" data-preview-avatar data-agent="frontend" data-initials="FE" aria-hidden="true"></span>
+                    <span>Frontend</span>
+                    <svg class="icon" aria-hidden="true"><use href="#check"/></svg>
+                  </label>
+                  <label class="picker-option">
+                    <input class="sr-only" type="radio" name="agent" value="opencode">
+                    <span class="avatar avatar-compact" data-preview-avatar data-agent="opencode" data-runtime="acp" data-initials="OC" aria-hidden="true"></span>
+                    <span>OpenCode <span class="sr-only">ACP runtime</span></span>
+                    <svg class="icon" aria-hidden="true"><use href="#check"/></svg>
+                  </label>
+                </fieldset>
+              </details>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="settings-title">
+            <header class="panel-heading">
+              <h3 id="settings-title">
+                <svg class="icon" aria-hidden="true"><use href="#bot"/></svg>
+                <span class="breadcrumb-parent">Settings</span>
+                <svg class="icon icon-chevron" aria-hidden="true"><use href="#chevron-right"/></svg>
+                Agents
+              </h3>
+              <span class="dimensions" data-compact-size="40 px">48 px</span>
+            </header>
+            <table class="agents-table">
+              <thead>
+                <tr><th scope="col">Agent</th><th scope="col">Description</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="identity"><span class="avatar" data-preview-avatar data-agent="kai" data-initials="KA" aria-hidden="true"></span>Kai</span></td>
+                  <td>General-purpose assistant</td>
+                </tr>
+                <tr>
+                  <td><span class="identity"><span class="avatar" data-preview-avatar data-agent="research" data-initials="RE" aria-hidden="true"></span>Research</span></td>
+                  <td>Research and source review</td>
+                </tr>
+                <tr>
+                  <td><span class="identity"><span class="avatar" data-preview-avatar data-agent="frontend" data-initials="FE" aria-hidden="true"></span>Frontend</span></td>
+                  <td>React and TypeScript</td>
+                </tr>
+                <tr>
+                  <td><span class="identity"><span class="avatar" data-preview-avatar data-agent="opencode" data-runtime="acp" data-initials="OC" aria-hidden="true"></span>OpenCode</span></td>
+                  <td>Coding agent over ACP</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const agents = {
+      kai: { name: "Kai", initials: "KA", runtime: "native" },
+      research: { name: "Research", initials: "RE", runtime: "native" },
+      frontend: { name: "Frontend", initials: "FE", runtime: "native" },
+      opencode: { name: "OpenCode", initials: "OC", runtime: "acp" },
+    };
+
+    const runStates = {
+      running: {
+        label: "Running",
+        summary: "Checking the dashboard source",
+        detail: "Searching the composer and transcript components for agent references.",
+      },
+      completed: {
+        label: "Completed",
+        summary: "Found the agent picker",
+        detail: "The composer renders the agent picker next to the message controls.",
+      },
+      failed: {
+        label: "Failed",
+        summary: "Could not read the dashboard source",
+        detail: "The workspace was unavailable when Research tried to read the composer component.",
+      },
+    };
+
+    document.getElementById("theme-switch").addEventListener("change", (event) => {
+      document.documentElement.classList.toggle("dark", event.target.value === "dark");
+    });
+
+    document.getElementById("treatment-list").addEventListener("change", (event) => {
+      for (const avatar of document.querySelectorAll("[data-preview-avatar]")) {
+        avatar.dataset.treatment = event.target.value;
+      }
+    });
+
+    document.getElementById("preview-size").addEventListener("change", (event) => {
+      const preview = document.getElementById("dashboard-preview");
+      const size = event.target.value;
+      preview.dataset.avatarSize = size;
+      for (const label of preview.querySelectorAll("[data-compact-size]")) {
+        label.textContent = size === "compact" ? label.dataset.compactSize : "48 px";
+      }
+    });
+
+    document.getElementById("agent-options").addEventListener("change", (event) => {
+      const id = event.target.value;
+      const agent = agents[id];
+      for (const name of document.querySelectorAll("[data-current-name]")) {
+        name.textContent = agent.name;
+      }
+      for (const avatar of document.querySelectorAll("[data-current-avatar]")) {
+        avatar.dataset.agent = id;
+        avatar.dataset.initials = agent.initials;
+        avatar.dataset.runtime = agent.runtime;
+      }
+    });
+
+    document.getElementById("run-status").addEventListener("change", (event) => {
+      const status = event.target.value;
+      const state = runStates[status];
+      for (const indicator of document.querySelectorAll("[data-run-status]")) {
+        indicator.dataset.status = status;
+      }
+      document.getElementById("status-label").textContent = state.label;
+      document.getElementById("subagent-summary").textContent = state.summary;
+      document.getElementById("subagent-detail").textContent = state.detail;
+    });
+  </script>
+</body>
+</html>
