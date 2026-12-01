@@ -1,13 +1,17 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { apiFetch } from "@/lib/api";
-import { filterSkillOptions, getSkillQuery, insertSkillSuggestion, type SkillOption } from "@/lib/skillSuggestions";
+import {
+  filterSkillOptions, getSkillQuery, insertSkillSuggestion, insertWorkspaceCommandSuggestion,
+  type SkillOption, type SlashSuggestion, type WorkspaceCommandOption,
+} from "@/lib/skillSuggestions";
 import type { WorkspaceBinding, WorkspaceRef } from "@/types";
 
 export function useSkillSuggestions(props: {
   prompt: string;
   workspace?: WorkspaceRef | null;
   workspaceBinding?: WorkspaceBinding | null;
+  enableWorkspaceCommands?: boolean;
   inputDisabled: boolean;
   currentThreadId: string;
   onPromptChange: (value: string) => void;
@@ -16,8 +20,11 @@ export function useSkillSuggestions(props: {
   const [selection, setSelection] = createSignal({ start: 0, end: 0 });
   const [dismissed, setDismissed] = createSignal(false);
   const [options, setOptions] = createSignal<SkillOption[]>([]);
-  const [loading, setLoading] = createSignal(false);
-  const [error, setError] = createSignal("");
+  const [skillsLoading, setSkillsLoading] = createSignal(false);
+  const [skillsError, setSkillsError] = createSignal("");
+  const [commands, setCommands] = createSignal<WorkspaceCommandOption[]>([]);
+  const [commandsLoading, setCommandsLoading] = createSignal(false);
+  const [commandsError, setCommandsError] = createSignal("");
   const [activeIndex, setActiveIndex] = createSignal(0);
   const workspaceKey = createMemo(() => {
     const binding = props.workspaceBinding;
@@ -25,10 +32,32 @@ export function useSkillSuggestions(props: {
   });
   const query = createMemo(() => getSkillQuery(props.prompt, selection().start, selection().end));
   const open = createMemo(() => focused() && !props.inputDisabled && !dismissed() && query() !== null);
-  const matches = createMemo(() => {
+  const showWorkspaceCommands = createMemo(() => props.enableWorkspaceCommands !== false &&
+    Boolean(query()?.workspaceCommands) && (workspaceKey() !== "null" || Boolean(props.currentThreadId)));
+  const loading = () => skillsLoading() || (showWorkspaceCommands() && commandsLoading());
+  const error = () => skillsError() || (showWorkspaceCommands() ? commandsError() : "");
+  const matches = createMemo<SlashSuggestion[]>(() => {
     const currentQuery = query();
-    return currentQuery ? filterSkillOptions(options(), currentQuery) : [];
+    if (!currentQuery) return [];
+    const skills = filterSkillOptions(options(), currentQuery).map((item) => ({ ...item, kind: "skill" as const }));
+    if (!showWorkspaceCommands()) return skills;
+    const search = currentQuery.search;
+    const workspaceCommands = commands().filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(search))
+      .map((item) => ({ ...item, kind: "command" as const }));
+    if (!search) return [...skills, ...workspaceCommands];
+    return [...workspaceCommands, ...skills].sort((a, b) =>
+      Number(b.name.toLowerCase() === search) - Number(a.name.toLowerCase() === search) ||
+      Number(b.name.toLowerCase().startsWith(search)) - Number(a.name.toLowerCase().startsWith(search)) ||
+      a.name.localeCompare(b.name));
   });
+
+  function workspaceParams() {
+    const params = new URLSearchParams();
+    const workspace = workspaceKey();
+    if (workspace !== "null") params.set("workspace", workspace);
+    if (props.currentThreadId) params.set("thread_id", props.currentThreadId);
+    return params;
+  }
 
   createEffect(() => {
     props.currentThreadId;
@@ -38,23 +67,40 @@ export function useSkillSuggestions(props: {
 
   createEffect(() => {
     if (!open()) return;
-    const workspace = workspaceKey();
     const controller = new AbortController();
     setOptions([]);
-    setError("");
-    setLoading(true);
-    const params = new URLSearchParams({ effective: "true" });
-    if (workspace !== "null") params.set("workspace", workspace);
-    if (props.currentThreadId) params.set("thread_id", props.currentThreadId);
+    setSkillsError("");
+    setSkillsLoading(true);
+    const params = workspaceParams();
+    params.set("effective", "true");
     void apiFetch<{ packages: SkillOption[] }>(`/dashboard-api/skill-packages?${params}`, { signal: controller.signal, cache: "no-store" })
       .then((response) => {
         if (!controller.signal.aborted) setOptions(response.packages);
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load skills");
+        if (!controller.signal.aborted) setSkillsError(err instanceof Error ? err.message : "Failed to load skills");
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSkillsLoading(false);
+      });
+    onCleanup(() => controller.abort());
+  });
+
+  createEffect(() => {
+    if (!open() || !showWorkspaceCommands()) return;
+    const controller = new AbortController();
+    setCommands([]);
+    setCommandsError("");
+    setCommandsLoading(true);
+    void apiFetch<{ commands: WorkspaceCommandOption[] }>(`/dashboard-api/workspace/commands?${workspaceParams()}`, { signal: controller.signal, cache: "no-store" })
+      .then((response) => {
+        if (!controller.signal.aborted) setCommands(response.commands ?? []);
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setCommandsError(err instanceof Error ? err.message : "Failed to load workspace commands");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCommandsLoading(false);
       });
     onCleanup(() => controller.abort());
   });
@@ -62,6 +108,7 @@ export function useSkillSuggestions(props: {
   createEffect(() => {
     query();
     options();
+    commands();
     setActiveIndex(0);
   });
 
@@ -81,10 +128,11 @@ export function useSkillSuggestions(props: {
     if (resetDismissal) setDismissed(false);
   };
 
-  const select = (item: SkillOption) => {
+  const select = (item: SlashSuggestion) => {
     const currentQuery = query();
     if (!currentQuery || !open()) return;
-    const result = insertSkillSuggestion(props.prompt, currentQuery, item.name);
+    const insert = item.kind === "command" ? insertWorkspaceCommandSuggestion : insertSkillSuggestion;
+    const result = insert(props.prompt, currentQuery, item.name);
     setDismissed(true);
     props.onPromptChange(result.prompt);
     input()?.focus();
@@ -119,5 +167,5 @@ export function useSkillSuggestions(props: {
     return false;
   };
 
-  return { open, matches, loading, error, activeIndex, setActiveIndex, select, syncSelection, handleKeyDown, setFocused };
+  return { open, matches, loading, error, showWorkspaceCommands, activeIndex, setActiveIndex, select, syncSelection, handleKeyDown, setFocused };
 }

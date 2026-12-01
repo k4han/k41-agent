@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent.modules.skills.discovery import clear_discovery_cache
+from agent.modules.skills.package_worker import MARKDOWN_COMMAND_NAME, MARKDOWN_FRONTMATTER
 from agent.modules.skills.package_worker import safe_path as safe_package_path, validate_member as validate_package_member
 from agent.modules.skills.rendering import skill_catalog_xml, skill_content_xml
 from agent.modules.skills.service import SkillsService, allowed_names as normalize_allowed_names
@@ -274,6 +275,7 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "MARKDOWN_COMMAND_NAME", "MARKDOWN_FRONTMATTER",
     "SkillOverrides", "skill_override_key", "apply_skill_overrides",
     "skill_workspace_key",
     "SkillPackages", "WorkspacePackageIO", "activation_key", "active_context", "model_skill_history", "skill_commands", "skill_events", "bind_skill_context", "is_skill_instruction",

@@ -35,6 +35,7 @@ import type { AgentCard, AgentChatPayload, WorkspaceBinding, WorkspaceRef } from
 export interface ChatComposerProps {
   workspace?: WorkspaceRef | null;
   workspaceBinding?: WorkspaceBinding | null;
+  enableWorkspaceCommands?: boolean;
   prompt: string;
   onPromptChange: (value: string) => void;
   onSend: () => void;
@@ -361,19 +362,21 @@ export function ChatComposer(props: ChatComposerProps) {
         <Show when={skillSuggestions.open()}>
           <div class="chat-skill-suggestions">
             <div class="chat-skill-suggestions-header">
-              <span>Skills</span>
+              <span>{skillSuggestions.showWorkspaceCommands() ? "Commands and skills" : "Skills"}</span>
               <span>↑ ↓ to navigate · Enter or Tab to select · Esc to dismiss</span>
             </div>
             <Show when={skillSuggestions.loading()}>
-              <div class="chat-skill-suggestions-status" role="status">Loading available skills...</div>
+              <div class="chat-skill-suggestions-status" role="status">Loading suggestions...</div>
             </Show>
             <Show when={skillSuggestions.error()}>
               <div class="chat-skill-suggestions-status" role="alert">{skillSuggestions.error()}</div>
             </Show>
             <Show when={!skillSuggestions.loading() && !skillSuggestions.error() && !skillSuggestions.matches().length}>
-              <div class="chat-skill-suggestions-status" role="status">No matching skills available for this workspace.</div>
+              <div class="chat-skill-suggestions-status" role="status">
+                {skillSuggestions.showWorkspaceCommands() ? "No matching commands or skills for this workspace." : "No matching skills available for this workspace."}
+              </div>
             </Show>
-            <div id="chat-skill-suggestions" class="chat-skill-suggestions-list" role="listbox" aria-label="Skill suggestions" aria-busy={skillSuggestions.loading()}>
+            <div id="chat-skill-suggestions" class="chat-skill-suggestions-list" role="listbox" aria-label="Slash command suggestions" aria-busy={skillSuggestions.loading()}>
               <For each={skillSuggestions.matches()}>
                 {(item, index) => (
                   <button
@@ -388,7 +391,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     onMouseEnter={() => skillSuggestions.setActiveIndex(index())}
                     onClick={() => skillSuggestions.select(item)}
                   >
-                    <strong>{item.name}</strong>
+                    <strong>{item.kind === "command" ? `/${item.name}` : item.name}</strong>
                     <span>{item.description}</span>
                   </button>
                 )}

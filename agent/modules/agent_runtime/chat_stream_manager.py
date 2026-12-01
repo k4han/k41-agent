@@ -611,6 +611,7 @@ class ChatStreamManager:
                 if not queue.can_insert:
                     raise ChatQueueConflict("This agent can only receive queued messages after the current turn.")
                 message.priority = True
+                message.error = None
                 message.revision += 1
                 queue.paused = False
                 queue.changed()

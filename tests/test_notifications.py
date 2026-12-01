@@ -28,6 +28,7 @@ from agent.modules.notifications.telegram import _apply, _prompt
 from agent.modules.providers import ModelPoolExhausted
 from agent.modules.tools.builtin.utility.ask_user import AskUserQuestion, _ask_user
 from agent.modules.users.models import User, UserIdentity
+from agent.modules.workflows.message_history import normalize_messages_for_chat_model
 from agent.modules.workflows.run_config import WorkflowContext
 from agent.modules.workflows.state.base import BaseState
 from agent.shared.infrastructure.db.base import Base
@@ -264,15 +265,31 @@ async def test_wakeup_can_resume_its_own_question(notification_run, notification
 
 
 @pytest.mark.asyncio
-async def test_dashboard_queue_drains_after_a_managed_response(notification_run, notification_http):
+async def test_dashboard_queue_expands_commands_after_a_managed_response(
+    notification_run, notification_http, monkeypatch, tmp_path,
+):
     state = notification_run
     thread_id = "api_parent"
+    commands = tmp_path / ".agent" / "commands"
+    commands.mkdir(parents=True)
+    (commands / "outline.md").write_text("Outline $ARGUMENTS", encoding="utf-8")
+
+    events = import_module("agent.delivery.http.api.events_v2")
+    prepare = events.prepare_run_params
+
+    async def prepare_workspace(request, browser_owner_id):
+        params = await prepare(request, browser_owner_id)
+        params["workspace"] = str(tmp_path)
+        return params
+
+    monkeypatch.setattr(events, "prepare_run_params", prepare_workspace)
 
     async def work(values):
         latest = next(message for message in reversed(values["messages"]) if isinstance(message, HumanMessage))
         if latest.content == "Requires an answer":
             _ask_user("Decision", state.questions, "", SimpleNamespace(tool_call_id="question"))
-        return {"messages": [AIMessage(content=f"Completed {latest.content}")]}
+        projected = normalize_messages_for_chat_model([latest])[0]
+        return {"messages": [AIMessage(content=f"Completed {projected.content}")]}
 
     install_graph(state.env, work)
     endpoint = "/v2/api/chat/events"
@@ -281,14 +298,14 @@ async def test_dashboard_queue_drains_after_a_managed_response(notification_run,
     assert start.status_code == 200
     queue_path = f"/v2/api/chat/{thread_id}/message-queue"
     queued = await notification_http.post(queue_path, json={
-        "id": "follow-up", "run_id": start.headers["X-Run-ID"], "text": "Follow-up",
+        "id": "follow-up", "run_id": start.headers["X-Run-ID"], "text": "/outline follow-up",
     })
     assert queued.status_code == 202 and queued.json()["status"] == "waiting"
 
     resumed = await notification_http.post(endpoint, json={**payload, "message": "", "resume_payload": ANSWER})
     assert resumed.status_code == 200
     assert "Completed Requires an answer" in resumed.text
-    assert "Completed Follow-up" in resumed.text
+    assert "Completed Outline follow-up" in resumed.text
     snapshot = (await notification_http.get(queue_path)).json()
     assert snapshot["status"] == "idle" and snapshot["messages"] == []
 

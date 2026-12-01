@@ -5,7 +5,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 
 from agent.modules.agents import render_agent_prompt
-from agent.modules.workflows.prompt_builders import build_llm_system_prompt
+from agent.modules.workflows.prompt_builders import build_llm_system_prompt, get_run_project_instructions
 
 from agent.modules.workflows.checkpoint import (
     get_checkpointer,
@@ -29,7 +29,7 @@ from agent.shared.infrastructure.parsing import extract_final_text_content
 from agent.modules.tools import get_thread_id
 
 
-async def _research_system(name, runtime, agent_config):
+async def _research_system(name, runtime, agent_config, *, thread_id: str | None = None):
     from agent.modules.prompt_variables import get_runtime_prompt_variable_values
 
     ctx = runtime.context
@@ -47,6 +47,7 @@ async def _research_system(name, runtime, agent_config):
     )
     if caller_instructions.strip():
         instructions += f"\n\n<agent_instructions>\n{caller_instructions}\n</agent_instructions>"
+    instructions += await get_run_project_instructions(ctx, thread_id=thread_id)
     return SystemMessage(content=instructions)
 
 
@@ -76,7 +77,7 @@ async def _run_research_model(state: ResearchState, config: RunnableConfig, runt
         context.channel_trim_applied = initial_trim_applied
         model_kwargs = get_workflow_reasoning_effort_kwargs(context, agent_config, resolved)
         llm = resolved.model
-        system = await _research_system(prompt_name, runtime, agent_config)
+        system = await _research_system(prompt_name, runtime, agent_config, thread_id=get_thread_id(config))
         if queue_turn is not None:
             insertions.extend(await queue_turn.take_insertions(get_thread_id(config), context.get_workspace()))
         model_history = [*state["messages"], *insertions] if insertions else state["messages"]

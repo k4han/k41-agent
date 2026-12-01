@@ -16,6 +16,7 @@ from rich.console import Console
 
 from agent.bootstrap.event_loop import get_event_loop_factory
 from agent.delivery.cli.commands import (
+    COMMANDS,
     COMMANDS_ORDER,
     dispatch_slash_command,
     parse_slash_command,
@@ -24,6 +25,8 @@ from agent.delivery.cli.runtime import CLIRuntime
 from agent.delivery.cli.session import CLISession
 from agent.delivery.cli.tool_summary import format_tool_group_summary
 from agent.modules.agent_runtime import run_agent_stream
+from agent.modules.workspaces.markdown_commands import parse_workspace_command
+from agent.shared.infrastructure.errors import WorkspaceCommandError
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +90,7 @@ def _print_welcome_banner(session: CLISession) -> None:
     )
 
 
-async def _stream_agent_response(session: CLISession, user_input: str) -> None:
+async def _stream_agent_response(session: CLISession, user_input: str, *, workspace_command: bool = False) -> None:
     last_text = ""
     tools: list[dict[str, Any]] = []
     try:
@@ -96,6 +99,7 @@ async def _stream_agent_response(session: CLISession, user_input: str) -> None:
             thread_id=session.thread_id,
             usage_context={"platform": "cli", "user_id": "local", "channel_id": session.channel_id},
             agent_name=session.agent_name,
+            **({"workspace_command_mode": "cli"} if workspace_command else {}),
         ):
             event_type = event.get("type")
             if event_type == "tool_call":
@@ -124,6 +128,9 @@ async def _stream_agent_response(session: CLISession, user_input: str) -> None:
                 content = event.get("content", "")
                 if content:
                     last_text = content
+    except WorkspaceCommandError as exc:
+        console.print(f"[bold red]✖[/bold red] {exc}")
+        return
     except Exception as exc:
         logger.exception("Agent run failed")
         message = str(exc)
@@ -184,6 +191,9 @@ async def _chat_loop(session: CLISession) -> None:
             name, args = parsed
             if name == "skill":
                 await _stream_agent_response(session, line)
+                continue
+            if name not in COMMANDS and parse_workspace_command(line) is not None:
+                await _stream_agent_response(session, line, workspace_command=True)
                 continue
             should_continue = await dispatch_slash_command(session, name, args)
             if not should_continue:

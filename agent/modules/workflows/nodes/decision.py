@@ -28,6 +28,7 @@ from agent.modules.agents import render_agent_prompt
 from agent.modules.decisions import FILE_SELECTION_INSTRUCTIONS, FILE_INCLUSION_INSTRUCTIONS
 from agent.modules.usage import with_usage_tracking
 from agent.modules.workflows.model_effort import get_workflow_reasoning_effort_kwargs
+from agent.modules.workflows.message_history import workspace_command_text
 from agent.modules.workflows.decision_context import make_decision_context_messages
 from agent.modules.workspaces import WorkspaceRef
 
@@ -561,6 +562,7 @@ async def decision_node(
     if CONTEXT_MARKER in original_content:
         # Already prepared in a previous execution of this turn
         return {}
+    user_input = workspace_command_text(last_message) or original_content
 
     # Resolve workspace directory
     workspace_dir = ""
@@ -597,7 +599,7 @@ async def decision_node(
             all_files = extract_file_paths(workspace_dir, max_files=40)
             candidate_files = await _decide_candidate_files_clef(
                 client=decision_client,
-                user_input=original_content,
+                user_input=user_input,
                 file_paths=all_files,
                 directory_tree=directory_tree,
                 max_candidates=max_candidates,
@@ -620,7 +622,7 @@ async def decision_node(
                     getattr(runtime, "context", None), agent_config, candidate,
                 ) if agent_config is not None else {}
                 return await _decide_candidate_files_llm(
-                    llm=candidate.model, user_input=original_content, directory_tree=directory_tree,
+                    llm=candidate.model, user_input=user_input, directory_tree=directory_tree,
                     caller_agent_name=caller_agent_name, provider_name=candidate.provider_name,
                     model_name=candidate.model_name, model_kwargs=kwargs,
                     max_candidates=max_candidates, config=config, workspace=execution_workspace,
@@ -644,7 +646,7 @@ async def decision_node(
     inclusions: dict[str, FileInclusionDecision] = {}
     if files and decision_client is not None:
         results = await asyncio.gather(*(
-            _decide_file_inclusion_clef(decision_client, original_content, path, content)
+            _decide_file_inclusion_clef(decision_client, user_input, path, content)
             for path, content in files.items()
         ), return_exceptions=True)
         for path, result in zip(files, results):
@@ -660,7 +662,7 @@ async def decision_node(
                 getattr(runtime, "context", None), agent_config, candidate,
             ) if agent_config is not None else {}
             return await _decide_file_inclusions_llm(
-                llm=candidate.model, user_input=original_content, files=files,
+                llm=candidate.model, user_input=user_input, files=files,
                 caller_agent_name=caller_agent_name, provider_name=candidate.provider_name,
                 model_name=candidate.model_name, model_kwargs=kwargs,
                 config=config, system_prompt=inclusion_prompt,

@@ -340,6 +340,7 @@ def _expand_runtime_keys() -> set[str]:
     keys.add(REPOSITORY_SKILLS_DIR_KEY)
     keys.update({"skills.additional_roots", "skills.disabled_ids", "skills.max_files", "skills.max_bytes", "skills.max_file_bytes",
                  "skills.local_execution_mode", "skills.cache_root"})
+    keys.add("slash_commands.additional_roots")
     keys.add(DISPLAY_TIMEZONE_CONFIG_KEY)
     keys.add("recursion_limit")
     keys.update({"tools.permission_mode", "tools.permissions", "tools.shell", "tools.storage_root"})
@@ -463,6 +464,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "workspace.instabox.max_machines_per_thread": 2,
     REPOSITORY_SKILLS_DIR_KEY: ".agent/skills",
     "skills.additional_roots": [],
+    "slash_commands.additional_roots": [],
     "skills.disabled_ids": [],
     "skills.max_files": 10_000,
     "skills.max_bytes": 128 * 1024 * 1024,

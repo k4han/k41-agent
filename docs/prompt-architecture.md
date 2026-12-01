@@ -22,6 +22,14 @@ writes by other workers, are observed after the fixed TTL; cache hits do not
 extend it. Configure `prompt_cache.ttl_seconds` for a shorter refresh interval,
 or set it to zero to disable caching.
 
+Native K41 agent runs append workspace instructions from `AGENTS.md` and the
+selected `constitution.md` outside the assembled prompt cache. Each run reads
+the live workspace or the latest saved project revision and shares the
+instructions across its model calls. Workspace slash commands store their
+rendered text with the user message in the checkpoint. Model calls and context
+accounting use that text, while the transcript displays the original command
+and its attachments.
+
 `bind_tool_catalogs` attaches each catalog to a shallow copy of the corresponding
 tool before model binding. Discovery catalogs retain every available name and
 its full description as compact single-line entries. Skill XML tags and file

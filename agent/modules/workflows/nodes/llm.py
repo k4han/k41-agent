@@ -18,6 +18,7 @@ from agent.modules.workflows.model_context import emit_reported_context_usage, p
 from agent.modules.workflows.decision_context import bind_decision_context_tool, restore_legacy_decision_context
 from agent.modules.workflows.prompt_builders import (
     build_llm_system_prompt,
+    get_run_project_instructions,
     prompt_tool_names,
 )
 from agent.modules.workflows.system_prompt_cache import (
@@ -135,6 +136,7 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
         store_system_prompt(cache_key, system_prompt, sections=prompt_sections)
 
     from agent.modules.projects import project_secret_context
+    system_prompt += await get_run_project_instructions(ctx, thread_id=thread_id)
     system_prompt += await project_secret_context(workspace, thread_id=thread_id or "")
 
     from agent.modules.skills import active_context, skill_commands

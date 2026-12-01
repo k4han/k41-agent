@@ -2580,6 +2580,7 @@ export function ChatPage() {
               <ChatComposer
                 workspace={workspaceRef() || localWorkspaceRef(workingDir())}
                 workspaceBinding={workspaceBinding()}
+                enableWorkspaceCommands={!acpAgentSelected()}
                 setChatPromptRef={setChatPromptRef}
                 prompt={prompt()}
                 onPromptChange={setPrompt}

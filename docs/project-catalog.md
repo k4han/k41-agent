@@ -36,8 +36,12 @@ previews the root instruction document as Markdown or source and supports manual
 editing and creation. Creating a document
 does not write a file until it is saved. Unsaved edits prompt before navigation,
 and version conflicts preserve the draft until it is discarded or reloaded.
-Only the root `AGENTS.md` is managed; nested instructions and `CLAUDE.md` are not
-discovered. This view does not change instruction loading during agent execution.
+This section manages the root `AGENTS.md`. Native K41 agents automatically use
+that file and the project's `constitution.md` as system instructions. When the
+root `constitution.md` is absent, K41 looks for `.specify/memory/constitution.md`.
+Each run reads the live workspace when available and falls back to the latest
+saved project revision. Saved changes apply on the next run in an existing
+conversation. ACP agents manage their own workspace instructions.
 
 The **Skills** tab lists global packages and packages discovered in the project's
 main workspace. Each package can inherit its default or be enabled or disabled

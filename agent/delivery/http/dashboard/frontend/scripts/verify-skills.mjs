@@ -56,6 +56,7 @@ const server = http.createServer(async (req, res) => {
     const reply = value => res.end(JSON.stringify(value));
     if (chatFixtures[url.pathname]) return reply(chatFixtures[url.pathname]);
     if (url.pathname === '/dashboard-api/workspace/default') return reply({ workspace: { execution: { backend: 'local', locator: 'D:/workspace', metadata: {} } } });
+    if (url.pathname === '/dashboard-api/workspace/commands') return reply({ commands: [{ name: 'release', description: 'Draft release notes' }] });
     if (url.pathname === '/dashboard-api/skills') return reply({ settings });
     if (url.pathname === '/settings' && req.method === 'PUT') {
       savedSettings = JSON.parse(body).values;
@@ -167,13 +168,16 @@ try {
   await typePrompt('https://example.com');
   assert.equal(await js('!!document.querySelector(".chat-skill-suggestions")'), false);
   await typePrompt('/no-matching-skill');
-  await until(() => js('document.body.textContent.includes("No matching skills available")'), 'no matching skills');
+  await until(() => js('/No matching (commands or )?skills/.test(document.body.textContent)'), 'no matching suggestions');
   await typePrompt('/skill de Keep this task', '/skill de'.length); await waitOptions(); await key('Enter');
   assert.equal(await js('document.querySelector(".chat-prompt-input").value'), '/skill demo Keep this task');
   await call('Page.navigate', { url: base + '/c/scoped' });
   await until(() => js(`document.querySelector('.chat-prompt-input')?.placeholder === 'Reply or attach files...' && !document.querySelector('.chat-prompt-input').disabled`), 'scoped conversation');
   await typePrompt('/'); await waitOptions();
   assert.equal(JSON.parse(skillWorkspace).locator, 'D:/selected-workspace', 'Suggestions must use the selected workspace.');
+  await typePrompt('/rel Keep this task', '/rel'.length); await waitOptions(); await key('Tab');
+  assert.equal(await js('document.querySelector(".chat-prompt-input").value'), '/release Keep this task');
+  assert.equal(sentChat, undefined, 'Selecting a Markdown command must not send a message.');
   await js(`document.querySelector('button[aria-label="Close workspace explorer"]')?.click()`);
   await typePrompt('');
   skillFailure = true; await typePrompt('/');

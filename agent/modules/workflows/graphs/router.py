@@ -32,6 +32,7 @@ from agent.modules.workflows.run_config import (
     WorkflowContext,
     make_context,
 )
+from agent.modules.workflows.message_history import workspace_command_text
 from agent.modules.workflows.state.base import BaseState
 from agent.modules.workflows.constants import (
     ACP_AGENT_GRAPH_TYPE,
@@ -803,7 +804,8 @@ async def llm_call_router(
     runtime: Runtime[WorkflowContext],
 ) -> dict:
     """Node to decide which agent/workflow to route to."""
-    user_input = str(state["messages"][-1].content)
+    latest = state["messages"][-1]
+    user_input = workspace_command_text(latest) or str(latest.content)
 
     catalog = get_catalog_service()
     ctx = runtime.context

@@ -10,7 +10,7 @@ const exports = {};
 runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports });
-const { getSkillQuery, filterSkillOptions, insertSkillSuggestion } = exports;
+const { getSkillQuery, filterSkillOptions, insertSkillSuggestion, insertWorkspaceCommandSuggestion } = exports;
 
 test('slash suggestions accept skill searches and lifecycle commands', () => {
   for (const [prompt, action, search] of [
@@ -61,6 +61,17 @@ test('completion replaces the whole token at the caret and preserves surrounding
   assert.equal(result.caret, '/skill demo '.length);
 });
 
+test('workspace commands complete the first slash token and retain arguments', () => {
+  const prompt = '/speckit.pl "two words"\nnext line';
+  const query = getSkillQuery(prompt, '/speckit.pl'.length);
+  assert.equal(query.workspaceCommands, true);
+  const result = insertWorkspaceCommandSuggestion(prompt, query, 'speckit.plan');
+  assert.equal(result.prompt, '/speckit.plan "two words"\nnext line');
+  assert.equal(result.caret, '/speckit.plan '.length);
+  assert.equal(getSkillQuery('/skill refresh ', 15).workspaceCommands, false);
+  assert.equal(getSkillQuery('/skill first\n/', 14).workspaceCommands, false);
+});
+
 test('suggestions filter unavailable packages and prioritize name matches over descriptions', () => {
   const option = (name, extra = {}) => ({ id: name, name, description: '', enabled: true, shadowed: false, ...extra });
   const options = [
@@ -93,7 +104,7 @@ test('an already focused input opens suggestions and late workspace responses ar
   let setWorkspace;
   solid.createRoot(dispose => {
     t.after(dispose);
-    const [workspace, updateWorkspace] = solid.createSignal(null);
+    const [workspace, updateWorkspace] = solid.createSignal({ backend: 'local', locator: 'D:/old', metadata: {} });
     setWorkspace = updateWorkspace;
     suggestions = hook.useSkillSuggestions({
       prompt: '/', get workspace() { return workspace(); },
@@ -102,20 +113,26 @@ test('an already focused input opens suggestions and late workspace responses ar
   });
   suggestions.syncSelection(true);
   assert.equal(suggestions.open(), true);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
+  const previousRequests = requests.slice();
   setWorkspace({ backend: 'local', locator: 'D:/other', metadata: {} });
   assert.equal(suggestions.open(), false);
-  assert.equal(requests[0].init.signal.aborted, true);
+  assert.ok(previousRequests.every(request => request.init.signal.aborted));
   suggestions.syncSelection(true);
-  const currentRequest = requests.at(-1);
+  const currentRequest = requests.slice(2).find(request => request.url.includes('/skill-packages'));
+  const commandRequest = requests.slice(2).find(request => request.url.includes('/workspace/commands'));
   const params = new URL(currentRequest.url, 'http://localhost').searchParams;
   assert.equal(params.get('effective'), 'true');
   assert.equal(JSON.parse(params.get('workspace')).locator, 'D:/other');
+  assert.equal(JSON.parse(new URL(commandRequest.url, 'http://localhost').searchParams.get('workspace')).locator, 'D:/other');
   const option = name => ({ id: name, name, description: '', enabled: true, shadowed: false });
   currentRequest.resolve({ packages: [option('current')] });
+  commandRequest.resolve({ commands: [{ name: 'outline', description: 'Outline a change' }] });
   await new Promise(resolve => setImmediate(resolve));
-  requests[0].resolve({ packages: [option('stale')] });
+  for (const request of previousRequests) {
+    request.resolve({ packages: [option('stale')], commands: [{ name: 'stale', description: '' }] });
+  }
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(suggestions.matches()[0].name, 'current');
+  assert.equal(Array.from(suggestions.matches(), item => `${item.kind}:${item.name}`).join(','), 'skill:current,command:outline');
   assert.equal(suggestions.loading(), false);
 });

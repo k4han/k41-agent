@@ -1,13 +1,44 @@
-"""Read and update the root instruction document of a catalog project."""
+"""Read instruction documents for project settings and model context."""
 
 import base64
+import logging
 
 from agent.modules.projects.service import get_project
 from agent.modules.skills import WorkspacePackageIO
 from agent.modules.workspaces import WorkspaceUnavailableError
 from agent.modules.workspaces import MAX_FILE_BYTES
 
+logger = logging.getLogger(__name__)
 INSTRUCTIONS_PATH = "AGENTS.md"
+CONSTITUTION_PATHS = ("constitution.md", ".specify/memory/constitution.md")
+
+
+async def project_instructions_context(workspace, *, thread_id: str | None = None) -> str:
+    """Load optional instruction files from the live workspace or saved files."""
+    transport = WorkspacePackageIO(workspace, thread_id=thread_id, inspection=True)
+    try:
+        result = await transport.operation(
+            "markdown_documents", groups=[[INSTRUCTIONS_PATH], list(CONSTITUTION_PATHS)],
+            limits={"max_file_bytes": MAX_FILE_BYTES},
+        )
+    except (NotADirectoryError, WorkspaceUnavailableError):
+        return ""
+    except (OSError, RuntimeError, ValueError):
+        logger.warning("Unable to read workspace instruction documents.", exc_info=True)
+        return ""
+
+    documents = []
+    for item in result["documents"]:
+        path = item["path"]
+        if "error" in item:
+            logger.warning("Skipping workspace instruction document %s: %s", path, item["error"])
+            continue
+        content = item["content"]
+        if content.strip():
+            documents.append(f"### {path}\n\n{content}")
+    if not documents:
+        return ""
+    return "\n\n## Project instructions\n\n" + "\n\n".join(documents)
 
 
 async def _operation(project_id: int, operation: str, **kwargs) -> dict:

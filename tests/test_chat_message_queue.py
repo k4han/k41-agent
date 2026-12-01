@@ -120,6 +120,9 @@ async def test_queued_inputs_are_inserted_after_tool_results_and_saved_once(queu
     env = queue_env
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    commands = workspace / ".github" / "prompts"
+    commands.mkdir(parents=True)
+    (commands / "outline.prompt.md").write_text("Outline $ARGUMENTS", encoding="utf-8")
     monkeypatch.setattr(thread_storage, "THREAD_STORAGE_BASE_DIR", tmp_path / "storage")
     app = FastAPI()
     app.include_router(events_v2.router)
@@ -135,10 +138,10 @@ async def test_queued_inputs_are_inserted_after_tool_results_and_saved_once(queu
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             start_request = {
-                "thread_id": THREAD_ID, "message": "Initial message", "enable_message_queue": True, "user_id": "dashboard",
+                "thread_id": THREAD_ID, "message": "/outline the change", "enable_message_queue": True, "user_id": "dashboard",
             }
             request_task = asyncio.create_task(client.post("/v2/api/chat/events", json=start_request))
-            assert user_messages(await env.model.next_input()) == ["Initial message"]
+            assert user_messages(await env.model.next_input()) == ["Outline the change"]
             session = await env.manager.get_session(THREAD_ID)
             conflict = await client.post("/v2/api/chat/events", json={**start_request, "message": "Other tab"})
             assert conflict.status_code == 409 and conflict.json()["detail"]["run_id"] == session.run_id
@@ -191,6 +194,7 @@ async def test_queued_inputs_are_inserted_after_tool_results_and_saved_once(queu
             assert response.headers["X-Run-ID"] == session.run_id
 
         persisted = await env.messages()
+        assert user_messages(persisted)[0] == "/outline the change"
         assert [message.id for message in persisted if isinstance(message, HumanMessage)][1:] == [
             "user-queued-first", "user-queued-second", "user-queued-normal",
         ]
@@ -205,6 +209,105 @@ async def test_queued_inputs_are_inserted_after_tool_results_and_saved_once(queu
         assert next(index for index, update in enumerate(updates) if update.get("type") == "tool_result") < next(
             index for index, update in enumerate(updates) if update.get("type") == "chat_queue_delivery"
         )
+    finally:
+        await env.manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_workspace_commands_keep_original_queue_history_and_refresh_project_rules(queue_env, tmp_path):
+    env = queue_env
+    commands = tmp_path / ".claude" / "commands"
+    commands.mkdir(parents=True)
+    template = commands / "plan.md"
+    template.write_text("Plan for $ARGUMENTS", encoding="utf-8")
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_text("Use the current guide.", encoding="utf-8")
+    (tmp_path / "constitution.md").write_text("Test every change.", encoding="utf-8")
+    raw = '/plan "two words"\nsecond line'
+    session = await env.start(raw, workspace=str(tmp_path), workspace_command_mode="dashboard")
+    try:
+        first = await env.model.next_input()
+        assert user_messages(first) == ['Plan for "two words"\nsecond line']
+        assert isinstance(first[0], SystemMessage)
+        assert "### AGENTS.md\n\nUse the current guide." in first[0].content
+        assert "### constitution.md\n\nTest every change." in first[0].content
+        env.model.answer(tool=True)
+        await asyncio.wait_for(env.tool_ready.wait(), timeout=5)
+
+        template.write_text("New plan for $ARGUMENTS", encoding="utf-8")
+        instructions.unlink()
+        await env.enqueue(session, "priority", "/plan additional work")
+        await env.enqueue(session, "next", "/plan next turn")
+        await env.manager.send_queued_message_now(THREAD_ID, OWNER, "priority", 0)
+        env.allow_tool.set()
+        during_tool_loop = await env.model.next_input()
+        assert user_messages(during_tool_loop) == ['Plan for "two words"\nsecond line', "New plan for additional work"]
+        assert during_tool_loop[0].content == first[0].content
+        env.model.answer()
+
+        next_turn = await env.model.next_input()
+        assert user_messages(next_turn)[-1] == "New plan for next turn"
+        assert "AGENTS.md" not in next_turn[0].content
+        assert "Test every change." in next_turn[0].content
+        env.model.answer()
+        await asyncio.wait_for(session.task, timeout=5)
+        assert user_messages(await env.messages()) == [raw, "/plan additional work", "/plan next turn"]
+        replay = [event async for event in session.subscribe()]
+        leaked = [event["method"] for event in replay
+                  if "'workspace_command':" in repr(event) or "New plan for additional work" in repr(event)]
+        assert leaked == []
+    finally:
+        await env.manager.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("priority", [True, False], ids=["insertion", "next-turn"])
+async def test_invalid_workspace_command_keeps_the_queue_running(queue_env, tmp_path, priority):
+    env = queue_env
+    commands = tmp_path / ".agent" / "commands"
+    commands.mkdir(parents=True)
+    (commands / "fill.md").write_text("$ARGUMENTS", encoding="utf-8")
+
+    session = await env.start(workspace=str(tmp_path), workspace_command_mode="dashboard")
+    try:
+        assert user_messages(await env.model.next_input()) == ["Initial message"]
+        if priority:
+            env.model.answer(tool=True)
+            await asyncio.wait_for(env.tool_ready.wait(), timeout=5)
+        await env.enqueue(session, "invalid", "/fill")
+        await env.enqueue(session, "valid", "/fill Additional detail")
+        if priority:
+            await env.manager.send_queued_message_now(THREAD_ID, OWNER, "invalid", 0)
+            await env.manager.send_queued_message_now(THREAD_ID, OWNER, "valid", 0)
+            env.allow_tool.set()
+        else:
+            env.model.answer()
+
+        assert user_messages(await env.model.next_input()) == ["Initial message", "Additional detail"]
+        env.model.answer()
+        await asyncio.wait_for(session.task, timeout=5)
+        assert session.exception is None
+        assert user_messages(await env.messages()) == ["Initial message", "/fill Additional detail"]
+
+        snapshot = env.snapshot()
+        assert snapshot["status"] == "idle"
+        failed, = snapshot["messages"]
+        assert failed["id"] == "invalid" and not failed["sending"] and not failed["priority"]
+        assert "requires arguments" in failed["error"]
+        updates = [update async for event in session.subscribe() if (update := application_event(event))]
+        assert any(update["type"] == "chat_queue" and failed in update["messages"] for update in updates)
+        assert all(update["type"] != "error" for update in updates)
+
+        edited = await env.manager.change_queued_message(
+            THREAD_ID, OWNER, "invalid", failed["revision"], text="/fill Corrected detail",
+        )
+        assert "error" not in edited["messages"][0]
+        await env.manager.send_queued_message_now(THREAD_ID, OWNER, "invalid", edited["messages"][0]["revision"])
+        retry = await env.manager.get_session(THREAD_ID)
+        assert user_messages(await env.model.next_input())[-1] == "Corrected detail"
+        env.model.answer()
+        await asyncio.wait_for(retry.task, timeout=5)
+        assert env.snapshot()["messages"] == []
     finally:
         await env.manager.shutdown()
 

@@ -21,6 +21,10 @@ class ThreadGraphConflictError(ValueError):
     """A thread bound to one side of the ACP boundary was asked to run on the other."""
 
 
+class WorkspaceCommandError(ValueError):
+    """A workspace slash command could not be prepared for the model."""
+
+
 _ERROR_MESSAGES: dict[str, str] = {
     ERROR_CODE_RATE_LIMIT: (
         "The AI provider is rate limiting requests right now. "
@@ -239,6 +243,9 @@ def classify_agent_error(exc: BaseException) -> AgentError:
     conflict = find_exception(exc, ThreadGraphConflictError)
     if conflict is not None:
         return AgentError(code=ERROR_CODE_THREAD_GRAPH_CONFLICT, message=str(conflict))
+    command = find_exception(exc, WorkspaceCommandError)
+    if command is not None:
+        return AgentError(code="workspace_command", message=str(command))
     code = _find_code(exc, set())
     if code is None:
         code = ERROR_CODE_UNKNOWN

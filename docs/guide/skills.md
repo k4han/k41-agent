@@ -10,8 +10,8 @@ particular workflow.
 
 ## Activate a skill in chat
 
-Type `/` in the chat input to search available skills. Choose a suggestion with
-the mouse, Enter, or Tab, then add the task you want performed.
+Type `/` in the chat input to search available skills and workspace commands.
+Choose a suggestion with the mouse, Enter, or Tab, then add your task.
 
 ```text
 /skill example-skill Summarize the notes in this workspace.
@@ -25,6 +25,31 @@ You can also use an explicit load command:
 
 Loading the instructions does not put every supporting resource into the model's
 context. The agent reads resources as the task needs them.
+
+## Run a Markdown command
+
+Use `/release 2.4.0` in Dashboard chat or the CLI to run a Markdown template
+such as `.github/prompts/release.prompt.md`. For example, the template can contain
+`Draft release notes for $ARGUMENTS.` to send `Draft release notes for 2.4.0.`
+to the model. K41 substitutes the full text after the command, including quotes
+and line breaks. A template with no `$ARGUMENTS` receives any arguments after
+its body. The conversation displays the original slash command.
+The CLI uses the session workspace and defaults to the configured `workspace.root`.
+
+K41 searches `.agent/commands/`, `.claude/commands/`, and `.github/prompts/` in
+that order, including subdirectories. A `.md` or `.prompt.md` file becomes a
+command named after the file, with the full suffix removed. Optional YAML
+`description` appears in suggestions. Built-in commands take priority, and
+within one source directory ties resolve by relative path.
+
+Add more workspace-relative directories in `config.yaml` if needed. K41
+searches these after the default directories, in the order listed.
+
+```yaml
+slash_commands:
+  additional_roots:
+    - .cursor/commands
+```
 
 ## Refresh or unload
 

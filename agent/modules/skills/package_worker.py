@@ -11,6 +11,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
 import shutil
 import stat
 import tempfile
@@ -21,6 +22,8 @@ import zipfile
 
 IGNORED = {".git", ".venv", "node_modules", "__pycache__", ".cache", ".pytest_cache", ".k41-agent"}
 DEFAULT_LIMITS = {"max_files": 10_000, "max_bytes": 128 * 1024 * 1024, "max_file_bytes": 64 * 1024 * 1024}
+MARKDOWN_COMMAND_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
+MARKDOWN_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL)
 _VERSION_CACHE: OrderedDict[str, tuple[str, str]] = OrderedDict()
 _VERSION_CACHE_LOCK = threading.Lock()
 
@@ -81,6 +84,97 @@ def validate_member(name: str) -> str:
         if part.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
             raise ValueError("Reserved archive member name.")
     return name
+
+
+def read_prompt_markdown(path: Path, limit: int) -> str:
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("The Markdown source must be a regular file.")
+    if info.st_size > limit:
+        raise ValueError(f"The Markdown source exceeds {limit} bytes.")
+    with path.open("rb") as handle:
+        raw = handle.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"The Markdown source exceeds {limit} bytes.")
+    try:
+        content = raw.decode("utf-8-sig")
+    except UnicodeError:
+        raise ValueError("The Markdown source must be UTF-8 text.") from None
+    if "\x00" in content:
+        raise ValueError("The Markdown source must be UTF-8 text without null bytes.")
+    return content
+
+
+def read_prompt_documents(root: Path, groups: list[list[str]], limit: int) -> dict:
+    documents = []
+    for paths in groups:
+        for path in paths:
+            try:
+                content = read_prompt_markdown(safe_path(root, path), limit)
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, RuntimeError) as exc:
+                documents.append({"path": path, "error": str(exc) if isinstance(exc, ValueError) else "Unable to read the file."})
+            else:
+                documents.append({"path": path, "content": content})
+            break
+    return {"documents": documents}
+
+
+def markdown_command_paths(directory: Path, name: str | None, max_entries: int) -> list[tuple[str, Path]]:
+    paths = []
+    visited = 0
+    for current, directories, files in os.walk(directory):
+        current_path = Path(current)
+        directories[:] = [child for child in directories if child not in IGNORED
+                          and (current_path / child).resolve() == current_path / child]
+        visited += len(directories) + len(files)
+        if visited > max_entries:
+            raise ValueError("Markdown command discovery exceeded the workspace entry limit.")
+        for filename in files:
+            suffix = ".prompt.md" if filename.lower().endswith(".prompt.md") else ".md"
+            if not filename.lower().endswith(suffix):
+                continue
+            command = filename[:-len(suffix)].lower()
+            if (name is None or command == name) and re.fullmatch(MARKDOWN_COMMAND_NAME, command):
+                paths.append((command, current_path / filename))
+    return sorted(paths, key=lambda item: item[1].relative_to(directory).as_posix())
+
+
+def read_markdown_commands(root: Path, request: dict, limits: dict) -> dict:
+    commands = {}
+    name = request.get("name")
+    reserved = set(request.get("reserved", ()))
+    for folder in request["roots"]:
+        try:
+            directory = safe_path(root, folder)
+        except (ValueError, RuntimeError):
+            continue
+        for command, path in markdown_command_paths(directory, name, limits["max_files"]):
+            if command in reserved or command in commands:
+                continue
+            try:
+                target = safe_path(root, path.relative_to(root).as_posix())
+                if not target.is_relative_to(directory):
+                    continue
+                content = read_prompt_markdown(target, limits["max_file_bytes"])
+                match = MARKDOWN_FRONTMATTER.match(content)
+                if not content[match.end() if match else 0:].strip():
+                    raise ValueError("The Markdown source is empty.")
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, RuntimeError) as exc:
+                commands[command] = {"name": command, "error": str(exc) if isinstance(exc, ValueError) else "Unable to read the file."}
+            else:
+                item = {"name": command}
+                if name is not None:
+                    item["content"] = content
+                elif match and len(match.group(1)) <= 8192:
+                    item["frontmatter"] = match.group(1)
+                commands[command] = item
+            if name is not None:
+                return {"commands": list(commands.values())}
+    return {"commands": list(commands.values())}
 
 
 def bundled_files(root: Path, limits: dict | None = None) -> list[tuple[str, Path]]:
@@ -315,9 +409,13 @@ def run_operation(workspace: str, request: dict) -> dict:
     if request.get("require_existing_workspace") and not root.is_dir():
         raise NotADirectoryError("Project workspace is unavailable.")
     operation = request["op"]
+    limits = request.get("limits", {})
+    if operation == "markdown_documents":
+        return read_prompt_documents(root, request["groups"], limits["max_file_bytes"])
+    if operation == "markdown_commands":
+        return read_markdown_commands(root, request, limits)
     value = request.get("path", "")
     target = safe_path(root, value, allow_root=operation in {"scan", "tree", "archive", "versions", "runtime_status", "ensure_runtime", "cleanup", "install"})
-    limits = request.get("limits", {})
     if request.get("boundary") is not None and operation not in {"install", "scan", "runtime_status"}:
         boundary = safe_path(root, request["boundary"], allow_root=True)
         if not target.is_relative_to(boundary):

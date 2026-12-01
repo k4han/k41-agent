@@ -76,7 +76,7 @@ function QueuedMessageRow(props: Omit<ChatMessageQueueProps, "messages" | "pause
               </span>
             </Show>
             <Show when={props.message.error}>
-              <span class="chat-queue-error" title={props.message.error}>Message could not be queued</span>
+              <span class="chat-queue-error" role="status" title={props.message.error}>{props.message.error}</span>
             </Show>
           </div>
           <div class="chat-queue-actions">

@@ -12,7 +12,12 @@ export type SkillQuery = {
   end: number;
   action: "load" | "refresh" | "unload";
   search: string;
+  workspaceCommands: boolean;
 };
+
+export type WorkspaceCommandOption = { name: string; description: string };
+
+export type SlashSuggestion = WorkspaceCommandOption & { kind: "skill" | "command" };
 
 export function getSkillQuery(prompt: string, start: number, end = start): SkillQuery | null {
   if (start !== end || start < 0 || start > prompt.length) return null;
@@ -28,6 +33,7 @@ export function getSkillQuery(prompt: string, start: number, end = start): Skill
     end: tokenEnd === -1 ? prompt.length : start + tokenEnd,
     action: (match[1]?.toLowerCase() as SkillQuery["action"]) || "load",
     search: (match[2] || match[3] || "").toLowerCase(),
+    workspaceCommands: lineStart === 0 && match[3] !== undefined && /^(?:[a-z0-9][a-z0-9_.-]*)?$/i.test(match[3]),
   };
 }
 
@@ -39,7 +45,14 @@ export function filterSkillOptions(options: SkillOption[], query: SkillQuery): S
 }
 
 export function insertSkillSuggestion(prompt: string, query: SkillQuery, name: string): { prompt: string; caret: number } {
-  const command = `/skill ${query.action === "load" ? "" : `${query.action} `}${name}`;
+  return insertSlashText(prompt, query, `/skill ${query.action === "load" ? "" : `${query.action} `}${name}`);
+}
+
+export function insertWorkspaceCommandSuggestion(prompt: string, query: SkillQuery, name: string): { prompt: string; caret: number } {
+  return insertSlashText(prompt, query, `/${name}`);
+}
+
+function insertSlashText(prompt: string, query: SkillQuery, command: string) {
   const suffix = prompt.slice(query.end);
   const replacement = command + (suffix.startsWith(" ") ? "" : " ");
   return {

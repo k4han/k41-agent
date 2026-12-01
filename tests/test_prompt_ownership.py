@@ -38,13 +38,15 @@ async def test_internal_prompt_overrides_resolve_runtime_values_without_overwrit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["research-planner", "research-summarizer"])
-async def test_research_uses_step_card_and_executing_agent_instructions(prompt_catalog, tmp_path, name):
+async def test_research_uses_step_card_and_executing_agent_instructions(prompt_catalog, tmp_path, isolated_container, name):
     _override(prompt_catalog, name, f"Custom {name} instructions.")
+    (tmp_path / "AGENTS.md").write_text("Read project sources.", encoding="utf-8")
     context = WorkflowContext(working_dir=str(tmp_path))
     caller = AgentConfig(name="caller", graph_type="research_chain", system_prompt="Follow project rules at {{working_dir}}.")
     message = await _research_system(name, SimpleNamespace(context=context), caller)
     assert f"Custom {name} instructions." in message.content
     assert f"Follow project rules at {tmp_path}." in message.content
+    assert "### AGENTS.md\n\nRead project sources." in message.content
 
 
 @pytest.mark.asyncio

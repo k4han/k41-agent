@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 import mimetypes
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,10 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
-from agent.modules.workspaces import WorkspaceBinding, WorkspaceRef
+from agent.modules.workspaces import WorkspaceBinding, WorkspaceRef, WorkspaceUnavailableError
 from agent.delivery.http.dashboard.routes.helpers.workspace import (
     workspace_http_error,
+    workspace_ref_for_thread,
     workspace_ref_from_request,
 )
 from agent.modules.github import get_github_automation_service
@@ -35,6 +37,7 @@ from agent.modules.workspaces import (
     resolve_workspace_ref,
     get_workspace_backend_registry,
 )
+from agent.modules.workspaces.markdown_commands import list_workspace_commands
 
 
 router = APIRouter()
@@ -171,6 +174,24 @@ async def browse_dashboard_workspace(
     """Browse workspace directories at the given path."""
     try:
         return await anyio.to_thread.run_sync(list_workspace_directories, path)
+    except Exception as exc:
+        raise workspace_http_error(exc) from exc
+
+
+@router.get("/dashboard-api/workspace/commands")
+async def get_dashboard_workspace_commands(
+    thread_id: str | None = Query(default=None, max_length=512), workspace: str | None = None,
+) -> dict[str, Any]:
+    """List Markdown command names and descriptions for the selected workspace."""
+    try:
+        if workspace:
+            reference = json.loads(workspace) if workspace.lstrip().startswith("{") else workspace
+            ref = await workspace_ref_from_request(thread_id=thread_id, workspace=reference)
+        else:
+            ref = await workspace_ref_for_thread(thread_id or "", include_default=False)
+        return {"commands": await list_workspace_commands(ref, thread_id=thread_id) if ref is not None else []}
+    except (NotADirectoryError, WorkspaceUnavailableError):
+        return {"commands": []}
     except Exception as exc:
         raise workspace_http_error(exc) from exc
 

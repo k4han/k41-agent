@@ -9,13 +9,14 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi.encoders import jsonable_encoder
-from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_protocol.protocol import MessagesData
 from langgraph.prebuilt import ToolCallTransformer
 from langgraph.stream import CustomTransformer, ProtocolEvent
 from langgraph.errors import GraphDrained
 
 from agent.shared.infrastructure.parsing import extract_message_thinking
+from agent.modules.workflows.message_history import remember_workspace_command
 
 
 def _encode_stream_data(value: Any) -> Any:
@@ -27,6 +28,8 @@ def _encode_stream_data(value: Any) -> Any:
             return {key: _encode_stream_data(item) for key, item in value.items()}
     elif isinstance(value, (list, tuple)):
         return [_encode_stream_data(item) for item in value]
+    if isinstance(value, HumanMessage):
+        value = remember_workspace_command(value, None)
     return jsonable_encoder(value)
 
 

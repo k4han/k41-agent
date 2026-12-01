@@ -13,6 +13,7 @@ from langgraph.config import get_stream_writer
 
 from agent.modules.agent_runtime.input_messages import DEFAULT_ATTACHMENT_PROMPT
 from agent.modules.workflows import REACT_AGENT_GRAPH_TYPE
+from agent.shared.infrastructure.errors import WorkspaceCommandError
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class QueuedChatMessage:
     revision: int = 0
     priority: bool = False
     sending: bool = False
+    error: str | None = None
 
     @property
     def message_id(self) -> str:
@@ -44,9 +46,10 @@ class QueuedChatMessage:
         if not text and not self.attachments:
             raise ValueError("Enter a message or attach a file.")
         self.text = text
+        self.error = None
 
     def snapshot(self) -> dict[str, Any]:
-        return {
+        snapshot = {
             "id": self.id,
             "revision": self.revision,
             "text": self.text,
@@ -57,6 +60,9 @@ class QueuedChatMessage:
             "priority": self.priority,
             "sending": self.sending,
         }
+        if self.error is not None:
+            snapshot["error"] = self.error
+        return snapshot
 
 
 class ChatMessageQueue:
@@ -153,7 +159,7 @@ class ChatMessageQueue:
     def next_message(self) -> QueuedChatMessage | None:
         if self.paused or self.waiting:
             return None
-        pending = [entry for entry in self.messages.values() if not entry.sending]
+        pending = [entry for entry in self.messages.values() if not entry.sending and entry.error is None]
         return next((entry for entry in pending if entry.priority), pending[0] if pending else None)
 
 
@@ -172,7 +178,11 @@ class ChatQueueTurn:
         if message is not None:
             self._claim([message])
 
-    def bind(self, graph, context, workflow: str, workspace, usage_context: dict[str, Any]) -> None:
+    @property
+    def workspace_commands_enabled(self) -> bool:
+        return (self.queue.run_options or {}).get("workspace_command_mode") == "dashboard"
+
+    def bind(self, graph, context, workflow: str, workspace, usage_context: dict[str, Any], *, workspace_commands: bool = False) -> None:
         self._graph = graph
         self._checkpoint_config = {"configurable": {"thread_id": self.queue.thread_id}}
         context.chat_queue_turn = self
@@ -194,11 +204,21 @@ class ChatQueueTurn:
             "acp_config_options": context.acp_config_options,
             "usage_context": usage_context,
         }
+        if workspace_commands:
+            self.queue.run_options["workspace_command_mode"] = "dashboard"
 
     def _claim(self, entries: list[QueuedChatMessage]) -> None:
         for entry in entries:
             entry.sending = True
             self._claims[entry.message_id] = entry
+        self.queue.changed()
+
+    def reject_command(self, entry: QueuedChatMessage, error: WorkspaceCommandError) -> None:
+        del self._claims[entry.message_id]
+        entry.sending = False
+        entry.priority = False
+        entry.error = str(error)
+        entry.revision += 1
         self.queue.changed()
 
     @staticmethod
@@ -226,17 +246,26 @@ class ChatQueueTurn:
             return []
 
         from agent.modules.agent_runtime.runner import _ingest_attachments_to_sandbox, _make_user_message
+        from agent.modules.workspaces.markdown_commands import expand_workspace_command
 
         self._claim(pending)
         messages = []
         writer = get_stream_writer()
         for entry in pending:
+            rendered = None
+            if self.workspace_commands_enabled:
+                try:
+                    rendered = await expand_workspace_command(entry.text, workspace, thread_id=thread_id)
+                except WorkspaceCommandError as exc:
+                    self.reject_command(entry, exc)
+                    continue
             if entry.attachments:
                 await _ingest_attachments_to_sandbox(
                     entry.attachments, workspace, thread_id=thread_id, message_id=entry.message_id,
                 )
             message = await asyncio.to_thread(
                 _make_user_message, entry.text, entry.attachments, workspace, message_id=entry.message_id,
+                rendered_command=rendered,
             )
             self._announced.add(entry.message_id)
             writer({**self._delivery(entry, inserted=True), "thread_id": thread_id})

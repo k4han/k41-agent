@@ -16,27 +16,48 @@ from agent.modules.skills.package_worker import run_operation
 from agent.modules.workspaces import WorkspaceUnavailableError, get_workspace_file_io, resolve_workspace_ref
 
 logger = logging.getLogger(__name__)
+_READ_OPERATIONS = frozenset({
+    "scan", "read", "resources", "tree", "archive", "versions", "markdown_commands", "markdown_documents",
+})
 
 
 class WorkspacePackageIO:
-    def __init__(self, workspace, *, thread_id: str | None = None, boundary: str | None = None, execution: bool = False):
+    def __init__(self, workspace, *, thread_id: str | None = None, boundary: str | None = None,
+                 execution: bool = False, inspection: bool = False):
         self.ref = resolve_workspace_ref(workspace)
         self.thread_id = thread_id
         self.boundary = boundary
         self.project_managed = False
         self.execution = execution
+        self.inspection = inspection
 
     async def operation(self, op: str, path: str = "", **kwargs) -> dict:
         from agent.modules.projects import get_project_workspace_service, ProjectWorkspaceError
         projects = get_project_workspace_service()
         binding = await projects.find_binding(self.ref, thread_id=self.thread_id)
+        if self.inspection:
+            from agent.modules.workspaces.host_mirror import workspace_is_running
+
+            if op not in _READ_OPERATIONS:
+                raise ValueError("Workspace inspection supports read operations only.")
+            if binding is not None:
+                self.ref = binding.execution
+            kwargs["require_existing_workspace"] = True
+            if await workspace_is_running(self.ref):
+                try:
+                    return await self._operation(op, path, **kwargs)
+                except (WorkspaceUnavailableError, NotADirectoryError, TimeoutError, ConnectionError):
+                    if binding is None:
+                        raise
+            if binding is not None:
+                return await self._saved_operation(projects, binding, op, path, **kwargs)
+            raise WorkspaceUnavailableError("Workspace is unavailable.")
         if binding is None:
             return await self._operation(op, path, **kwargs)
         self.project_managed = True
         self.ref = binding.execution
         mutations = {"write", "mkdir", "delete", "rename", "rename_package", "install"}
-        readonly = {"scan", "read", "resources", "tree", "archive", "versions"}
-        if op in readonly and not self.execution:
+        if op in _READ_OPERATIONS and not self.execution:
             kwargs["require_existing_workspace"] = True
             if self.ref.backend != "local":
                 return await self._saved_operation(projects, binding, op, path, **kwargs)
@@ -102,7 +123,13 @@ class WorkspacePackageIO:
             result = await asyncio.to_thread(run_operation, self.ref.locator, request)
         else:
             from agent.modules.workspaces import create_workspace_runtime_backend as _create_workspace_runtime_backend
-            backend = await _create_workspace_runtime_backend(self.ref) if self.project_managed else await get_workspace_file_io(self.ref, thread_id=self.thread_id)
+            if self.inspection:
+                ref = self.ref.model_copy(update={"metadata": {**self.ref.metadata, "_require_running": True}})
+                backend = await _create_workspace_runtime_backend(ref)
+            elif self.project_managed:
+                backend = await _create_workspace_runtime_backend(self.ref)
+            else:
+                backend = await get_workspace_file_io(self.ref, thread_id=self.thread_id)
             self.ref = backend.ref
             root = str(self.ref.metadata.get("root") or getattr(backend, "root", ""))
             if request.get("require_existing_workspace"):

@@ -236,6 +236,7 @@ async def test_lazy_cloud_chat_and_saved_reads_do_not_initialize_execution(proje
     from agent.delivery.http.api.schemas import ChatRequest
     from agent.delivery.http.dashboard.routes.workspace import WorkspaceResolveBody, resolve_dashboard_workspace
     from agent.modules.agent_runtime.workspace_admission import workspace_run
+    from agent.modules.projects.resources import project_instructions_context
     from agent.modules.skills.package_io import WorkspacePackageIO
     import agent.modules.workspaces as workspaces
 
@@ -256,6 +257,7 @@ async def test_lazy_cloud_chat_and_saved_reads_do_not_initialize_execution(proje
     create = AsyncMock(side_effect=AssertionError("Opening a conversation must not allocate execution."))
     monkeypatch.setattr(workspaces, "attach_workspace_backend", attach)
     monkeypatch.setattr(workspaces, "create_workspace_backend", create)
+    monkeypatch.setattr("agent.modules.workspaces.host_mirror.workspace_is_running", AsyncMock(return_value=False))
     binding = await service.binding(project["id"])
     for existing in [False, True]:
         thread_id = "api_lazy_existing" if existing else "api_lazy_new"
@@ -276,6 +278,8 @@ async def test_lazy_cloud_chat_and_saved_reads_do_not_initialize_execution(proje
     transport = WorkspacePackageIO(binding)
     content, _ = await transport.read("AGENTS.md")
     assert content == b"Use the saved instructions."
+    instructions = await project_instructions_context(binding.execution, thread_id="api_lazy_existing")
+    assert "### AGENTS.md\n\nUse the saved instructions." in instructions
     with pytest.raises(ValueError, match="escapes"):
         await transport.read("../AGENTS.md")
     scoped = WorkspacePackageIO(binding, boundary=".agents/skills/demo")

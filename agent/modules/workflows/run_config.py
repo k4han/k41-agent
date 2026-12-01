@@ -33,6 +33,7 @@ class WorkflowContext:
     browser_owner_id: str | None = None
     acp_config_options: dict[str, str] | None = None
     chat_queue_turn: "ChatQueueTurn | None" = None
+    project_instructions: str | None = None
 
     def __init__(
         self,

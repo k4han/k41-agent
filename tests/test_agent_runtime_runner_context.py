@@ -1556,11 +1556,18 @@ def test_plan_resume_rejects_missing_source_agent_card():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("allowed_tools", [None, [], ["read"]])
+@pytest.mark.parametrize(("allowed_tools", "command_mode"), [(None, None), ([], "dashboard"), (["read"], None)])
 async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments(
-    monkeypatch,
-    allowed_tools,
+    monkeypatch, tmp_path, isolated_container, allowed_tools, command_mode,
 ):
+    from agent.modules.workflows.message_history import normalize_messages_for_chat_model, remember_workspace_command
+
+    updated = "Updated request"
+    if command_mode:
+        commands = tmp_path / ".agent" / "commands"
+        commands.mkdir(parents=True)
+        (commands / "review.md").write_text("Review $ARGUMENTS", encoding="utf-8")
+        updated = '/review "Updated request"'
     captured: dict = {}
     original_message = HumanMessage(
         content=[
@@ -1579,6 +1586,7 @@ async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments
             ]
         },
     )
+    original_message = remember_workspace_command(original_message, "Old prompt snapshot")
 
     class _FakeCatalog:
         def get_agent(self, name: str):
@@ -1632,13 +1640,15 @@ async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments
     events = [
         event
         async for event in runner_module.run_agent_edit_stream(
-            user_input="Updated request",
+            user_input=updated,
             thread_id="thread-1",
             agent_name="default",
             message_index=0,
             source_checkpoint_id="source-1",
             permission_mode="ask",
             allowed_tool_names=allowed_tools,
+            workspace=str(tmp_path),
+            workspace_command_mode=command_mode,
         )
     ]
 
@@ -1653,8 +1663,11 @@ async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments
     edited_message = captured["payload"]["messages"][0]
     assert edited_message.id == "user-1"
     assert edited_message.content[0]["text"] == "Attached text file: notes.txt\n\nold"
-    assert edited_message.content[1]["text"] == "Updated request"
-    assert edited_message.additional_kwargs == original_message.additional_kwargs
+    assert edited_message.content[1]["text"] == updated
+    assert edited_message.additional_kwargs["attachments"] == original_message.additional_kwargs["attachments"]
+    projected = normalize_messages_for_chat_model([edited_message])[0]
+    expected = 'Review "Updated request"' if command_mode else updated
+    assert projected.content == f"Attached text file: notes.txt\n\nold\n\n{expected}"
 
 
 def _title_stream_mocks(monkeypatch) -> None:

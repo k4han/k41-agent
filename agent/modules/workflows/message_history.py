@@ -5,6 +5,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 
+WORKSPACE_COMMAND_KWARG = "workspace_command"
 _SKIPPED_ASSISTANT_BLOCK_TYPES = {
     "reasoning_content",
     "thinking",
@@ -15,6 +16,38 @@ _SKIPPED_ASSISTANT_BLOCK_TYPES = {
 # cache) stays the same between drops.
 KEPT_SCREENSHOTS = 3
 SCREENSHOT_DROP_CHUNK = 3
+
+
+def remember_workspace_command(message: HumanMessage, rendered: str | None, *, text_block: int = 0) -> HumanMessage:
+    if rendered is None and WORKSPACE_COMMAND_KWARG not in message.additional_kwargs:
+        return message
+    metadata = dict(message.additional_kwargs)
+    metadata.pop(WORKSPACE_COMMAND_KWARG, None)
+    if rendered is not None:
+        metadata[WORKSPACE_COMMAND_KWARG] = {"text": rendered, "text_block": text_block}
+    return message.model_copy(update={"additional_kwargs": metadata})
+
+
+def workspace_command_text(message: BaseMessage) -> str | None:
+    command = message.additional_kwargs.get(WORKSPACE_COMMAND_KWARG) if isinstance(message, HumanMessage) else None
+    if isinstance(command, dict) and isinstance(command.get("text"), str):
+        return command["text"]
+    return None
+
+
+def project_workspace_command(message: HumanMessage) -> HumanMessage:
+    """Project the rendered caption for model calls while preserving attachments."""
+    rendered = workspace_command_text(message)
+    if rendered is None:
+        return message
+    content = message.content
+    if isinstance(content, list):
+        index = message.additional_kwargs[WORKSPACE_COMMAND_KWARG]["text_block"]
+        content = list(content)
+        content[index] = {"type": "text", "text": rendered}
+    else:
+        content = rendered
+    return remember_workspace_command(message.model_copy(update={"content": content}), None)
 
 
 def _assistant_text_from_part(part: Any) -> tuple[str, bool]:
@@ -251,6 +284,8 @@ def normalize_messages_for_chat_model(messages: list[BaseMessage]) -> list[BaseM
             if message.tool_call_id in dispatched_ids:
                 # Function responses must name the function in the provider's original call.
                 message = message.model_copy(update={"name": "execute_tool"})
+        if isinstance(message, HumanMessage):
+            message = project_workspace_command(message)
         content = getattr(message, "content", None)
         if isinstance(message, HumanMessage) and isinstance(content, list):
             text_content, handled = _human_text_from_content_list(content)

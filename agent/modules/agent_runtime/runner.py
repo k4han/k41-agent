@@ -6,7 +6,7 @@ import binascii
 from contextlib import contextmanager
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, AsyncGenerator, Iterator
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Iterator, Literal
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
@@ -34,7 +34,7 @@ from agent.modules.agent_runtime.active_sessions import (
     current_session_id_var,
     current_thread_id_var,
 )
-from agent.shared.infrastructure.errors import ThreadGraphConflictError
+from agent.shared.infrastructure.errors import ThreadGraphConflictError, WorkspaceCommandError
 from agent.shared.thread_ids import SessionManager, resolve_thread_id
 from agent.modules.browser import browser_run_lifecycle
 from agent.modules.acp import (
@@ -53,6 +53,7 @@ from agent.modules.workflows import (
 )
 from agent.modules.usage import attach_usage_context, build_usage_context
 from agent.modules.usage import load_usage_context
+from agent.modules.workflows.message_history import remember_workspace_command
 from agent.modules.tools import (
     ASK_USER_INTERRUPT_TYPE,
     ASK_USER_TOOL_NAME,
@@ -465,12 +466,13 @@ def _make_user_message(
     workspace: Any = None,
     *,
     message_id: str | None = None,
+    rendered_command: str | None = None,
 ) -> HumanMessage:
     """Build a message and persist attachments; call off the event loop."""
     user_message_id = message_id or f"user-{uuid4()}"
     normalized_attachments = _normalize_chat_attachments(attachments)
     if not normalized_attachments:
-        return HumanMessage(content=user_input, id=user_message_id)
+        return remember_workspace_command(HumanMessage(content=user_input, id=user_message_id), rendered_command)
 
     if workspace is not None:
         _ingest_attachments_to_workspace(normalized_attachments, workspace, message_id=message_id)
@@ -497,11 +499,12 @@ def _make_user_message(
             }
         )
 
-    return HumanMessage(
+    message = HumanMessage(
         content=content_blocks,
         id=user_message_id,
         additional_kwargs={"attachments": _attachment_metadata(normalized_attachments)},
     )
+    return remember_workspace_command(message, rendered_command)
 
 
 async def clear_agent_session(
@@ -1371,6 +1374,7 @@ async def run_agent_stream(
     resume_payload: dict[str, Any] | None = None,
     checkpoint_id: str | None = None,
     emit_thinking: bool = False,
+    workspace_command_mode: Literal["dashboard", "cli"] | None = None,
     _protocol_events: bool = False,
     _checkpoint_metadata: dict[str, Any] | None = None,
     _execution: Any = None,
@@ -1467,7 +1471,28 @@ async def run_agent_stream(
         acp_config_options=acp_config_options,
     )
     if _queue_turn is not None:
-        _queue_turn.bind(graph, context, resolved_workflow, workspace, usage_context)
+        workspace_commands = workspace_command_mode == "dashboard" or (resume and _queue_turn.workspace_commands_enabled)
+        _queue_turn.bind(
+            graph, context, resolved_workflow, workspace, usage_context,
+            workspace_commands=workspace_commands and resolved_workflow != ACP_AGENT_GRAPH_TYPE,
+        )
+    rendered_command = None
+    if workspace_command_mode and not resume and _execution is None:
+        if resolved_workflow != ACP_AGENT_GRAPH_TYPE:
+            from agent.modules.workspaces.markdown_commands import expand_workspace_command
+
+            try:
+                rendered_command = await expand_workspace_command(
+                    user_input, workspace if workspace is not None else working_dir,
+                    thread_id=thread_id, required=workspace_command_mode == "cli",
+                )
+            except WorkspaceCommandError as exc:
+                if _queue_turn is None or _queue_turn.message is None:
+                    raise
+                _queue_turn.reject_command(_queue_turn.message, exc)
+                return
+        elif workspace_command_mode == "cli":
+            raise WorkspaceCommandError("Workspace Markdown commands require a K41 model agent.")
     config["configurable"]["async_subagents_supported"] = (approval_supported and resolved_workflow != ACP_AGENT_GRAPH_TYPE
         and (_execution is None or _execution.source != "scheduled"))
     if _async_notification_agent:
@@ -1546,7 +1571,7 @@ async def run_agent_stream(
             )
     else:
         user_message = await asyncio.to_thread(
-            _make_user_message, user_input, attachments, workspace=workspace,
+            _make_user_message, user_input, attachments, workspace=workspace, rendered_command=rendered_command,
             **({"message_id": queued_message.message_id} if queued_message is not None else {}),
         )
         input_data = {"messages": [user_message]}
@@ -1772,6 +1797,7 @@ async def run_agent_edit_stream(
     usage_context: dict[str, Any] | None = None,
     resume: bool = False,
     emit_thinking: bool = False,
+    workspace_command_mode: Literal["dashboard"] | None = None,
     _protocol_events: bool = False,
     _queue_turn: "ChatQueueTurn | None" = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
@@ -1829,8 +1855,18 @@ async def run_agent_edit_stream(
         permission_mode=permission_mode,
         browser_owner_id=browser_owner_id,
     )
+    rendered_command = None
+    if workspace_command_mode == "dashboard":
+        from agent.modules.workspaces.markdown_commands import expand_workspace_command
+
+        rendered_command = await expand_workspace_command(
+            edited_text, workspace if workspace is not None else working_dir, thread_id=thread_id,
+        )
+    text_block = len(edited_message.content) - 1 if isinstance(edited_message.content, list) else 0
+    edited_message = remember_workspace_command(edited_message, rendered_command, text_block=text_block)
     if _queue_turn is not None:
-        _queue_turn.bind(graph, context, resolved_workflow, workspace, usage_context)
+        _queue_turn.bind(graph, context, resolved_workflow, workspace, usage_context,
+                         workspace_commands=workspace_command_mode == "dashboard")
     notifications, notification_context = await _notification_context(context, resolved_workflow, usage_context, config)
     if notifications:
         await notifications.prepare_new_run(thread_id)

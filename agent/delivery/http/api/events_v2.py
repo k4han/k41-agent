@@ -37,6 +37,7 @@ from agent.shared.thread_ids import resolve_thread_id
 from agent.modules.agent_runtime import get_async_subagent_service, active_async_subagent_service
 from agent.shared.async_subagents import request_key
 from agent.modules.tools import HumanResumePayload, PermissionMode
+from agent.modules.workspaces.markdown_commands import parse_workspace_command
 from agent.modules.notifications import ResponseConflict
 
 router = APIRouter(
@@ -70,6 +71,8 @@ def stream_response(request: Request, session=None, *, after_seq=0):
 @router.post("/chat/events")
 async def chat_events(request: ChatRequest, http_request: Request, admin: str = Depends(get_current_admin)):
     params = await prepare_run_params(request, browser_owner_id=f"admin:{admin}")
+    if request.user_id == DASHBOARD_USER_ID and (request.enable_message_queue or parse_workspace_command(request.message)):
+        params["workspace_command_mode"] = "dashboard"
     thread_id = str(params["thread_id"])
     from agent.modules.scheduler import resume_run
     managed = active_async_subagent_service()
@@ -132,6 +135,8 @@ async def chat_events_edit(
     request: EditChatRequest, http_request: Request, admin: str = Depends(get_current_admin)
 ):
     params = await prepare_edit_params(request, admin)
+    if request.user_id == DASHBOARD_USER_ID and (request.enable_message_queue or parse_workspace_command(request.message)):
+        params["workspace_command_mode"] = "dashboard"
     subagents = active_async_subagent_service()
     if subagents and await subagents.repository.has_work(str(params["thread_id"])):
         raise HTTPException(409, detail="Stop async tasks before editing this conversation.")

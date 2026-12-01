@@ -1,5 +1,6 @@
 """Project instruction HTTP contracts and portable workspace behavior."""
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -186,6 +187,19 @@ def test_remote_instructions_use_portable_worker_and_preflight(project_client, m
     assert client.put(url, json={"content": "Conflict", "expected_version": None}).status_code == 409
     assert all(item["require_existing_workspace"] and item["path"] == "AGENTS.md" for item in operations)
     assert all(item["limits"]["max_file_bytes"] == MAX_FILE_BYTES for item in operations)
+    from agent.modules.workspaces.markdown_commands import expand_workspace_command, list_workspace_commands
+
+    (root / ".claude" / "commands").mkdir(parents=True)
+    (root / ".claude" / "commands" / "check.md").write_text("Check $ARGUMENTS", encoding="utf-8")
+    monkeypatch.setattr("agent.modules.workspaces.host_mirror.workspace_is_running", AsyncMock(return_value=True))
+    backend_factory = AsyncMock(return_value=Backend())
+    monkeypatch.setattr("agent.modules.workspaces.create_workspace_runtime_backend", backend_factory)
+    assert "### AGENTS.md\n\n# Cloud" in asyncio.run(resources.project_instructions_context(ref))
+    assert backend_factory.await_args.args[0].metadata["_require_running"] is True
+    assert asyncio.run(expand_workspace_command("/check docs", ref)) == "Check docs"
+    assert asyncio.run(list_workspace_commands(ref)) == [{"name": "check", "description": ""}]
+    assert backend_factory.await_args.args[0].metadata["_require_running"] is True
+    assert [item["op"] for item in operations[-3:]] == ["markdown_documents", "markdown_commands", "markdown_commands"]
     root.rename(root.with_name("moved-project"))
     uploaded = len(uploads)
     assert client.get(url).status_code == 410
@@ -193,3 +207,26 @@ def test_remote_instructions_use_portable_worker_and_preflight(project_client, m
     assert len(uploads) == uploaded and not root.exists()
     monkeypatch.setattr(package_io, "get_workspace_file_io", AsyncMock(side_effect=WorkspaceUnavailableError("Sandbox unavailable.")))
     assert client.get(url).status_code == 410
+
+
+@pytest.mark.asyncio
+async def test_instructions_use_constitution_fallback_and_skip_invalid_document(tmp_path, isolated_container, caplog):
+    root = tmp_path / "repo"
+    fallback = root / ".specify" / "memory" / "constitution.md"
+    fallback.parent.mkdir(parents=True)
+    fallback.write_text("Fallback rules.", encoding="utf-8")
+    agents = root / "AGENTS.md"
+    agents.write_bytes(b"\xff")
+
+    prompt = await resources.project_instructions_context(str(root))
+    assert "### .specify/memory/constitution.md\n\nFallback rules." in prompt
+    assert "AGENTS.md" not in prompt
+    assert "Skipping workspace instruction document AGENTS.md" in caplog.text
+    agents.write_bytes(b"\xef\xbb\xbf### Conventions\nUse the configured runner.")
+    constitution = root / "constitution.md"
+    constitution.write_text("Primary rules.", encoding="utf-8")
+    prompt = await resources.project_instructions_context(str(root))
+    assert "Use the configured runner." in prompt
+    assert "### constitution.md\n\nPrimary rules." in prompt
+    assert "Fallback rules." not in prompt
+    assert await resources.project_instructions_context(str(tmp_path)) == ""

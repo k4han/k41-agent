@@ -59,6 +59,7 @@ from agent.modules.workflows import (
     make_run_config,
     normalize_messages_for_chat_model,
 )
+from agent.modules.workflows.message_history import project_workspace_command
 from agent.shared.config import get_config_service
 from agent.shared.infrastructure.db.base import utcnow
 from agent.shared.infrastructure.parsing import extract_final_text_content
@@ -159,7 +160,7 @@ def _format_messages_for_summary(messages: list[BaseMessage]) -> str:
     tool_names: dict[str, str] = {}
     for msg in messages:
         if isinstance(msg, HumanMessage):
-            text_str = _summary_content(msg.content)
+            text_str = _summary_content(project_workspace_command(msg).content)
             lines.append(f"User: {text_str.strip()}")
             attachments = msg.additional_kwargs.get("attachments")
             if isinstance(attachments, list):

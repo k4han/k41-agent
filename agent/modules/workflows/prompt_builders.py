@@ -90,6 +90,15 @@ def get_system_default_variables(working_dir: str = "", workspace: str = "") -> 
     }
 
 
+async def get_run_project_instructions(context, *, thread_id: str | None = None) -> str:
+    """Share the workspace instruction snapshot across the model calls in a run."""
+    from agent.modules.projects.resources import project_instructions_context
+
+    if getattr(context, "project_instructions", None) is None:
+        context.project_instructions = await project_instructions_context(context.get_workspace(), thread_id=thread_id)
+    return context.project_instructions
+
+
 def build_llm_system_prompt(
     *,
     system_prompt_template: str,
@@ -172,6 +181,7 @@ async def estimate_thread_prompt_breakdown(thread_id: str, *, agent_name: str, s
         working_dir=variables.get("working_dir", context.get_working_dir()), workspace=workspace.display_label(),
         agent_name=card.name, tools=tools, deferred_tool_names=run_tools.deferred, catalog=catalog, prompt_variables=variables,
         skills_catalog_xml=skills_xml, scratchpad_path=".k41-agent/scratchpad/", sections=sections)
+    prompt += await get_run_project_instructions(context, thread_id=thread_id)
     prompt += await project_secret_context(workspace, thread_id=thread_id)
     return await asyncio.to_thread(estimate_context_breakdown, [SystemMessage(content=prompt)],
         tools=bind_tool_catalogs(tools, sections, keep_skill=True), prompt_sections=sections)
