@@ -591,15 +591,16 @@ test('a newer stored snapshot replaces a completed live report', async (t) => {
   assert.equal(store.hasPersistedStream('thread-a'), false);
 });
 
-test('an older stored snapshot cannot replace a completed live report', async (t) => {
+test('an older stored context updates session totals without replacing the live report', async (t) => {
   const { control, dispatch, requests, setStreaming } = createFixture(t);
   dispatch(20100, 32000, 'thread-a', false, undefined, { context_updated_at: after });
   setStreaming(false);
   requests[0].resolve({ thread_id: 'thread-a', has_context_usage: true,
-    context_updated_at: before, latest_input_tokens: 8000, latest_output_tokens: 100,
+    context_updated_at: before, latest_input_tokens: 8000, latest_output_tokens: 100, total_tokens: 120000,
   });
   await flushAsync();
   assert.equal(control.contextWindowData().totalTokens, 20100);
+  assert.equal(control.threadUsage()?.total_tokens, 120000);
 });
 
 test('out of order usage requests retain the latest requested snapshot', async (t) => {

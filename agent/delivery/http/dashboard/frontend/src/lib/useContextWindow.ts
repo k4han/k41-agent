@@ -111,17 +111,18 @@ export function useContextWindow(params: UseContextWindowParams) {
         || getReportedUsage(threadId) !== reportAtStart) {
         return;
       }
-      const incomingTimestamp = contextTimestamp(data.context_updated_at);
-      const reportedTimestamp = contextTimestamp(reportAtStart?.context_updated_at);
-      if (reportAtStart) {
-        // Only replace a live snapshot when the server proves it is at least as recent.
-        // Older servers can still fill in an unversioned compaction estimate.
-        const versioned = Number.isFinite(incomingTimestamp) && Number.isFinite(reportedTimestamp);
-        const legacyCompaction = reportAtStart.estimated && !Number.isFinite(reportedTimestamp);
-        if (versioned ? incomingTimestamp < reportedTimestamp : !legacyCompaction) return;
-      }
+      // Session totals can be refreshed independently of the live context snapshot.
       setThreadUsage(data);
       if (!reportAtStart) return;
+
+      const incomingTimestamp = contextTimestamp(data.context_updated_at);
+      const reportedTimestamp = contextTimestamp(reportAtStart.context_updated_at);
+      // Only replace a live snapshot when the server proves it is at least as recent.
+      // Older servers can still fill in an unversioned compaction estimate.
+      const versioned = Number.isFinite(incomingTimestamp) && Number.isFinite(reportedTimestamp);
+      const legacyCompaction = reportAtStart.estimated && !Number.isFinite(reportedTimestamp);
+      if (versioned ? incomingTimestamp < reportedTimestamp : !legacyCompaction) return;
+
       const estimated = data.context_estimated === true && isTokenCount(data.current_context_tokens);
       const hasUsage = !estimated && data.has_context_usage !== false && isTokenCount(data.latest_input_tokens);
       const outputTokens = isTokenCount(data.latest_output_tokens) ? data.latest_output_tokens : 0;

@@ -17,6 +17,7 @@ const executable = process.env.BROWSER_EXECUTABLE || [
 assert.ok(executable, 'Set BROWSER_EXECUTABLE to run browser checks.');
 
 const threadId = 'api/user/channel/default';
+const usagePath = `/dashboard-api/usage/thread/${encodeURIComponent(threadId)}`;
 const branchOptions = [{ checkpoint_id: 'older', message: 'Original prompt' }, { checkpoint_id: 'latest', message: 'Revised prompt' }];
 const history = {
   thread_id: threadId, title: 'Project notes', active_checkpoint_id: 'latest', platform: 'api', user_id: 'dashboard',
@@ -51,7 +52,7 @@ const fixtures = {
     open: false, profile_id: null, generation: null, mode: 'agent', tabs: [], handoff: null, handoff_expired: false, images: [],
   },
   '/dashboard-api/browser/profiles': { profiles: [] },
-  [`/dashboard-api/usage/thread/${encodeURIComponent(threadId)}`]: {
+  [usagePath]: {
     thread_id: threadId, total_tokens: 120000, input_tokens: 100000, output_tokens: 20000,
     latest_input_tokens: 1500, latest_output_tokens: 100, current_context_tokens: 1600,
     has_context_usage: true, context_window: 128000, models: [],
@@ -220,9 +221,11 @@ try {
     await js(`document.querySelector('.chat-header button[aria-label="Conversation actions"]').click()`);
     await until(() => js('!!document.querySelector(".chat-actions-menu")'), 'conversation menu');
   };
+  const insightValue = label => js(`Array.from(document.querySelectorAll('.chat-session-insights dt'))
+    .find(term => term.textContent === ${JSON.stringify(label)})?.nextElementSibling?.textContent ?? null`);
   const userMessageCount = async () => {
     await openMenu();
-    const count = await js('Number(document.querySelectorAll(".chat-session-insights dd")[1].textContent)');
+    const count = Number(await insightValue('User messages:') ?? NaN);
     await js('document.querySelector(".chat-actions-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
     return count;
   };
@@ -255,7 +258,9 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: `${base}/c/${encodeURIComponent(threadId)}` });
   await openMenu();
-  await until(() => js('document.querySelector(".chat-session-insights")?.textContent.includes("$0.36")'), 'session cost loaded');
+  await until(async () => (await insightValue('Estimated cost:')) === '≈ $0.36', 'session cost loaded');
+  const totalTokens = await js('(120000).toLocaleString()');
+  assert.equal(await insightValue('Total tokens:'), totalTokens);
   assert.deepEqual(await js(`Array.from(document.querySelector('.chat-header-right').children).map(element => element.className)`), [
     'composer-workspace-picker', 'chat-header-workspace-btn chat-actions-trigger is-open', 'chat-header-workspace-btn',
   ], 'project picker, horizontal actions menu, workspace toggle');
@@ -270,6 +275,13 @@ try {
   }
   await js('document.querySelector(".chat-actions-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
   assert.equal(await js('document.activeElement?.classList.contains("chat-actions-trigger")'), true, 'Escape restores trigger focus');
+
+  Object.assign(fixtures[usagePath], { estimated_cost_usd: null, cost_complete: false });
+  await openMenu();
+  await until(async () => (await insightValue('Estimated cost:')) === null, 'unavailable session cost hidden');
+  assert.equal(await insightValue('Total tokens:'), totalTokens);
+  await js('document.querySelector(".chat-actions-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+
   for (const format of ['markdown', 'text', 'json']) {
     const content = await exportFile(format);
     assert.equal(historyRequests.at(-1).checkpointId, 'latest');
@@ -417,7 +429,8 @@ try {
   await until(() => js('!!document.querySelector(".chat-header")'), 'new chat loaded');
   await openMenu();
   assert.equal(await js('Array.from(document.querySelectorAll(".chat-actions-menu > button")).every(button => button.disabled)'), true, 'new chats disable conversation actions');
-  assert.ok((await js('document.querySelector(".chat-session-insights").textContent')).includes('Unavailable'));
+  assert.equal(await insightValue('Total tokens:'), '0');
+  assert.equal(await insightValue('Estimated cost:'), null);
   assert.equal(writes.length, 2, 'only the explicit rename attempts write to the server');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
