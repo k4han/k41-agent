@@ -1,6 +1,7 @@
 """Model-specific effort discovery, overrides, and provider request mapping."""
 
 import json
+from dataclasses import replace
 from importlib import import_module
 from types import SimpleNamespace
 
@@ -101,6 +102,7 @@ def test_overrides_can_enable_disable_and_replace_metadata():
     {"custom": {"reasoning_effort_levels": ["high", "high"]}},
     {"custom": {"reasoning_effort_levels": ["High"]}},
     {"custom": {"reasoning_effort_levels": ["low"], "reasoning_effort_default": "high"}},
+    *({"custom": {"context_window": window}} for window in (0, -1, 3.5, True, "32000", None, 2**53)),
 ])
 def test_settings_reject_invalid_profiles_before_saving(value):
     with pytest.raises(HTTPException) as error:
@@ -112,7 +114,7 @@ def test_model_profile_setting_accepts_object_or_json_and_can_be_cleared():
     key = "llm.providers.custom.model_profiles"
     profiles = {"custom-model": {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "low"}}
     assert is_database_runtime_key(key)
-    assert get_setting_metadata(key)["label"].endswith("Model Reasoning Profiles (JSON)")
+    assert get_setting_metadata(key)["label"].endswith("Model Settings")
     assert normalize_setting_value(key, profiles) == profiles
     assert normalize_setting_value(key, json.dumps(profiles)) == profiles
     assert normalize_setting_value(key, "") == {}
@@ -125,9 +127,15 @@ async def test_catalog_and_runtime_share_profiles_and_refresh_overrides(monkeypa
     provider = ProviderConfig(
         name="custom", provider_type=ProviderType.OPENAI_COMPATIBLE,
         base_url="", api_key="test-key", default_model="custom-model", models=("custom-model",),
-        model_profiles={"custom-model": {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "high"}},
+        model_profiles={"custom-model": {
+            "context_window": 64_000,
+            "reasoning_effort_levels": ["low", "high", "extra-high"],
+            "reasoning_effort_default": "high",
+        }},
     )
-    repo = SimpleNamespace(get_provider=lambda name: provider, get_default_provider=lambda: provider)
+    other_provider = replace(provider, name="other", model_profiles={"custom-model": {"context_window": 32_000}})
+    providers = {item.name: item for item in (provider, other_provider)}
+    repo = SimpleNamespace(get_provider=providers.__getitem__, get_default_provider=lambda: provider)
     service = ProviderService(repo)
     created = []
 
@@ -143,16 +151,26 @@ async def test_catalog_and_runtime_share_profiles_and_refresh_overrides(monkeypa
     try:
         catalog = await service.list_model_catalog("custom")
         option = serialize_model_catalog(catalog)["models"][0]
-        assert option["reasoning_effort_levels"] == ["low", "high"]
+        assert option["reasoning_effort_levels"] == ["low", "high", "extra-high"]
         assert option["reasoning_effort_default"] == "high"
+        assert option["context_window"] == 64_000
         resolved = resolve_chat_model_info(service, provider_name="custom")
-        assert reasoning_metadata(resolved.profile) == (("low", "high"), "high")
+        assert resolved.context_window == 64_000
+        assert reasoning_metadata(resolved.profile) == (("low", "high", "extra-high"), "high")
         assert created[-1].profile == resolved.profile
+        assert get_reasoning_effort_kwargs(resolved.provider_type, resolved.model_name, "extra-high", profile=resolved.profile) == {
+            "reasoning_effort": "extra-high",
+        }
+        assert (await service.list_model_catalog("other")).models[0].context_window == 32_000
+        assert resolve_chat_model_info(service, provider_name="other").context_window == 32_000
         assert resolve_chat_model_info(service, provider_name="custom").model is resolved.model
         provider.model_profiles["custom-model"]["reasoning_effort_default"] = "low"
         updated = resolve_chat_model_info(service, provider_name="custom")
         assert updated.model is not resolved.model
         assert get_reasoning_effort_kwargs(updated.provider_type, updated.model_name, None, profile=updated.profile) == {"reasoning_effort": "low"}
+        del provider.model_profiles["custom-model"]["context_window"]
+        assert (await service.list_model_catalog("custom")).models[0].context_window == 128_000
+        assert resolve_chat_model_info(service, provider_name="custom").context_window == 128_000
         monkeypatch.setattr(resolver, "get_default_llm_settings", lambda: ("custom", "global-model"))
         assert resolve_chat_model_info(service, provider_name="custom").model_name == "custom-model"
         assert resolve_chat_model_info(service).model_name == "global-model"

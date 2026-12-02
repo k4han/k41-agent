@@ -40,36 +40,38 @@ inherits the applicable agent card default. `auto` is not sent to the provider
 as an effort level.
 The card default applies only to its configured model and provider. Choosing a
 different model or resolving a fallback uses that model's default instead.
+When a saved card level is removed from the model's supported list, subsequent
+runs use the model default.
 Empty or `default` providers and empty, `default`, or legacy `provider default`
 models are resolved to their configured identities before matching the card.
 The chat effort selector starts with the selected agent's default when available.
 Effort validation and missing metadata follow the same provider rules described
 below.
 
-## Supplementing missing metadata
+## Configuring a model
 
-Open Settings > Providers, edit the provider, and set **Model Reasoning
-Profiles (JSON)**. Use exact model IDs as keys:
+Open **Settings → Providers**, edit the connection, and go to **Models → Model
+Settings**. Choose a model ID or enter the exact ID and select **Edit model**.
 
-```json
-{
-  "custom-model": {
-    "reasoning_effort_levels": ["low", "medium", "high"],
-    "reasoning_effort_default": "high"
-  },
-  "fixed-model": {
-    "reasoning_effort_levels": []
-  }
-}
-```
+- Set **Max context (tokens)** to override the model's context limit in chat
+  and in context management. Clear the field to use the catalog or installed
+  profile limit. The automatic fallback is 128,000 tokens.
+- Enable **Customize thinking levels** and check the levels the model accepts.
+  Use **Add level** for a provider-specific code. The code is also the value
+  sent to the provider. Clear all checks to disable the effort selector, or
+  turn off customization to use the detected list again.
+- Use **Default thinking level** to inherit the detected default, choose the
+  provider default, or select a checked level. Select **Save changes** to
+  apply the model settings.
 
-This setting is stored as `llm.providers.<provider>.model_profiles`. It can
-also be updated through the settings API as a JSON object or JSON string.
-Overrides merge with installed metadata and take precedence. An empty levels
-array disables effort selection. Levels must be unique lowercase identifiers;
-when supplied together, the default must belong to the levels array. Clearing
-the setting restores installed metadata.
-Models named in the overrides are also included in the selectable model list.
+The editor loads existing settings from
+`llm.providers.<provider>.model_profiles`. The settings API accepts an object
+or a JSON string keyed by model ID. Each entry may specify `context_window`,
+`reasoning_effort_levels`, and `reasoning_effort_default`. Context must be a
+positive whole number and level codes must be unique lowercase identifiers.
+When both a level list and a named default are supplied, the default must be
+in the list. Models named in the overrides are included in the selectable
+model list.
 
 Overrides affect both discovery and runtime requests. OpenAI, Anthropic, and
 Gemini 3+ receive LangChain's standard `reasoning_effort` parameter. GPT-6

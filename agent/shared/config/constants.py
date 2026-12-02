@@ -1289,8 +1289,8 @@ _PROVIDER_SETTING_FIELD_META: dict[str, dict[str, Any]] = {
     },
     "model_profiles": {
         "type": "text",
-        "description": "Per-model JSON overrides for missing effort metadata. Example: {\"custom-model\":{\"reasoning_effort_levels\":[\"low\",\"medium\",\"high\"],\"reasoning_effort_default\":\"high\"}}. An empty levels array disables effort selection.",
-        "label": "Model Reasoning Profiles (JSON)",
+        "description": "Context window and thinking settings for individual models.",
+        "label": "Model Settings",
     },
 }
 

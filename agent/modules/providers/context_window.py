@@ -13,6 +13,7 @@ def resolve_context_window(
     catalog = get_provider_catalog_entry(provider_id)
     entry = next((item for item in catalog.models if item.id == model_name), None) if catalog else None
     candidates = [
+        (profile or {}).get("context_window"),
         entry.context_window if entry else None,
         (profile or {}).get("max_input_tokens"),
         DEFAULT_CONTEXT_WINDOW,

@@ -6,7 +6,7 @@ Reads provider configuration from the centralized config service.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent.modules.providers.provider import ProviderConfig, ProviderType
 from agent.modules.providers.profiles import parse_model_profiles
@@ -14,6 +14,9 @@ from agent.shared.config import get_config_service, parse_provider_key
 from agent.shared.infrastructure.config_file import coerce_bool
 from agent.shared.infrastructure.parsing import parse_string_or_list
 from agent.shared.infrastructure.validation import is_placeholder_value
+
+if TYPE_CHECKING:
+    from agent.modules.providers.catalog import ProviderCatalogEntry
 
 
 DEFAULT_MODEL = ""
@@ -134,10 +137,11 @@ def _resolve_api_key(
     return api_key
 
 
-def _build_provider_config(
+def resolve_provider_model_source(
     provider_key: str,
     provider_values: dict[str, Any],
-) -> ProviderConfig:
+) -> tuple[ProviderType, ProviderCatalogEntry | None]:
+    """Resolve the provider type and catalog without reading credentials."""
     from agent.modules.providers.catalog import get_provider_catalog_entry
 
     catalog_id = str(provider_values.get("catalog_id") or "").strip()
@@ -146,20 +150,26 @@ def _build_provider_config(
             and provider_values.get("type") not in (None, "", "chatgpt")):
         # Preserve existing API-key providers that happen to be named chatgpt.
         catalog_entry = None
+    if catalog_entry:
+        return _PROVIDER_ALIASES.get(catalog_entry.provider_type, ProviderType.OPENAI_COMPATIBLE), catalog_entry
+    provider_name = str(provider_values.get("_provider_name", provider_key)).strip() or provider_key
+    provider_type = _resolve_provider_type_for_key(
+        str(provider_values.get("type") or provider_key),
+        f"llm.providers.{provider_name}.type",
+    )
+    return provider_type, None
+
+
+def _build_provider_config(
+    provider_key: str,
+    provider_values: dict[str, Any],
+) -> ProviderConfig:
+    provider_type, catalog_entry = resolve_provider_model_source(provider_key, provider_values)
+    catalog_id = str(provider_values.get("catalog_id") or "").strip()
     provider_name = str(provider_values.get("_provider_name", provider_key)).strip() or provider_key
     enabled = coerce_bool(provider_values.get("enabled", True))
 
     if catalog_entry:
-        type_str = catalog_entry.provider_type
-        if type_str == "chatgpt":
-            provider_type = ProviderType.CHATGPT
-        elif type_str == "google":
-            provider_type = ProviderType.GOOGLE
-        elif type_str == "anthropic":
-            provider_type = ProviderType.ANTHROPIC
-        else:
-            provider_type = ProviderType.OPENAI_COMPATIBLE
-
         base_url = str(provider_values.get("base_url", "")).strip() or catalog_entry.base_url
         if provider_type != ProviderType.OPENAI_COMPATIBLE:
             base_url = ""
@@ -172,11 +182,6 @@ def _build_provider_config(
         else:
             models = configured_models
     else:
-        provider_type_value = provider_values.get("type") or provider_key
-        provider_type = _resolve_provider_type_for_key(
-            str(provider_type_value),
-            f"llm.providers.{provider_name}.type",
-        )
         base_url = str(provider_values.get("base_url", "")).strip()
         if provider_type == ProviderType.OPENAI_COMPATIBLE:
             base_url = base_url or DEFAULT_BASE_URL

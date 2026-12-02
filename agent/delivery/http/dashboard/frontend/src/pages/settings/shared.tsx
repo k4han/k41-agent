@@ -7,6 +7,7 @@ import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { putJson } from "@/lib/api";
 import { useDashboardData } from "@/lib/dashboardData";
+import { isModelProfilesKey, readModelProfiles } from "@/lib/modelProfiles";
 import { cloneValue, formatValue, parseModelList, sameJsonValue } from "@/lib/utils";
 import type { SettingInfo, SettingsPayload } from "@/types";
 
@@ -111,7 +112,7 @@ export function formatSettingValue(info: SettingInfo | undefined, value: unknown
 }
 
 export function typedValue(info: SettingInfo, raw: unknown): unknown {
-  if (info.key.startsWith("llm.providers.") && info.key.endsWith(".model_profiles")) {
+  if (isModelProfilesKey(info.key)) {
     if (raw === null || raw === undefined || raw === "") return {};
     if (typeof raw === "object") return raw;
     try { return JSON.parse(String(raw)); } catch { return raw; }
@@ -135,6 +136,11 @@ export function typedValue(info: SettingInfo, raw: unknown): unknown {
     return Number.isNaN(value) ? null : value;
   }
   return text;
+}
+
+function settingDraft(key: string, value: unknown): unknown {
+  // Model IDs are arbitrary keys, including names reserved by the reactive store.
+  return isModelProfilesKey(key) && value && typeof value === "object" ? JSON.stringify(value) : value;
 }
 
 export function settingsFromPayload(payload: SettingsPayload): Record<string, SettingInfo> {
@@ -166,7 +172,7 @@ export function useSettingsData<T extends SettingsPayload = SettingsPayload>(end
     }
     const settings = settingsFromPayload(payload);
     const serverValues = Object.fromEntries(
-      Object.entries(settings).map(([key, info]) => [key, info.value]),
+      Object.entries(settings).map(([key, info]) => [key, settingDraft(key, info.value)]),
     );
     if (!lastSynced) {
       setDrafts(serverValues);
@@ -179,7 +185,9 @@ export function useSettingsData<T extends SettingsPayload = SettingsPayload>(end
     const next: Record<string, unknown> = { ...currentDrafts };
     let changed = false;
     for (const [key, serverValue] of Object.entries(serverValues)) {
-      if (!(key in next) || sameJsonValue(currentDrafts[key], lastSynced[key])) {
+      const cleanModelProfiles = isModelProfilesKey(key)
+        && sameJsonValue(readModelProfiles(currentDrafts[key]), readModelProfiles(lastSynced[key]));
+      if (!(key in next) || sameJsonValue(currentDrafts[key], lastSynced[key]) || cleanModelProfiles) {
         if (!sameJsonValue(next[key], serverValue)) {
           next[key] = serverValue;
           changed = true;
@@ -234,7 +242,7 @@ export function useSettingsData<T extends SettingsPayload = SettingsPayload>(end
       return;
     }
     const current = settings[key].value ?? null;
-    setDraft(key, current);
+    setDraft(key, settingDraft(key, current));
     showToast("Change reverted.", "warning");
   };
 
@@ -242,7 +250,7 @@ export function useSettingsData<T extends SettingsPayload = SettingsPayload>(end
     const payload = data();
     if (!payload) return;
     const settings = settingsFromPayload(payload);
-    setDrafts(Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v.value])));
+    setDrafts(Object.fromEntries(Object.entries(settings).map(([key, info]) => [key, settingDraft(key, info.value)])));
     showToast("All changes discarded.", "warning");
   };
 
@@ -296,24 +304,6 @@ export function SettingControl(props: {
   onChange: (value: unknown) => void;
 }) {
   const inputId = createUniqueId();
-  if (props.info.key.startsWith("llm.providers.") && props.info.key.endsWith(".model_profiles")) {
-    return <FormTextarea
-      value={typeof props.value === "string" ? props.value : JSON.stringify(props.value ?? {}, null, 2)}
-      onChange={(value) => props.onChange(value)}
-      rows={8}
-      placeholder='{"custom-model":{"reasoning_effort_levels":["low","medium","high"],"reasoning_effort_default":"high"}}'
-      validation={[{
-        validate: (value) => {
-          try {
-            const parsed = JSON.parse(String(value || "{}"));
-            return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-          } catch { return false; }
-        },
-        message: "Enter a JSON object keyed by model ID.",
-      }]}
-      showValidationStatus={true}
-    />;
-  }
   if (props.info.key === "tools.permissions") {
     return <FormTextarea
       value={typeof props.value === "string" ? props.value : JSON.stringify(props.value ?? [], null, 2)}

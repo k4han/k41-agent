@@ -9,11 +9,13 @@ import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { apiFetch, deleteJson, postJson, putJson } from "@/lib/api";
 import { getProviderTypes } from "@/lib/catalogStore";
+import { hasInvalidContextWindow, isContextWindow, isModelProfilesKey, readModelProfiles } from "@/lib/modelProfiles";
 import { useCatalogAndLoad } from "@/lib/useCatalogAndLoad";
 import { parseModelList } from "@/lib/utils";
-import type { ChatGPTSession, ProviderRow, ProviderTypeOption, SettingInfo } from "@/types";
+import type { ChatGPTSession, ModelOption, ProviderRow, ProviderTypeOption, SettingInfo } from "@/types";
 import { ChatGPTConnectionPanel } from "./ChatGPTConnectionPanel";
 import { ProviderDecisionSettings } from "./ProviderDecisionSettings";
+import { ProviderModelSettings } from "./ProviderModelSettings";
 
 import { ProviderSettingsLayout as SettingsLayout } from "./ProviderSettingsLayout";
 import { ProviderFormPanel, ProviderEditorTabs } from "./ProviderConnections";
@@ -248,7 +250,7 @@ export function ProvidersPage() {
 
   const saveProviderChanges = (providerName: string) => {
     const changes = providerPendingChanges(providerName);
-    if (!changes.length) {
+    if (!changes.length || changes.some((change) => isModelProfilesKey(change.key) && hasInvalidContextWindow(change.newValue))) {
       return;
     }
     setChangesToConfirm(changes);
@@ -353,6 +355,7 @@ export function ProvidersPage() {
                     savingDefault={savingDefaultProvider()}
                     savingProvider={savingProvider()}
                     catalog={providersCatalog()}
+                    modelOptions={payload().model_catalogs?.find((item) => item.provider === provider().name)?.models ?? []}
                     logoErrors={logoErrors()}
                     onLogoError={(id) => setLogoErrors((curr) => ({ ...curr, [id]: true }))}
                     onBack={() => navigate("/settings/providers?tab=llm")}
@@ -403,6 +406,7 @@ function ProviderDetailPage(props: {
   savingDefault: boolean;
   savingProvider: boolean;
   catalog: any;
+  modelOptions: ModelOption[];
   logoErrors: Record<string, boolean>;
   onLogoError: (id: string) => void;
   onBack: () => void;
@@ -481,6 +485,17 @@ function ProviderDetailPage(props: {
     }
     return [];
   });
+  const profilesEntry = () => props.provider.fieldMap.model_profiles;
+  const profileDraft = () => draftValue(props.drafts, profilesEntry());
+  const modelProfiles = createMemo(() => readModelProfiles(profileDraft()));
+  const invalidProfiles = createMemo(() => hasInvalidContextWindow(profileDraft()));
+  const modelIds = createMemo(() => [...new Set<string>([
+    currentDefaultModel(),
+    ...currentConfiguredModels(),
+    ...props.modelOptions.map((option) => option.id),
+    ...Object.keys(modelProfiles()),
+    ...(catalogEntry()?.models ?? []).map((model: ModelOption) => model.id),
+  ].filter(Boolean))]);
 
   const handleSetDefaultModel = (modelId: string, modelName?: string) => {
     props.onChange(defaultModelKey(), modelId);
@@ -693,7 +708,7 @@ function ProviderDetailPage(props: {
             <Show when={tab.value !== "decision"}><div class="panel provider-detail-panel">
               <h3 class="provider-section-heading">{tab.label}</h3>
               <div class="settings-list">
-                <For each={props.provider.detailFields.filter((entry) => fieldTab(entry) === tab.value)} fallback={<div class="empty">No settings found.</div>}>
+                <For each={props.provider.detailFields.filter((entry) => !isModelProfilesKey(entry.key) && fieldTab(entry) === tab.value)} fallback={<div class="empty">No settings found.</div>}>
                   {(entry) => (
                     <SettingRow
                       settingKey={entry.key}
@@ -718,6 +733,19 @@ function ProviderDetailPage(props: {
             </div></Show>
 
             <Show when={tab.value === "models"}>
+              <Show when={profilesEntry()}>
+                {(entry) => <Show when={props.provider.name} keyed>
+                  {(provider) => <ProviderModelSettings
+                    provider={provider}
+                    defaultModel={currentDefaultModel()}
+                    modelIds={modelIds()}
+                    savedValue={entry().info.value}
+                    draft={profileDraft()}
+                    disabled={props.savingProvider}
+                    onChange={(value) => props.onChange(entry().key, value)}
+                  />}
+                </Show>}
+              </Show>
               {/* Detailed Model Metadata Section from models.dev */}
               <Show when={catalogEntry()?.models?.length > 0}>
                 <div class="panel provider-detail-panel">
@@ -743,14 +771,21 @@ function ProviderDetailPage(props: {
                       {(model) => {
                         const isDefault = () => currentDefaultModel() === model.id;
                         const isConfigured = () => currentConfiguredModels().includes(model.id);
-                        const capabilities = () => [
-                          model.context_window
-                            ? `${model.context_window >= 1048576 ? `${(model.context_window / 1048576).toFixed(0)}M` : `${(model.context_window / 1024).toFixed(0)}k`} context`
-                            : "",
-                          model.reasoning ? "Reasoning" : "",
-                          model.tool_call ? "Tools" : "",
-                          ...(model.input_types || []),
-                        ].filter(Boolean).join(" · ");
+                        const contextWindow = () => {
+                          const value = Object.hasOwn(modelProfiles(), model.id) ? modelProfiles()[model.id]?.context_window : undefined;
+                          return isContextWindow(value) ? value : model.context_window;
+                        };
+                        const capabilities = () => {
+                          const limit = contextWindow();
+                          return [
+                            limit
+                              ? `${limit >= 1048576 ? `${(limit / 1048576).toFixed(0)}M` : `${(limit / 1024).toFixed(0)}k`} context`
+                              : "",
+                            model.reasoning ? "Reasoning" : "",
+                            model.tool_call ? "Tools" : "",
+                            ...(model.input_types || []),
+                          ].filter(Boolean).join(" · ");
+                        };
 
                         return (
                           <div
@@ -829,7 +864,7 @@ function ProviderDetailPage(props: {
           </div>
         )}</For>
         <Show when={props.provider.dirtyCount > 0}>
-          <div class="provider-save-bar"><span class="hint">{props.provider.dirtyCount} unsaved change(s)</span><button class="btn" type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</button><button class="btn btn-primary" type="button" disabled={props.savingProvider} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</button></div>
+          <div class="provider-save-bar"><span class="hint">{invalidProfiles() ? "Fix invalid model context limits before saving." : `${props.provider.dirtyCount} unsaved change(s)`}</span><button class="btn" type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</button><button class="btn btn-primary" type="button" disabled={props.savingProvider || invalidProfiles()} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</button></div>
         </Show>
       </div>
     </SettingsLayout>

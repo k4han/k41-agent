@@ -379,9 +379,10 @@ def test_channel_budget_counts_model_content_instead_of_raw_file_payload():
     assert trim_channel_history(messages, 100) is messages
 
 
-def test_context_limit_prefers_catalog_then_profile_then_fallback(monkeypatch):
+def test_context_limit_prefers_override_then_catalog_then_profile_then_fallback(monkeypatch):
     catalog = SimpleNamespace(models=[SimpleNamespace(id="known", context_window=200_000)])
     monkeypatch.setattr("agent.modules.providers.catalog.get_provider_catalog_entry", lambda provider: catalog)
+    assert resolve_context_window("provider", "known", {"context_window": 32_000, "max_input_tokens": 100_000}) == 32_000
     assert resolve_context_window("provider", "known", {"max_input_tokens": 100_000}) == 200_000
     assert resolve_context_window("provider", "custom", {"max_input_tokens": 64_000}) == 64_000
     assert resolve_context_window("provider", "custom") == 128_000

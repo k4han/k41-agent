@@ -9,6 +9,47 @@
   padding: 20px;
 }
 
+.provider-model-settings {
+  max-width: 36rem;
+}
+
+.provider-model-settings-row {
+  display: flex;
+  gap: 8px;
+}
+
+.provider-model-settings-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.provider-model-settings-id {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.provider-thinking-settings {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.provider-thinking-settings legend {
+  padding-inline: 4px;
+  font-weight: 600;
+}
+
+.provider-model-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  overflow-wrap: anywhere;
+}
+
 .provider-empty-panel {
   padding: 40px 20px;
   text-align: center;

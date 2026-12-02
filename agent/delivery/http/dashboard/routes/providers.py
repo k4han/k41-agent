@@ -31,6 +31,9 @@ from agent.modules.providers import (
     list_provider_model_catalogs,
     verify_provider_connection,
 )
+from agent.modules.providers.context_window import resolve_context_window
+from agent.modules.providers.profiles import get_model_profile, reasoning_metadata
+from agent.modules.providers.repository import resolve_provider_model_source
 
 
 router = APIRouter()
@@ -49,6 +52,32 @@ async def get_dashboard_backends(request: Request) -> dict[str, Any]:
 @router.get("/dashboard-api/providers")
 async def get_dashboard_providers(request: Request) -> dict[str, Any]:
     return await settings_payload(request, include_provider_settings=True)
+
+
+@router.get("/dashboard-api/providers/{provider_name}/model-capabilities")
+async def get_dashboard_model_capabilities(
+    provider_name: str, model: str, request: Request,
+) -> dict[str, Any]:
+    service = get_request_config_service(request)
+    provider_key = normalize_provider_name(provider_name)
+    entry = provider_entries_from_flat_config(service.get_all()).get(provider_key)
+    if entry is None:
+        raise HTTPException(404, f"Provider not found: {provider_name}.")
+    model = model.strip()
+    if not model:
+        raise HTTPException(400, "Model ID is required.")
+    try:
+        provider_type, _ = resolve_provider_model_source(provider_key, entry)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    catalog_id = str(entry.get("catalog_id") or "").strip() or entry["name"]
+    profile = get_model_profile(str(provider_type), model)
+    levels, default = reasoning_metadata(profile)
+    return {
+        "context_window": resolve_context_window(catalog_id, model, profile),
+        "reasoning_effort_levels": levels,
+        "reasoning_effort_default": default,
+    }
 
 
 class VerifyProviderBody(BaseModel):

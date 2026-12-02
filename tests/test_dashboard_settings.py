@@ -209,7 +209,11 @@ def test_model_profile_settings_save_validate_and_clear(make_dashboard_client) -
     service, db_source = _db_config_service("llm: {default_model: ''}")
     client = make_dashboard_client(service)
     key = "llm.providers.custom.model_profiles"
-    profiles = {"custom-model": {"reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "high"}}
+    profiles = {"custom-model": {
+        "context_window": 32_000,
+        "reasoning_effort_levels": ["low", "high"],
+        "reasoning_effort_default": "high",
+    }}
     response = client.put("/settings", json={"values": {key: profiles}})
     assert response.status_code == 200
     assert db_source.get(key) == profiles
@@ -219,6 +223,39 @@ def test_model_profile_settings_save_validate_and_clear(make_dashboard_client) -
     response = client.put(f"/settings/{key}", json={"value": ""})
     assert response.status_code == 200
     assert db_source.get(key) == {}
+
+
+def test_model_capabilities_show_automatic_values_for_unlisted_model(make_dashboard_client, monkeypatch):
+    service, db_source = _db_config_service("""
+        llm:
+          providers:
+            custom-main:
+              type: google
+              enabled: false
+    """)
+    model = "namespace/model+preview"
+    db_source.update_setting("llm.providers.custom-main.model_profiles", {
+        model: {"context_window": 32_000, "reasoning_effort_levels": []},
+    })
+    from agent.modules.providers import profiles
+
+    def automatic_profile(provider_type, model_id):
+        assert provider_type == "google"
+        assert model_id == model
+        return {"max_input_tokens": 64_000, "reasoning_effort_levels": ["low", "high"], "reasoning_effort_default": "high"}
+
+    monkeypatch.setattr(profiles, "_langchain_profile", automatic_profile)
+    client = make_dashboard_client(service)
+    endpoint = "/dashboard-api/providers/custom-main/model-capabilities"
+    result = client.get(endpoint, params={"model": model})
+    assert result.status_code == 200
+    assert result.json() == {
+        "context_window": 64_000,
+        "reasoning_effort_levels": ["low", "high"],
+        "reasoning_effort_default": "high",
+    }
+    assert client.get(endpoint, params={"model": " "}).status_code == 400
+    assert client.get("/dashboard-api/providers/missing/model-capabilities", params={"model": model}).status_code == 404
 
 
 def test_skill_sources_save_all_fields_to_database(make_dashboard_client, tmp_path) -> None:

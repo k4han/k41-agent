@@ -13,7 +13,7 @@ EFFORT_PATTERN = r"^[a-z][a-z0-9_-]{0,63}$"
 
 
 def parse_model_profiles(value: Any) -> dict[str, dict[str, Any]]:
-    """Validate per-model reasoning metadata supplied through runtime settings."""
+    """Validate per-model capability overrides supplied through runtime settings."""
     if value is None or value == "":
         return {}
     if isinstance(value, str):
@@ -26,12 +26,16 @@ def parse_model_profiles(value: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(value, dict):
         raise ValueError("Model profiles must be a JSON object keyed by model ID.")
     result = {}
-    allowed = {"reasoning_effort_levels", "reasoning_effort_default"}
+    allowed = {"context_window", "reasoning_effort_levels", "reasoning_effort_default"}
     for model_id, profile in value.items():
         if not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip() or not isinstance(profile, dict):
             raise ValueError("Each model profile must have a non-empty model ID and an object value.")
         if set(profile) - allowed:
             raise ValueError(f"Unknown model profile fields for {model_id!r}.")
+        if "context_window" in profile:
+            window = profile["context_window"]
+            if type(window) is not int or not 0 < window <= 2**53 - 1:
+                raise ValueError(f"Context window for {model_id!r} must be a positive safe integer.")
         levels = profile.get("reasoning_effort_levels")
         if "reasoning_effort_levels" in profile:
             if not isinstance(levels, list) or any(

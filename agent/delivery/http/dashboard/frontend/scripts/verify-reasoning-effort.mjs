@@ -15,7 +15,8 @@ const executable = process.env.BROWSER_EXECUTABLE || [
 ].find(candidate => fs.existsSync(candidate));
 assert.ok(executable, 'Set BROWSER_EXECUTABLE to run browser checks.');
 
-const provider = { name: 'test', type: 'google', api_key: 'fake-key', default_model: 'model-a', model_profiles: {} };
+const legacyProfiles = { 'model-a': { reasoning_effort_levels: ['low', 'high'], reasoning_effort_default: 'high' } };
+const provider = { name: 'test', type: 'google', api_key: 'fake-key', default_model: 'model-a', model_profiles: JSON.stringify(legacyProfiles) };
 const profiles = {
   'model-a': { reasoning_effort_levels: ['low', 'high'], reasoning_effort_default: 'high' },
   'gpt-6.1-sol': { reasoning_effort_levels: ['low', 'medium', 'high'], reasoning_effort_default: 'high' },
@@ -25,13 +26,20 @@ const profiles = {
   'fixed-model': { reasoning_effort_levels: [], reasoning_effort_default: null },
   'claude-opus-5-5': { reasoning_effort_levels: ['low', 'medium', 'high', 'xhigh', 'max'], reasoning_effort_default: 'medium' },
 };
-const fieldLabels = { type: 'Provider Type', api_key: 'API Key', default_model: 'Default Model', model_profiles: 'Model Reasoning Profiles (JSON)' };
+const testCatalog = () => {
+  const overrides = typeof provider.model_profiles === 'string' ? JSON.parse(provider.model_profiles) : provider.model_profiles;
+  return { provider: 'test', provider_type: 'google', default_model: 'model-a',
+    models: Object.entries(profiles).map(([id, profile]) => ({
+      id, label: id, source: 'config', context_window: 128000, ...profile, ...overrides[id],
+    })) };
+};
+const fieldLabels = { type: 'Provider Type', api_key: 'API Key', default_model: 'Default Model', model_profiles: 'Model Settings' };
 const settingsPayload = () => ({ settings: {}, by_category: {}, settings_sources: {},
   provider_field_order: Object.keys(fieldLabels), default_provider: 'test', default_model: 'model-a',
   provider_rows: [{ name: 'test', type: 'google', enabled: true, ready: true, is_default: true,
     requires_base_url: false, fields: Object.fromEntries(Object.entries(fieldLabels).map(([field, label]) =>
       [field, { key: `llm.providers.test.${field}`, info: { value: provider[field], label, input_type: 'text', source: 'database' } }])) }],
-  providers_catalog: {}, provider_type_options: [],
+  providers_catalog: {}, provider_type_options: [], model_catalogs: [testCatalog()],
 });
 const fixtures = {
   '/dashboard-api/nav-projects': { projects: [], has_more: false, next_cursor: null },
@@ -39,6 +47,10 @@ const fixtures = {
   '/dashboard-api/agents/cards': { cards: [{ name: 'default', display_name: 'Default', provider: 'test', model: 'model-a', valid: true }] },
   '/dashboard-api/sessions': { sessions: [] },
   '/dashboard-api/chat-history': { threads: [], has_more: false },
+  '/dashboard-api/chat-history/model-settings-thread': {
+    thread_id: 'model-settings-thread', title: 'Model Settings', messages: [], agent_name: 'default',
+    provider: 'test', model: 'custom-model',
+  },
   '/dashboard-api/workspace/default': { workspace: null },
   '/dashboard-api/agents/workflows': { workflows: ['react_agent'] },
   '/dashboard-api/agents/tools': { tools: [], tool_groups: [] },
@@ -85,10 +97,12 @@ const server = http.createServer(async (req, res) => {
       res.end('{"status":"success"}'); return;
     }
     if (url.pathname === '/dashboard-api/providers') { res.end(JSON.stringify(settingsPayload())); return; }
+    if (url.pathname === '/dashboard-api/providers/test/model-capabilities') {
+      res.end(JSON.stringify({ context_window: 128000, ...profiles[url.searchParams.get('model')] })); return;
+    }
     if (url.pathname === '/dashboard-api/agents/providers') {
       res.end(JSON.stringify({ provider_names: ['test', '@pool'], default_provider: 'test', default_model: 'model-a',
-        model_catalogs: [{ provider: 'test', provider_type: 'google', default_model: 'model-a',
-          models: Object.entries(profiles).map(([id, profile]) => ({ id, label: id, source: 'config', ...profile, ...provider.model_profiles[id] })) },
+        model_catalogs: [testCatalog(),
           { provider: '@pool', provider_type: 'pool', default_model: '',
             models: ['small', 'large'].map(id => ({ id, label: id, source: 'config', reasoning_effort_levels: [] })) }] })); return;
     }
@@ -182,19 +196,62 @@ try {
     return options;
   };
   await navigate('/settings/providers/llm/test');
-  const textarea = `Array.from(document.querySelectorAll('.setting-row')).find(row => row.textContent.includes('Model Reasoning Profiles'))?.querySelector('textarea')`;
-  await until(() => js(`!!(${textarea})`), 'model profile editor');
-  const saveButton = `Array.from(document.querySelectorAll('button')).find(button => button.textContent.includes('Save changes'))`;
+  const modelInput = '.provider-model-settings input[list]';
+  const contextInput = '.provider-model-settings input[inputmode="numeric"]';
+  const levelInput = '.provider-model-settings input[id$="-level"]';
+  const defaultLevel = 'button[aria-label="Default thinking level"]';
+  const defaultMenu = '[role="listbox"][aria-label="Default thinking level"]';
+  const checkbox = (label) => `Array.from(document.querySelectorAll('.provider-model-checkbox')).find(item => item.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input')`;
+  const button = (label) => `Array.from(document.querySelectorAll('button')).find(item => item.textContent.trim() === ${JSON.stringify(label)})`;
+  const setValue = (selector, value) => js(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const editModel = async (model) => {
+    await setValue(modelInput, model);
+    await js(`${button('Edit model')}.click()`);
+    await until(() => js(`document.querySelector('.provider-model-settings-id')?.textContent === ${JSON.stringify(model)}`), 'model opened');
+  };
+  const saveButton = button('Save changes');
+  await until(() => js(`!!document.querySelector('${contextInput}')`), 'model profile editor');
+  assert.equal(await js(`${checkbox('low')}.checked`), true, 'legacy levels are loaded');
+  assert.equal(await js(`document.querySelector('${defaultLevel}').textContent.trim()`), 'high');
+  await setValue(contextInput, '0');
   assert.equal(await js(`${saveButton}.disabled`), true);
-  const configured = { 'custom-model': { reasoning_effort_levels: ['low', 'medium', 'high', 'max'], reasoning_effort_default: 'max' } };
-  await js(`(() => { const input = ${textarea}; input.value = ${JSON.stringify(JSON.stringify(configured))}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await editModel('namespace/manual-model');
+  assert.equal(await js(`${saveButton}.disabled`), true, 'invalid drafts stay with their model');
+  await js(`${button('Discard draft')}.click()`);
+  await editModel('model-a');
+  assert.equal(await js(`document.querySelector('${contextInput}').value`), '');
+  assert.equal(await js(`${saveButton}?.disabled ?? true`), true);
+  await editModel('custom-model');
+  await until(() => js(`!${checkbox('Customize thinking levels')}.disabled`), 'unknown model manual settings');
+  await setValue(contextInput, '64000');
+  await js(`${checkbox('Customize thinking levels')}.click()`);
+  for (const level of ['low', 'medium', 'high']) await js(`${checkbox(level)}.click()`);
+  await setValue(levelInput, 'extra-high');
+  await js(`${button('Add level')}.click()`);
+  assert.equal(await js(`${checkbox('extra-high')}.checked`), true);
+  await js(`document.querySelector('${defaultLevel}').click()`);
+  await js(`Array.from(document.querySelectorAll('${defaultMenu} [role="option"]')).find(item => item.textContent.trim() === 'extra-high').click()`);
+  await editModel('model-a');
+  await editModel('custom-model');
+  assert.equal(await js(`document.querySelector('${contextInput}').value`), '64000');
+  const configured = { ...legacyProfiles, 'custom-model': {
+    context_window: 64000, reasoning_effort_levels: ['low', 'medium', 'high', 'extra-high'], reasoning_effort_default: 'extra-high',
+  } };
   await js(`${saveButton}.click()`);
   await until(() => js('!!document.querySelector(".dialog-footer")'), 'save confirmation');
   await js(`Array.from(document.querySelectorAll('.dialog-footer button')).find(button => button.textContent.includes('Save')).click()`);
   await until(() => js('!document.querySelector(".dialog-footer")'), 'profiles saved');
   assert.deepEqual(provider.model_profiles, configured);
-  await until(() => js(`${saveButton}.disabled`), 'clean saved settings');
-  assert.deepEqual(await js(`JSON.parse((${textarea}).value)`), configured);
+  await until(() => js(`${saveButton}?.disabled ?? true`), 'clean saved settings');
+  await navigate('/settings/providers/llm/test');
+  await until(() => js(`!!document.querySelector('${modelInput}')`), 'saved model editor reopened');
+  await editModel('custom-model');
+  assert.equal(await js(`document.querySelector('${contextInput}').value`), '64000');
+  assert.equal(await js(`document.querySelector('${defaultLevel}').textContent.trim()`), 'extra-high');
   await navigate('/chat');
   try {
     await until(() => js(`!!document.querySelector('${effortBadge}')`), 'combined model and effort selector');
@@ -217,7 +274,7 @@ try {
     await js(`Array.from(document.querySelectorAll('.select-control-option')).find(option => option.textContent.trim() === ${JSON.stringify(label)}).click()`);
   };
   await choosePermission('Full access');
-  assert.equal(await js('document.querySelector(".permission-mode-picker").textContent.includes("removes approval prompts for K41 tools")'), true);
+  assert.equal(await js('document.querySelector(".permission-mode-picker").title.includes("removes approval prompts for K41 tools")'), true);
   await choosePermission('Ask for approval');
   const openFavoriteMenu = async () => {
     await js('document.querySelector(".model-picker-trigger").click()');
@@ -293,8 +350,8 @@ try {
   await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await chooseEffort('low');
   await selectModel('custom-model');
-  assert.equal(await currentEffort(), 'max');
-  assert.deepEqual(await effortOptions(), ['auto', 'low', 'medium', 'high', 'max']);
+  assert.equal(await currentEffort(), 'extra-high');
+  assert.deepEqual(await effortOptions(), ['auto', 'low', 'medium', 'high', 'extra-high']);
   await selectModel('no-default');
   assert.equal(await currentEffort(), 'auto');
   assert.deepEqual(await effortOptions(), ['auto', 'minimal', 'low', 'high']);
@@ -378,7 +435,7 @@ try {
   assert.equal(sentChat.agent_name, 'legacy-agent');
   await until(() => js(`!!document.querySelector('button[aria-label="Send message"]')`), 'mock chat completed');
   await selectModel('custom-model');
-  assert.equal(await currentEffort(), 'max');
+  assert.equal(await currentEffort(), 'extra-high');
   sentChat = undefined;
   await chooseEffort('low', 'gpt-6.1-sol');
   await js('(() => { const input = document.querySelector(".chat-prompt-input"); input.value = "Test explicit effort"; input.dispatchEvent(new Event("input", { bubbles: true })); })()');
@@ -386,6 +443,13 @@ try {
   await until(() => sentChat !== undefined, 'explicit effort chat request');
   assert.equal(sentChat.reasoning_effort, 'low');
   assert.equal(sentChat.model, 'gpt-6.1-sol');
+  await navigate('/c/model-settings-thread');
+  await until(() => js('document.querySelector(".cw-tokens-value")?.textContent.includes("/ 64K tokens")'), 'saved context limit in chat');
+  sentChat = undefined;
+  await js('(() => { const input = document.querySelector(".chat-prompt-input"); input.value = "Test custom effort"; input.dispatchEvent(new Event("input", { bubbles: true })); })()');
+  await js(`document.querySelector('button[aria-label="Send message"]').click()`);
+  await until(() => sentChat !== undefined, 'custom effort chat request');
+  assert.equal(sentChat.reasoning_effort, 'extra-high');
   await navigate('/settings/agents/effort-agent');
   const agentEffort = 'button[aria-label="Agent reasoning effort"]';
   await until(() => js(`!!document.querySelector('${agentEffort}')`), 'agent card effort editor');

@@ -52,11 +52,11 @@ def test_workflow_effort_precedence(effort, overrides, expected):
     assert kwargs == ({"reasoning_effort": expected} if expected else {})
 
 
-def test_workflow_effort_rejects_unsupported_card_default():
-    agent = _agent()
-    agent.reasoning_effort = "invalid"
+def test_workflow_effort_uses_model_default_after_removing_card_level():
+    resolved = _resolved(profile={"reasoning_effort_levels": ["medium", "high"], "reasoning_effort_default": "medium"})
+    assert get_workflow_reasoning_effort_kwargs(None, _agent(), resolved) == {"reasoning_effort": "medium"}
     with pytest.raises(ValueError, match="Unsupported reasoning effort"):
-        get_workflow_reasoning_effort_kwargs(SimpleNamespace(reasoning_effort=None), agent, _resolved())
+        get_workflow_reasoning_effort_kwargs(SimpleNamespace(reasoning_effort="low"), _agent(), resolved)
 
 
 @pytest.mark.parametrize("provider", ["", "default", "anthropic"])

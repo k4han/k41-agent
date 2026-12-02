@@ -105,6 +105,14 @@ def pool_setup(monkeypatch):
                            sleeps=sleeps, providers=providers, resolutions=resolutions)
 
 
+def test_pool_catalog_uses_member_context_overrides(pool_setup):
+    pool_setup.providers["a"].model_profiles["first"] = {"context_window": 64_000}
+    pool_setup.providers["b"].model_profiles["second"] = {"context_window": 32_000}
+    assert pool_setup.service.catalog().models[0].context_window == 32_000
+    pool_setup.providers["b"].model_profiles.clear()
+    assert pool_setup.service.catalog().models[0].context_window == 64_000
+
+
 @pytest.mark.asyncio
 async def test_priority_retry_cooldown_and_recovery(pool_setup):
     setup = pool_setup
