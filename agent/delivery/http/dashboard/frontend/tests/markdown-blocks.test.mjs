@@ -12,7 +12,11 @@ function fixture() {
   const lexed = [];
   const source = readFileSync(new URL('../src/lib/markdownBlocks.ts', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
   });
   const exports = {};
   const dependencies = {
@@ -22,7 +26,7 @@ function fixture() {
         return target[key];
       },
     }) },
-    dompurify: { default: { sanitize: html => { sanitized.push(html); return html; } } },
+    dompurify: { sanitize: html => { sanitized.push(html); return html; } },
   };
   compileFunction(outputText, ['exports', 'require'])(exports, name => dependencies[name]);
   const update = exports.createMarkdownBlocks();

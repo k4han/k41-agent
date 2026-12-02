@@ -1,9 +1,9 @@
 import {
   Folder,
-  Github,
-  Gitlab,
+  GitFork,
+  GitMerge,
   Database,
-  Slack,
+  MessagesSquare,
   Brain,
   Search,
   Globe,
@@ -22,9 +22,9 @@ import {
 type IconEntry = { pattern: RegExp; icon: LucideIcon; color?: string; opacity?: number };
 
 const SERVER_ICONS: IconEntry[] = [
-  { pattern: /github/i, icon: Github },
-  { pattern: /gitlab/i, icon: Gitlab },
-  { pattern: /slack/i, icon: Slack },
+  { pattern: /github/i, icon: GitFork },
+  { pattern: /gitlab/i, icon: GitMerge },
+  { pattern: /slack/i, icon: MessagesSquare },
   { pattern: /(filesystem|file)/i, icon: Folder },
   { pattern: /(postgres|sqlite)/i, icon: Database },
   { pattern: /(gdrive|google)/i, icon: Cloud },
@@ -69,9 +69,9 @@ const TOOL_ICONS: IconEntry[] = [
 ];
 
 const SERVER_FALLBACK_ICONS: IconEntry[] = [
-  { pattern: /github/i, icon: Github, opacity: 0.7 },
-  { pattern: /gitlab/i, icon: Gitlab, opacity: 0.7 },
-  { pattern: /slack/i, icon: Slack, opacity: 0.7 },
+  { pattern: /github/i, icon: GitFork, opacity: 0.7 },
+  { pattern: /gitlab/i, icon: GitMerge, opacity: 0.7 },
+  { pattern: /slack/i, icon: MessagesSquare, opacity: 0.7 },
   { pattern: /filesystem/i, icon: Folder, opacity: 0.7 },
   { pattern: /(postgres|sqlite)/i, icon: Database, opacity: 0.7 },
 ];

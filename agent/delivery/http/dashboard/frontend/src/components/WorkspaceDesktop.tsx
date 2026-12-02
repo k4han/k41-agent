@@ -6,7 +6,7 @@ import { errorText } from "@/lib/instabox";
 import "@/styles/workspace-desktop.css";
 
 type ConnectionState = "idle" | "starting" | "connecting" | "connected" | "closed";
-type RfbInstance = import("@novnc/novnc/lib/rfb").default;
+type RfbInstance = import("@novnc/novnc").default;
 
 const HEARTBEAT_MS = 10_000;
 const READY_TIMEOUT_MS = 20_000;
@@ -112,7 +112,7 @@ export function WorkspaceDesktop(props: { backend: string; locator: string; acti
       setConnection("connecting");
       const [{ ticket }, module] = await Promise.all([
         computerApi.viewerTicket(backend, locator),
-        import("@novnc/novnc/lib/rfb"),
+        import("@novnc/novnc"),
       ]);
       if (current !== session) return;
       const socket = await openViewerSocket(ticket);

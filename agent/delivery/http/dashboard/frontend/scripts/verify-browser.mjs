@@ -417,7 +417,7 @@ try {
   await js(`document.querySelector('[aria-label="New tab"]').click()`);
   await js('[...document.querySelectorAll(".workspace-plus-menu [role=menuitem]")].find(item => item.textContent.includes("Browser")).click()');
   await until(() => js('document.querySelector(".browser-keyboard")?.disabled === false'), 'restore Browser from New tab menu');
-  await js(`document.querySelector('[aria-label="Close workspace explorer"]').click()`);
+  await js(`document.querySelector('[aria-label="Collapse workspace"]').click()`);
   assert.equal(await js('document.querySelector(".chat-prompt-input").disabled'), true, 'closing the browser panel must keep the pending handoff locked');
   await call('Page.reload');
   await until(() => js('document.querySelector(".browser-screen:not([hidden]) canvas")?.width === 1280'), 'pending handoff restored after reload');
@@ -494,7 +494,7 @@ try {
   holdBrowserStatus = true;
   await js('window.dispatchEvent(new CustomEvent("k41:thread-stop-running", { detail: { threadId: "browser-test" } }))');
   await until(() => typeof releaseBrowserStatus === 'function', 'capture a status poll before the next handoff');
-  await js(`document.querySelector('[aria-label="Close workspace explorer"]').click()`);
+  await js(`document.querySelector('[aria-label="Collapse workspace"]').click()`);
   await js('document.querySelector(".chat-prompt-input").focus()');
   await call('Input.insertText', { text: 'Start another browser task' });
   await js('[...document.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === "Send message").click()');
@@ -735,7 +735,7 @@ try {
   await js(`document.querySelector('[aria-label="Login profiles"][aria-expanded="false"]')?.click()`);
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   const loadsBeforeThreadChange = profileLoads;
-  await js('[...document.querySelectorAll("a")].find(link => link.getAttribute("href") === "/chat").click()');
+  await js(`document.querySelector('button[aria-label="New chat"]').click()`);
   await until(() => js('location.pathname === "/chat" && !document.querySelector(".browser-panel")'), 'new chat does not inherit the previous Browser tab');
   assert.equal(profileLoads, loadsBeforeThreadChange, 'new conversations do not load hidden profile settings');
   assert.equal(await browserShortcut(), false, 'new conversations have no browser shortcut');

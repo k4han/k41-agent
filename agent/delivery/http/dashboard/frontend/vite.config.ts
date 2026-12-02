@@ -20,22 +20,14 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     chunkSizeWarningLimit: 700,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) {
-            return undefined;
-          }
-          if (id.includes("solid-js") || id.includes("@solidjs/router")) {
-            return "solid";
-          }
-          if (id.includes("marked") || id.includes("dompurify")) {
-            return "markdown";
-          }
-          if (id.includes("diff2html")) {
-            return "diff-view";
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            { name: "solid", test: /node_modules\/(?:solid-js|@solidjs\/router)\// },
+            { name: "markdown", test: /node_modules\/(?:marked|dompurify)\// },
+            { name: "diff-view", test: /node_modules\/diff2html\// },
+          ],
         },
       },
     },

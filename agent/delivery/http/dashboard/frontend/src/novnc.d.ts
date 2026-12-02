@@ -1,4 +1,4 @@
-declare module "@novnc/novnc/lib/rfb" {
+declare module "@novnc/novnc" {
   type RfbChannel = WebSocket | string;
 
   export type RfbOptions = {
