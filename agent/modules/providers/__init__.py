@@ -15,8 +15,8 @@ from agent.modules.providers.chatgpt.factory import ChatGPTFactory
 from agent.modules.providers.chatgpt.storage import ChatGPTCredentialStore
 from agent.modules.providers.chatgpt.transfer import ChatGPTSessionTransfer
 from agent.modules.providers.provider import ProviderConfig, ProviderType
-from agent.modules.providers.profiles import EFFORT_PATTERN, parse_model_profiles
-from agent.modules.providers.context_window import DEFAULT_CONTEXT_WINDOW
+from agent.modules.providers.profiles import EFFORT_PATTERN, get_model_profile, parse_model_profiles, reasoning_metadata
+from agent.modules.providers.context_window import DEFAULT_CONTEXT_WINDOW, resolve_context_window
 from agent.modules.providers.context_budget import model_input_budget, model_response_reserve
 from agent.modules.providers.pool_errors import classify_pool_failure
 from agent.modules.providers.model_pools import (
@@ -34,7 +34,7 @@ from agent.modules.providers.model_pools import (
     should_propagate_pool_error,
     validate_pool_effort,
 )
-from agent.modules.providers.repository import ConfigProviderRepository
+from agent.modules.providers.repository import ConfigProviderRepository, resolve_provider_model_source
 from agent.modules.providers.service import ProviderService
 from agent.modules.providers.internal_loader import load_internal_providers
 from agent.modules.providers.resolve_chat_model import (
@@ -170,6 +170,10 @@ __all__ = [
     "model_input_budget",
     "model_response_reserve",
     "parse_model_profiles",
+    "get_model_profile",
+    "reasoning_metadata",
+    "resolve_context_window",
+    "resolve_provider_model_source",
     "AnthropicFactory",
     "ChatGPTAuthError",
     "ChatGPTAuthManager",

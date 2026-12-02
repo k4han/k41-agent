@@ -37,7 +37,7 @@ from agent.modules.workspaces import (
     resolve_workspace_ref,
     get_workspace_backend_registry,
 )
-from agent.modules.workspaces.markdown_commands import list_workspace_commands
+from agent.modules.workspaces import list_workspace_commands
 
 
 router = APIRouter()

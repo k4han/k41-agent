@@ -92,7 +92,7 @@ def get_system_default_variables(working_dir: str = "", workspace: str = "") -> 
 
 async def get_run_project_instructions(context, *, thread_id: str | None = None) -> str:
     """Share the workspace instruction snapshot across the model calls in a run."""
-    from agent.modules.projects.resources import project_instructions_context
+    from agent.modules.projects import project_instructions_context
 
     if getattr(context, "project_instructions", None) is None:
         context.project_instructions = await project_instructions_context(context.get_workspace(), thread_id=thread_id)

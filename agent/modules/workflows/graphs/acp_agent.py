@@ -47,8 +47,7 @@ from agent.modules.tools import coding_message_for_model
 from agent.modules.tools import AcpPermissionResume, PermissionResume
 from agent.modules.tools import RunTools
 from agent.modules.tools import get_thread_id
-from agent.modules.tools.permissions import get_permissions
-from agent.modules.tools.permissions.models import offered_decision
+from agent.modules.tools import get_permissions, offered_decision
 from agent.modules.workflows.checkpoint import get_checkpointer
 from agent.modules.workflows.constants import ACP_AGENT_GRAPH_TYPE
 from agent.modules.workflows.nodes.tool import tool_node

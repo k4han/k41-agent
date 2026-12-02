@@ -25,7 +25,7 @@ from agent.delivery.cli.runtime import CLIRuntime
 from agent.delivery.cli.session import CLISession
 from agent.delivery.cli.tool_summary import format_tool_group_summary
 from agent.modules.agent_runtime import run_agent_stream
-from agent.modules.workspaces.markdown_commands import parse_workspace_command
+from agent.modules.workspaces import parse_workspace_command
 from agent.shared.infrastructure.errors import WorkspaceCommandError
 
 logger = logging.getLogger(__name__)

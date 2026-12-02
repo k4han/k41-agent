@@ -286,8 +286,7 @@ class AcpTurn:
         self._notify()
 
     def _native_policy(self, tool_call):
-        from agent.modules.tools.permissions.engine import Permissions, operation_policy
-        from agent.modules.tools.permissions.risk import acp_operations, acp_shell_binding
+        from agent.modules.tools import Permissions, acp_operations, acp_shell_binding, operation_policy
         with self._lock:
             context, grants = self.permission_context, self.native_grants
         if context is None:
@@ -430,9 +429,7 @@ class AcpTurn:
         return True
 
     def _save_native_grant(self, key, action, resource) -> bool:
-        from agent.modules.tools.permissions import get_permissions
-        from agent.modules.tools.runtime.contracts import CodingError
-        from agent.modules.tools.runtime.storage import atomic_json
+        from agent.modules.tools import CodingError, atomic_json, get_permissions
 
         try:
             path = get_permissions().grant_path(self.permission_context, key)

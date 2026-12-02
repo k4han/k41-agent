@@ -36,7 +36,7 @@ class WorkspacePackageIO:
         projects = get_project_workspace_service()
         binding = await projects.find_binding(self.ref, thread_id=self.thread_id)
         if self.inspection:
-            from agent.modules.workspaces.host_mirror import workspace_is_running
+            from agent.modules.workspaces import workspace_is_running
 
             if op not in _READ_OPERATIONS:
                 raise ValueError("Workspace inspection supports read operations only.")

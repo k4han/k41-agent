@@ -32,6 +32,7 @@ from agent.modules.workflows.prompt_builders import (
     replace_known_prompt_placeholders,
     resolve_prompt_variables,
 )
+from agent.modules.workflows.message_history import project_workspace_command, remember_workspace_command
 
 
 logger = logging.getLogger(__name__)
@@ -240,4 +241,6 @@ __all__ = [
     "get_system_default_variables",
     "replace_known_prompt_placeholders",
     "resolve_prompt_variables",
+    "project_workspace_command",
+    "remember_workspace_command",
 ]

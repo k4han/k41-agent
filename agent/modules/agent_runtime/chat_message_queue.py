@@ -12,7 +12,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from langgraph.config import get_stream_writer
 
 from agent.modules.agent_runtime.input_messages import DEFAULT_ATTACHMENT_PROMPT
-from agent.modules.tools.permissions.modes import PermissionMode
+from agent.modules.tools import PermissionMode
 from agent.modules.workflows import REACT_AGENT_GRAPH_TYPE
 from agent.shared.infrastructure.errors import WorkspaceCommandError
 
@@ -255,7 +255,7 @@ class ChatQueueTurn:
             return []
 
         from agent.modules.agent_runtime.runner import _ingest_attachments_to_sandbox, _make_user_message
-        from agent.modules.workspaces.markdown_commands import expand_workspace_command
+        from agent.modules.workspaces import expand_workspace_command
 
         self._claim(pending)
         messages = []

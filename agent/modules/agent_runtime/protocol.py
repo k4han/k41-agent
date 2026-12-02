@@ -16,7 +16,7 @@ from langgraph.stream import CustomTransformer, ProtocolEvent
 from langgraph.errors import GraphDrained
 
 from agent.shared.infrastructure.parsing import extract_message_thinking
-from agent.modules.workflows.message_history import remember_workspace_command
+from agent.modules.workflows import remember_workspace_command
 
 
 def _encode_stream_data(value: Any) -> Any:

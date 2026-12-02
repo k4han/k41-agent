@@ -157,4 +157,8 @@ __all__ = [
     "get_builtin_tool_config_schemas",
     "serialize_tool_config_schemas",
     "computer_tool_names",
+    "acp_shell_binding",
+    "get_permissions",
+    "offered_decision",
+    "operation_policy",
 ]

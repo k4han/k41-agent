@@ -27,13 +27,14 @@ from agent.delivery.http.dashboard.routes.helpers.settings import (
     update_config_settings,
 )
 from agent.modules.providers import (
+    get_model_profile,
     list_provider_model_catalog,
     list_provider_model_catalogs,
+    reasoning_metadata,
+    resolve_context_window,
+    resolve_provider_model_source,
     verify_provider_connection,
 )
-from agent.modules.providers.context_window import resolve_context_window
-from agent.modules.providers.profiles import get_model_profile, reasoning_metadata
-from agent.modules.providers.repository import resolve_provider_model_source
 
 
 router = APIRouter()

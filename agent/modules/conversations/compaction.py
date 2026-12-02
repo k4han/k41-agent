@@ -59,7 +59,7 @@ from agent.modules.workflows import (
     make_run_config,
     normalize_messages_for_chat_model,
 )
-from agent.modules.workflows.message_history import project_workspace_command
+from agent.modules.workflows import project_workspace_command
 from agent.shared.config import get_config_service
 from agent.shared.infrastructure.db.base import utcnow
 from agent.shared.infrastructure.parsing import extract_final_text_content

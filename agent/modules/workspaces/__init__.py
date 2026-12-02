@@ -361,6 +361,9 @@ def __getattr__(name):
         "validate_host_names": "host_mirror",
         "mirror_summary": "host_mirror",
         "workspace_is_running": "host_mirror",
+        "expand_workspace_command": "markdown_commands",
+        "list_workspace_commands": "markdown_commands",
+        "parse_workspace_command": "markdown_commands",
         "temp_workspace_root": "service",
     }
     if name not in modules:
@@ -386,5 +389,8 @@ __all__ += [
     "validate_host_names",
     "mirror_summary",
     "workspace_is_running",
+    "expand_workspace_command",
+    "list_workspace_commands",
+    "parse_workspace_command",
     "temp_workspace_root",
 ]

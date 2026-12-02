@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 from agent.modules.providers import get_chat_model_selection, get_reasoning_effort_kwargs
-from agent.modules.providers.profiles import get_model_profile, reasoning_metadata
+from agent.modules.providers import get_model_profile, reasoning_metadata
 
 if TYPE_CHECKING:
     from agent.modules.agents import AgentConfig

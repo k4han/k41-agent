@@ -53,7 +53,7 @@ from agent.modules.workflows import (
 )
 from agent.modules.usage import attach_usage_context, build_usage_context
 from agent.modules.usage import load_usage_context
-from agent.modules.workflows.message_history import remember_workspace_command
+from agent.modules.workflows import remember_workspace_command
 from agent.modules.tools import (
     ASK_USER_INTERRUPT_TYPE,
     ASK_USER_TOOL_NAME,
@@ -990,7 +990,7 @@ def _allow_pending_control_resume(config, snapshot) -> None:
 
 def _tool_permission_resume(thread_id, snapshot, approval):
     """Address the current interrupt and preserve its reply across node replays."""
-    from agent.modules.tools.permissions import get_permissions
+    from agent.modules.tools import get_permissions
 
     pending_requests = []
     for pending in getattr(snapshot, "interrupts", ()):
@@ -1510,7 +1510,7 @@ async def run_agent_stream(
     rendered_command = None
     if workspace_command_mode and not resume and _execution is None:
         if resolved_workflow != ACP_AGENT_GRAPH_TYPE:
-            from agent.modules.workspaces.markdown_commands import expand_workspace_command
+            from agent.modules.workspaces import expand_workspace_command
 
             try:
                 rendered_command = await expand_workspace_command(
@@ -1894,7 +1894,7 @@ async def run_agent_edit_stream(
     )
     rendered_command = None
     if workspace_command_mode == "dashboard":
-        from agent.modules.workspaces.markdown_commands import expand_workspace_command
+        from agent.modules.workspaces import expand_workspace_command
 
         rendered_command = await expand_workspace_command(
             edited_text, workspace if workspace is not None else working_dir, thread_id=thread_id,

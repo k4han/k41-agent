@@ -33,23 +33,26 @@ _EXPORT_GROUPS = {
     "permissions.batch": (
         'prepare_permissions',
     ),
+    "permissions": (
+        'get_permissions',
+    ),
     "permissions.authorization": (
         'permission_execution',
     ),
     "permissions.engine": (
-        'Permissions', 'evaluate',
+        'Permissions', 'evaluate', 'operation_policy',
     ),
     "permissions.events": (
         'pending_permission_requests', 'permission_request_event',
     ),
     "permissions.models": (
-        'AcpPermissionResume', 'PermissionResume',
+        'AcpPermissionResume', 'PermissionResume', 'offered_decision',
     ),
     "permissions.modes": (
         'PermissionMode', 'resolve_mode',
     ),
     "permissions.risk": (
-        'RiskLevel', 'acp_operations', 'classify_acp_tool_call',
+        'RiskLevel', 'acp_operations', 'acp_shell_binding', 'classify_acp_tool_call',
     ),
     "runtime.context": (
         'ToolContext', 'get_thread_id', ('get_runtime_context_value', 'get_context_value'),
