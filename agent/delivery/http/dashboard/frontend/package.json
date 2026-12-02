@@ -26,6 +26,7 @@
     "test:workspace-preview": "node --test tests/workspace-preview.test.mjs",
     "test:workspace-refresh": "node --conditions=browser --test tests/workspace-refresh.test.mjs",
     "test:workspace-chat": "node scripts/verify-workspace-chat.mjs",
+    "test:workspace-draft": "node scripts/verify-workspace-chat.mjs --draft-only",
     "test:workspace-polling": "node scripts/verify-workspace-chat.mjs --workspace-only",
     "test:runtime-switch": "node scripts/verify-workspace-chat.mjs --runtime-only",
     "test:chat-resume": "node scripts/verify-chat-resume.mjs",

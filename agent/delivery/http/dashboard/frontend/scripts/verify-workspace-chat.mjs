@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const staticRoot = fileURLToPath(new URL('../../static/', import.meta.url));
+const draftOnly = process.argv.includes('--draft-only');
 const executable = process.env.BROWSER_EXECUTABLE || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -20,6 +21,9 @@ assert.ok(fs.existsSync(path.join(staticRoot, 'index.html')), 'Run pnpm build be
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'k41-workspace-chat-'));
 const filePath = path.join(root, 'source.txt');
 fs.writeFileSync(filePath, 'initial content');
+const repositoryRoot = draftOnly ? fs.mkdtempSync(path.join(os.tmpdir(), 'k41-workspace-chat-repository-')) : null;
+const repositoryFile = 'repository-source.txt';
+if (repositoryRoot) fs.writeFileSync(path.join(repositoryRoot, repositoryFile), 'repository content');
 const workspace = { backend: 'local', locator: root, metadata: {} };
 const requests = [];
 const sentMessages = [];
@@ -208,25 +212,36 @@ const server = http.createServer(async (req, res) => {
       const selection = JSON.parse(body);
       workspaceResolutions.push(selection);
       const backend = selection.backend || selection.workspace?.backend || 'local';
-      return reply({ workspace: { execution: {
+      const isDraftRepository = Boolean(repositoryRoot && selection.kind === 'github' && selection.repository_id === 42);
+      const execution = {
         backend,
-        locator: selection.workspace?.locator || (backend === 'local' ? root : 'composer-sandbox'),
+        locator: isDraftRepository ? repositoryRoot : selection.workspace?.locator || (backend === 'local' ? root : 'composer-sandbox'),
         label: selection.kind === 'github' ? 'team/composer-project' : 'Composer project',
         metadata: selection.kind === 'github' ? { source: 'github', repository_id: 42, repository_full_name: 'team/composer-project' } : {},
-      } } });
+      };
+      return reply({ workspace: isDraftRepository
+        ? { ...runtimePayload.workspace, scope: { ...runtimePayload.workspace.scope, label: execution.label }, execution }
+        : { execution } });
     }
     if (fixtures[url.pathname]) return reply(fixtures[url.pathname]);
     if (url.pathname.startsWith('/dashboard-api/workspace/')) {
-      if (runtimeScenario && url.searchParams.get('locator') !== root) {
+      const locator = url.searchParams.get('locator');
+      if (runtimeScenario && locator !== root) {
         if (url.pathname.endsWith('/tree')) return reply({ root: '/workspace', path: '/workspace', entries: [], truncated: false });
         if (url.pathname.endsWith('/changes')) return reply({ root: '/workspace', is_git_repo: false, changes: [] });
         return reply({ root: '/workspace', path: '/workspace/source.txt', content: fs.readFileSync(filePath, 'utf8'), size: fs.statSync(filePath).size, mime_type: 'text/plain' });
       }
-      requests.push({ kind: url.pathname.split('/').pop(), path: url.searchParams.get('path') });
-      assert.equal(url.searchParams.get('locator'), root);
-      if (url.pathname.endsWith('/tree')) return reply({ root, path: root, entries: fs.readdirSync(root).map(name => ({ name, path: path.join(root, name), kind: 'file', size: fs.statSync(path.join(root, name)).size, modified_at: 1 })), truncated: false });
-      if (url.pathname.endsWith('/changes')) return reply({ root, is_git_repo: false, changes: [], message: 'Workspace is not a Git repository.' });
-      if (url.pathname.endsWith('/file')) return reply({ root, path: filePath, content: fs.readFileSync(filePath, 'utf8'), mime_type: 'text/plain', size: fs.statSync(filePath).size, binary: false, truncated: false, message: '' });
+      requests.push({
+        kind: url.pathname.split('/').pop(), path: url.searchParams.get('path'),
+        backend: url.searchParams.get('backend'), locator,
+      });
+      assert.ok(locator === root || (repositoryRoot && locator === repositoryRoot));
+      if (url.pathname.endsWith('/tree')) return reply({ root: locator, path: locator, entries: fs.readdirSync(locator).map(name => ({ name, path: path.join(locator, name), kind: 'file', size: fs.statSync(path.join(locator, name)).size, modified_at: 1 })), truncated: false });
+      if (url.pathname.endsWith('/changes')) return reply({ root: locator, is_git_repo: false, changes: [], message: 'Workspace is not a Git repository.' });
+      if (url.pathname.endsWith('/file')) {
+        const fixtureFile = locator === repositoryRoot ? path.join(locator, repositoryFile) : filePath;
+        return reply({ root: locator, path: fixtureFile, content: fs.readFileSync(fixtureFile, 'utf8'), mime_type: 'text/plain', size: fs.statSync(fixtureFile).size, binary: false, truncated: false, message: '' });
+      }
     }
     return reply({ tools: [], agents: [], sessions: [], threads: [], packages: [], settings: {}, by_category: {}, backends: [], providers: [], current_version: 'test' });
   }
@@ -352,6 +367,27 @@ try {
     await until(() => sentMessages.length === count + 1, 'composer message sent');
     await until(() => js(`!!document.querySelector('button[aria-label="Send message"]')`), 'composer stream completed');
   };
+  if (draftOnly) {
+    await openPicker();
+    await source('GitHub');
+    await until(() => js('!!document.querySelector(".workspace-item-card")'), 'GitHub repository list');
+    await click('.workspace-item-card');
+    assert.equal(await js('document.querySelector(".composer-workspace-label").textContent'), 'team/composer-project');
+    assert.match(await js('document.querySelector(".composer-workspace-backend").textContent'), /Local/);
+    await escape();
+    await click('button[aria-label="Open workspace"]');
+    await until(() => workspaceResolutions.some(request => request.repository_id === 42), 'resolve the selected project before sending a message');
+    await until(() => requests.some(request => request.kind === 'tree' && request.backend === 'local' && request.locator === repositoryRoot), 'load the selected project tree before sending a message');
+    await until(() => js(`[...document.querySelectorAll('.workspace-tree-row')].some(row => row.textContent.includes(${JSON.stringify(repositoryFile)}))`), 'render the selected project file before sending a message');
+    assert.equal(sentMessages.length, 0);
+    await send('Use the selected workspace');
+    assert.equal(sentMessages[0].workspace.project_id, 41);
+    assert.equal(sentMessages[0].workspace.execution.locator, repositoryRoot);
+    assert.equal(sentMessages[0].workspace.execution.backend, 'local');
+    assert.equal(workspaceResolutions.length, 1, 'sending must reuse the resolved project workspace');
+    assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
+    console.log('PASS: selecting a GitHub project loads its workspace before the first message.');
+  } else {
   if (!process.argv.includes('--runtime-only')) {
   if (!process.argv.includes('--workspace-only')) {
   for (const dark of [false, true]) {
@@ -1145,6 +1181,7 @@ try {
   console.log(process.argv.includes('--runtime-only')
     ? 'PASS: shared workspace backend switching, progress, preserved history, reload, and busy workspace errors.'
     : 'PASS: production Chat workspace updates and shared backend switching.');
+  }
 } finally {
   chatResponse?.end();
   if (call && ws?.readyState === WebSocket.OPEN) await Promise.race([call('Browser.close'), delay(2000)]).catch(() => {});
@@ -1152,7 +1189,7 @@ try {
   browser.kill();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
-  for (const directory of [profile, root]) {
+  for (const directory of [profile, root, repositoryRoot].filter(Boolean)) {
     const resolved = path.resolve(directory);
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
     assert.ok(path.basename(resolved).startsWith('k41-workspace-chat-'));

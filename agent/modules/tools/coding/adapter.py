@@ -23,7 +23,16 @@ SCHEMAS = {"bash": ExecInput, "read_process_output": ProcessReadInput,
            "read": ReadInput, "list_dir": ListInput, "edit": EditInput,
            "write": WriteInput, "glob": GlobInput, "grep": GrepInput}
 DESCRIPTIONS = {
-    "bash": "Run an isolated workspace shell command using the configured shell. Despite the tool name, Windows normally uses PowerShell: use the shell syntax reported in context, and do not assume POSIX commands such as head exist. Specify workdir explicitly; cwd and environment changes do not persist. Activated skills provide K41_SKILL_* environment variables and K41_WORKSPACE_ROOT. Long commands return process_id; observe with read_process_output. timeout_seconds kills the process tree; yield_time_ms only limits the initial wait. Use dedicated file tools for reading/searching/editing.",
+    "bash": (
+        "Run an isolated workspace shell command using the shell reported in context. "
+        "Windows normally uses PowerShell. Specify workdir explicitly because directory and environment changes "
+        "end with each call. Use dedicated file tools for reading, searching, and editing. "
+        "Run each verification command directly in its own tool call, without piping its output through filters. "
+        "If the result is still running, use read_process_output with its process_id and cursor until it finishes. "
+        "Start a dependent step only after the check exits with code 0. "
+        "timeout_seconds limits the process tree lifetime. yield_time_ms only limits the initial wait. "
+        "Activated skills provide K41_SKILL_* environment variables and K41_WORKSPACE_ROOT."
+    ),
     "read_process_output": "Observe a workspace process using its explicit byte cursor. Returns next cursor, state and exit code; no implicit output consumption.",
     "write_process_input": "Send exact stdin text to an owned workspace process. Include newline explicitly when required. Returns process state and new output.",
     "stop_process": "Stop an owned workspace process and its descendants; wait for bounded pipe cleanup.",

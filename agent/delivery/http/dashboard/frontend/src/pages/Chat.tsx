@@ -106,6 +106,7 @@ import { attachAsyncTaskActivities, missingAsyncTasks } from "@/lib/asyncSubagen
 import { useWorkspaceExplorer } from "@/lib/useWorkspaceExplorer";
 import { useBrowserSession } from "@/lib/useBrowserSession";
 import { useWorkspaceRuntime } from "@/lib/useWorkspaceRuntime";
+import { singleFlight } from "@/lib/workspaceRefresh";
 import { fetchCatalog, getBackendDisplayName, isBackendEnabled } from "@/lib/catalogStore";
 import { useChatAttachments } from "@/lib/useChatAttachments";
 import { useChatMessageQueue, type QueuedMessage } from "@/lib/useChatMessageQueue";
@@ -684,12 +685,12 @@ export function ChatPage() {
     setWorkspaceRef(value);
   };
 
-  const setWorkspaceDraft = (selection: WorkspaceSelectionDraft) => {
+  const setWorkspaceDraft = (selection: WorkspaceSelectionDraft) => batch(() => {
     setWorkspaceBinding(null);
-    setWorkspaceSelection(selection);
     setWorkspaceRef(null);
     setWorkingDir(workspaceSelectionLocator(selection));
-  };
+    setWorkspaceSelection(selection);
+  });
 
   const draftProjectId = () => !currentThreadId() ? location.state?.projectId ?? undefined : undefined;
   const workspaceRuntime = useWorkspaceRuntime(currentThreadId, setWorkspace, draftProjectId, explorer.open);
@@ -739,7 +740,8 @@ export function ChatPage() {
     };
   };
 
-  const resolveWorkspaceForSend = async (isCurrent: () => boolean): Promise<WorkspaceRef | null> => {
+  const workspaceResolveRequests = new Map<string, Promise<WorkspaceResolvePayload>>();
+  const resolveChatWorkspace = async (isCurrent: () => boolean): Promise<WorkspaceRef | null> => {
     if (currentThreadId()) {
       const latest = await workspaceRuntime.refresh();
       if (!isCurrent()) return null;
@@ -776,9 +778,8 @@ export function ChatPage() {
       return null;
     }
 
-    const response = await postJson<WorkspaceResolvePayload>(
-      "/dashboard-api/workspace/resolve",
-      payload,
+    const response = await singleFlight(workspaceResolveRequests, JSON.stringify(payload), () =>
+      postJson<WorkspaceResolvePayload>("/dashboard-api/workspace/resolve", payload),
     );
     const execution = workspaceExecution(response.workspace);
     if (!execution) {
@@ -790,6 +791,16 @@ export function ChatPage() {
     }
     return execution;
   };
+
+  createEffect(on([explorer.open, currentThreadId, workspaceSelection], ([open, threadId, selection]) => {
+    if (!open || threadId || selection?.source !== "github" || !workspaceSelectionReady(selection)) return;
+    const isCurrent = () => !isUnmounting && !currentThreadId() && workspaceSelection() === selection;
+    void resolveChatWorkspace(isCurrent).catch((err) => {
+      if (isCurrent() && explorer.open()) {
+        showToast(err instanceof Error ? err.message : "Failed to open workspace.", "error");
+      }
+    });
+  }));
 
   const loadDefaultWorkspace = async () => {
     try {
@@ -1463,7 +1474,7 @@ export function ChatPage() {
     try {
       const resolvedWorkspace = resume
         ? streamThreadIdRef.workspace
-        : await resolveWorkspaceForSend(() => !isUnmounting && currentStreamThreadId() === streamThreadIdRef.id);
+        : await resolveChatWorkspace(() => !isUnmounting && currentStreamThreadId() === streamThreadIdRef.id);
       abortController.signal.throwIfAborted();
       streamThreadIdRef.workspace = resolvedWorkspace;
       if (resolvedWorkspace) payload.workspace = workspaceBinding() || resolvedWorkspace;
