@@ -84,8 +84,11 @@ Bridged tools run inside K41 and can use its configured connections.
 
 Bridged K41 tools use the shared permission engine. ACP permission requests for the
 `k41` MCP server receive allow-once; K41 checks the actual invocation arguments.
-Conversation grants apply to exact operations and arguments. Native AGY tool requests
-also pass through K41's ACP permission handling.
+Conversation grants can cover exact operations, eligible named K41 tools, or
+supported Git command families. Native AGY tool requests also pass through K41's
+ACP permission handling. The same Git families are available when K41 can identify
+the native command and its working directory. K41 keeps those grants and answers
+the provider with `allow_once` for each matching call.
 
 Use card-level `permission_mode`: `ask`, `auto`, `full_access`, or explicit `null`
 to inherit the global setting. Deny rules and hard blocks remain enforced. Channels

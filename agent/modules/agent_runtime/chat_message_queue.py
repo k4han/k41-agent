@@ -12,6 +12,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from langgraph.config import get_stream_writer
 
 from agent.modules.agent_runtime.input_messages import DEFAULT_ATTACHMENT_PROMPT
+from agent.modules.tools.permissions.modes import PermissionMode
 from agent.modules.workflows import REACT_AGENT_GRAPH_TYPE
 from agent.shared.infrastructure.errors import WorkspaceCommandError
 
@@ -37,6 +38,12 @@ class QueuedChatMessage:
     priority: bool = False
     sending: bool = False
     error: str | None = None
+    permission_mode: PermissionMode | None = None
+
+    def run_options(self, options: dict[str, Any]) -> dict[str, Any]:
+        if self.permission_mode is None:
+            return options
+        return {**options, "permission_mode": self.permission_mode}
 
     @property
     def message_id(self) -> str:
@@ -241,7 +248,9 @@ class ChatQueueTurn:
         queue = self.queue
         if thread_id != queue.thread_id or queue.paused or not queue.can_insert:
             return []
-        pending = [entry for entry in queue.messages.values() if entry.priority and not entry.sending]
+        running_mode = (queue.run_options or {}).get("permission_mode")
+        pending = [entry for entry in queue.messages.values() if entry.priority and not entry.sending
+                   and entry.permission_mode in (None, running_mode)]
         if not pending:
             return []
 

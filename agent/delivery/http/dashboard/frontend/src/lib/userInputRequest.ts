@@ -1,5 +1,13 @@
 export const ASK_USER_TOOL_NAME = "ask_user";
 export const USER_INPUT_REQUEST_TYPE = "user_input_request";
+export const TOOL_PERMISSION_QUESTION_PREFIX = "permission:";
+
+const permissionDecisions = ["allow_once", "allow_thread", "allow_command_family", "allow_tool", "deny"] as const;
+export type PermissionDecision = (typeof permissionDecisions)[number];
+
+export function isPermissionDecision(value: string | undefined): value is PermissionDecision {
+  return permissionDecisions.some((decision) => decision === value);
+}
 
 export type UserQuestionOption = {
   id: string;

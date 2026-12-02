@@ -4,6 +4,7 @@ import { PlanReviewView, createTranscriptUserInputRequest } from "@/components/T
 import { UserInputRequestCard, type UserInputRequestSubmitPayload } from "@/components/UserInputRequestCard";
 import { asyncInputRequest, liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
 import { fetchAgentCards } from "@/lib/agents";
+import { TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 
 export function AsyncTaskControls(props: {
   task: AsyncTask | undefined;
@@ -23,8 +24,8 @@ export function AsyncTaskControls(props: {
     run_id: props.task?.run_id, interrupt_id: interruptId, payload,
   });
   const answer = (interruptId: string, payload: UserInputRequestSubmitPayload) => {
-    const permission = payload.answers.find((item) => item.question_id.startsWith("permission:"));
-    void resume(interruptId, permission ? { action: "permission", request_id: permission.question_id.slice(11),
+    const permission = payload.answers.find((item) => item.question_id.startsWith(TOOL_PERMISSION_QUESTION_PREFIX));
+    void resume(interruptId, permission ? { action: "permission", request_id: permission.question_id.slice(TOOL_PERMISSION_QUESTION_PREFIX.length),
       decision: permission.selected_option_ids[0] } : { action: "answer", answers: payload.answers, summary: payload.summary });
   };
   const update = async () => {

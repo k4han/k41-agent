@@ -148,8 +148,18 @@ try {
   };
   const continueButton = `document.querySelector('button[aria-label="Continue response"]')`;
   const clickContinue = () => js(`${continueButton}.click()`);
+  const permissionButton = `document.querySelector('button[aria-label="Permission mode"]')`;
+  async function choosePermissionMode(mode) {
+    await until(() => js(`${permissionButton}?.disabled === false`), 'permission mode picker enabled');
+    await js(`${permissionButton}.click()`);
+    const option = `document.querySelector('[role="listbox"][aria-label="Permission mode"] [data-value="${mode}"]')`;
+    await until(() => js(`!!${option}`), `permission mode ${mode} visible`);
+    await js(`${option}.click()`);
+    await until(() => js(`document.querySelector('.permission-mode-picker')?.dataset.mode === '${mode}'`), `permission mode ${mode} selected`);
+  }
   await call('Page.enable');
   await call('Runtime.enable');
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: base + '/chat?thread_id=failed-turn' });
   await until(() => js(`document.querySelector('.chat-prompt-input')?.disabled === false`), 'loaded conversation');
   await js(`(() => {
@@ -200,6 +210,9 @@ try {
   assert.deepEqual(await js('JSON.parse(localStorage.getItem("k41.dashboard.lastChatModel"))'), rememberedModel, 'resuming a checkpoint must not change the last sent model');
   assert.equal(await js(`${continueButton}.disabled`), true);
   assert.equal(await js('document.querySelectorAll(".message.user").length'), 1, 'resume must not create a user message');
+  const modeForActiveRequest = sentMessages.at(-1).permission_mode;
+  await choosePermissionMode('ask');
+  assert.equal(sentMessages.at(-1).permission_mode, modeForActiveRequest);
   const requestCount = sentMessages.length;
   await clickContinue();
   assert.equal(sentMessages.length, requestCount, 'busy continuation cannot start another run');
@@ -251,8 +264,39 @@ try {
   await js('document.querySelector(".subagent-details").open = false');
   await js('document.querySelector(".subagent-details").open = true');
   assert.equal(childHistoryRequests, 1, 'reopening reuses the loaded child transcript');
+
+  const shellApproval = {
+    type: 'user_input_request', tool_call_id: 'shell-call', interrupt_id: 'shell-interrupt', title: 'Tool permission approval',
+    questions: [{ id: 'permission:shell-request', question: 'shell: git status --short', required: true,
+      selection_mode: 'single', free_text: { enabled: false }, options: [
+        { id: 'allow_once', label: 'Allow once' },
+        { id: 'allow_thread', label: 'Allow this exact request in this conversation' },
+        { id: 'allow_command_family', label: 'Allow the git status command family in this conversation' },
+        { id: 'deny', label: 'Deny' },
+      ] }],
+    submit_label: 'Apply decision',
+  };
+  history.pending_requests = [shellApproval];
+  await call('Page.reload', { ignoreCache: true });
+  await until(() => js(`document.querySelector('.user-input-request-card')?.contains(${permissionButton})`), 'picker on the pending approval');
+  assert.equal(await js(`document.querySelector('.chat-prompt-input').disabled`), true);
+  const responsesBeforeApproval = sentMessages.length;
+  await choosePermissionMode('full_access');
+  assert.equal(sentMessages.length, responsesBeforeApproval);
+  await call('Page.reload', { ignoreCache: true });
+  await until(() => js(`document.querySelector('.user-input-request-card .permission-mode-picker')?.dataset.mode === 'full_access'`), 'pending permission mode restored');
+  await js(`Array.from(document.querySelectorAll('.user-input-option')).find(option => option.textContent.includes('git status command family')).click()`);
+  await js(`document.querySelector('.user-input-submit-btn').click()`);
+  await until(() => Boolean(resumeResponse), 'scoped approval submitted');
+  assert.equal(sentMessages.at(-1).permission_mode, 'full_access');
+  assert.equal(sentMessages.at(-1).interrupt_id, 'shell-interrupt');
+  assert.deepEqual(sentMessages.at(-1).resume_payload, { action: 'permission', request_id: 'shell-request', decision: 'allow_command_family' });
+  history.pending_requests = [];
+  resumeResponse.end(JSON.stringify({ type: 'final', content: 'Approval applied' }) + '\n');
+  resumeResponse = null;
+  await until(() => js(`!document.querySelector('.user-input-request-card')`), 'permission request settled');
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: continuation survives reloads and conversation switches, resumes repeated failures, and stays cleared after completion.');
+  console.log('PASS: continuation survives reloads and conversation switches, and the permission picker works during streaming and approval.');
 } finally {
   resumeResponse?.end();
   if (call && ws?.readyState === WebSocket.OPEN) await Promise.race([call('Browser.close'), delay(2000)]).catch(() => {});

@@ -988,6 +988,32 @@ def _allow_pending_control_resume(config, snapshot) -> None:
         config["configurable"]["pending_control_tool_call_ids"] = call_ids
 
 
+def _tool_permission_resume(thread_id, snapshot, approval):
+    """Address the current interrupt and preserve its reply across node replays."""
+    from agent.modules.tools.permissions import get_permissions
+
+    pending_requests = []
+    for pending in getattr(snapshot, "interrupts", ()):
+        value = _interrupt_value(pending)
+        if isinstance(value, dict) and value.get("type") == "permission_request":
+            pending_requests.append(pending)
+    if getattr(approval, "action", None) != "permission":
+        if pending_requests:
+            raise ValueError("Answer the pending permission request before continuing.")
+        return None
+    matches = [pending for pending in pending_requests if pending.value.get("request_id") == approval.request_id]
+    if len(matches) != 1:
+        raise ValueError("The response does not match the pending permission request.")
+    pending = matches[0]
+    request = pending.value
+    # Older checkpoints carry the original request ID but omit the message ID.
+    message_id = next((_message_id(message) for message in reversed((snapshot.values or {}).get("messages", []))
+                       if any(call.get("id") == request.get("tool_call_id")
+                              for call in getattr(message, "tool_calls", ()))), None)
+    get_permissions().record_reply(thread_id, request, approval, message_id=message_id)
+    return Command(resume={_interrupt_id(pending): approval.model_dump(exclude_none=True)})
+
+
 def _plan_review_events_from_value_event(event: dict[str, Any]) -> list[dict[str, Any]]:
     raw_interrupts = event.get("__interrupt__")
     if not raw_interrupts:
@@ -1315,7 +1341,12 @@ async def run_agent(
     # Ensure sandbox ``.k41-agent`` is populated before the graph sees the message.
     if not resume and normalized_resume_payload is None and attachments and workspace is not None:
         await _ingest_attachments_to_sandbox(attachments, workspace, thread_id=thread_id)
-    if normalized_resume_payload is not None:
+    permission_command = None
+    if resume and resolved_workflow != ACP_AGENT_GRAPH_TYPE and hasattr(graph, "aget_state"):
+        permission_command = _tool_permission_resume(thread_id, await graph.aget_state(config), normalized_resume_payload)
+    if permission_command is not None:
+        input_data = permission_command
+    elif normalized_resume_payload is not None:
         input_data = Command(resume=normalized_resume_payload.model_dump(exclude_none=True))
     elif resume:
         input_data = None
@@ -1527,6 +1558,7 @@ async def run_agent_stream(
         )
 
     seen_ids: set[str] = set()
+    state = None
     if resume or _execution is not None:
         try:
             state = await graph.aget_state(config)
@@ -1579,6 +1611,11 @@ async def run_agent_stream(
         current_user_seen = False
         if queued_message is not None:
             yield _queue_turn.announce_turn_input()
+
+    if resume and resolved_workflow != ACP_AGENT_GRAPH_TYPE:
+        permission_command = _tool_permission_resume(thread_id, state, normalized_resume_payload)
+        if permission_command is not None:
+            input_data = permission_command
 
     title_event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 

@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, Circle, Square } from "lucide-solid";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 
 import type { TranscriptUserInputRequest } from "@/components/Transcript";
 import {
@@ -17,6 +17,7 @@ export type UserInputRequestSubmitPayload = {
 export function UserInputRequestCard(props: {
   request: TranscriptUserInputRequest;
   disabled?: boolean;
+  extraActions?: JSX.Element;
   onSubmit: (payload: UserInputRequestSubmitPayload) => void;
 }) {
   const [selectedByQuestion, setSelectedByQuestion] = createSignal<Record<string, string[]>>({});
@@ -210,15 +211,19 @@ export function UserInputRequestCard(props: {
         </Show>
       </div>
       <div class="user-input-request-actions">
-        <button
-          class="btn user-input-step-btn"
-          type="button"
-          onClick={goBack}
-          disabled={props.disabled || currentIndex() <= 0}
-        >
-          <ChevronLeft size={15} />
-          <span>Back</span>
-        </button>
+        <Show when={props.extraActions} keyed fallback={
+          <button
+            class="btn user-input-step-btn"
+            type="button"
+            onClick={goBack}
+            disabled={props.disabled || currentIndex() <= 0}
+          >
+            <ChevronLeft size={15} />
+            <span>Back</span>
+          </button>
+        }>
+          {(actions) => actions}
+        </Show>
         <Show
           when={isLastQuestion()}
           fallback={

@@ -378,12 +378,14 @@ print(json.dumps({"running": running}))
                               thread_storage_aliases(context.thread_id)], sort_keys=True, ensure_ascii=True)
         return hashlib.sha256(payload.encode()).hexdigest()
 
-    def approve_permissions(self, prepared, context, *, allow_interrupt):
+    def approve_permissions(self, prepared, context, name, *, allow_interrupt):
         started = time.monotonic()
         approved = []
         for request in prepared["permissions"]:
             action, resource, metadata = request["action"], request["resource"], request["metadata"]
-            self.permissions.assert_allowed(context, action, resource, allow_interrupt=allow_interrupt, **metadata)
+            grant_tool = name if name in {"write", "edit"} and action == "edit" and request.get("grant_tool") == name else None
+            self.permissions.assert_allowed(context, action, resource, allow_interrupt=allow_interrupt,
+                                            grant_tool=grant_tool, **metadata)
             approved.append(permission_identity(action, resource, metadata))
         logger.info("Sandbox authorization tool_call_id=%s permission_count=%d duration_seconds=%.3f",
                     context.tool_call_id, len(approved), time.monotonic() - started)
@@ -415,7 +417,7 @@ print(json.dumps({"running": running}))
             prepared = await self._call_worker(
                 client, context, self.request("prepare", name, values, context, workspace=client.backend.root),
             )
-        approved = self.approve_permissions(prepared, context, allow_interrupt=allow_interrupt)
+        approved = self.approve_permissions(prepared, context, name, allow_interrupt=allow_interrupt)
         if cache is not None:
             cache[key] = prepared
         return approved
@@ -436,7 +438,7 @@ print(json.dumps({"running": running}))
             if len(response["results"]) != len(items):
                 raise CodingError("execution_error", "Sandbox preparation batch response is incomplete.")
             for (name, values, context), prepared in zip(items, response["results"]):
-                self.approve_permissions(prepared, context, allow_interrupt=True)
+                self.approve_permissions(prepared, context, name, allow_interrupt=True)
                 cache = _prepared_permissions.get()
                 if cache is not None:
                     cache[self.preparation_key(name, values, context)] = prepared

@@ -121,7 +121,7 @@ import {
 import { useReasoningEffort } from "@/lib/useReasoningEffort";
 import { useShowThinking } from "@/lib/useShowThinking";
 import { useAcpSessionOptions } from "@/lib/useAcpSessionOptions";
-import { ASK_USER_TOOL_NAME, normalizeUserInputRequest } from "@/lib/userInputRequest";
+import { ASK_USER_TOOL_NAME, isPermissionDecision, normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import {
   INITIALIZING_ENVIRONMENT_TEXT,
   THINKING_TEXT,
@@ -1002,6 +1002,10 @@ export function ChatPage() {
   const composerDisabled = createMemo(() => (
     conversationBusy() || hasPendingInterrupt() || compacting() || workspaceRuntime.busy()
   ));
+  const permissionModeDisabled = createMemo(() => (
+    threadLoading() || earlierMessagesLoading() || forking() || compacting() || workspaceRuntime.busy()
+    || (isBackgroundThread() && backgroundTaskActive())
+  ));
   const inputDisabled = createMemo(() => (
     threadLoading() || hasPendingInterrupt() || compacting() || workspaceRuntime.busy()
   ));
@@ -1294,6 +1298,7 @@ export function ChatPage() {
     resumePayload?: ChatResumePayload,
     agentNameOverride?: string,
     queuedDraft?: QueuedMessage,
+    permissionReply?: { interruptId?: string | null; onAccepted: (threadId: string) => void },
   ) => {
     isUnmounting = false;
     cleanupStaleStreams();
@@ -1360,7 +1365,9 @@ export function ChatPage() {
       payload.resume = true;
       payload.message = "";
       if (resumePayload) payload.resume_payload = resumePayload;
-      if (resumePayload?.action === "answer") {
+      if (permissionReply) {
+        payload.interrupt_id = permissionReply.interruptId || undefined;
+      } else if (resumePayload?.action === "answer") {
         const request = items().slice().reverse().find((item) => item.type === "user_input_request");
         if (request?.type === "user_input_request") payload.interrupt_id = request.interrupt_id || undefined;
       }
@@ -1482,7 +1489,7 @@ export function ChatPage() {
             ? { ...current, total_user_messages: Math.max(0, current.total_user_messages - 1) } : current);
           if (queuedDraft) queue.forgetDraft(draftScope, queuedDraft.id);
           queue.bindRun(threadId, detail.run_id);
-          queue.enqueue(queuedDraft?.text ?? message, attachedFiles, threadId);
+          queue.enqueue(queuedDraft?.text ?? message, attachedFiles, payload.permission_mode ?? permissionMode(), threadId);
           return;
         }
       }
@@ -1492,6 +1499,7 @@ export function ChatPage() {
       if (!response.body) {
         throw new Error("Streaming response is not available.");
       }
+      permissionReply?.onAccepted(streamThreadIdRef.id);
       if (queuedDraft) queue.forgetDraft(draftScope, queuedDraft.id);
       bindQueueResponse(response, streamThreadIdRef);
       if (!resume && resolvedWorkspace) {
@@ -1554,7 +1562,7 @@ export function ChatPage() {
     const files = attachments();
     if (!text && !files.length) return;
     batch(() => {
-      queue.enqueue(text, files.map(toPayloadAttachment));
+      queue.enqueue(text, files.map(toPayloadAttachment), permissionMode());
       setPrompt("");
       clearAttachments(files);
     });
@@ -1716,7 +1724,7 @@ export function ChatPage() {
     setBrowserRequest((value) => value + 1);
   };
   const handleResume = () => {
-    if (!currentThreadId() || conversationBusy() || compacting()) {
+    if (!currentThreadId() || conversationBusy() || compacting() || hasPendingInterrupt()) {
       return;
     }
     void sendMessage(true);
@@ -1810,24 +1818,31 @@ export function ChatPage() {
       showToast("The input request is no longer active.", "warning");
       return;
     }
-    const acpQuestion = request.questions.find((question) => acpPermissionRequestId(question.id));
-    if (acpQuestion) {
-      const optionId = payload.answers.find((answer) => answer.question_id === acpQuestion.id)?.selected_option_ids[0];
-      if (!optionId) {
+    const permissionQuestion = request.questions.find((question) => (
+      question.id.startsWith(TOOL_PERMISSION_QUESTION_PREFIX) || acpPermissionRequestId(question.id) !== null
+    ));
+    if (permissionQuestion) {
+      const optionId = payload.answers.find((answer) => answer.question_id === permissionQuestion.id)?.selected_option_ids[0];
+      const option = permissionQuestion.options.find((item) => item.id === optionId);
+      const acpRequestId = acpPermissionRequestId(permissionQuestion.id);
+      let reply: ChatResumePayload;
+      if (option && acpRequestId) {
+        reply = { action: "acp_permission", request_id: acpRequestId, option_id: option.id };
+      } else if (option && isPermissionDecision(option.id)) {
+        reply = { action: "permission", request_id: permissionQuestion.id.slice(TOOL_PERMISSION_QUESTION_PREFIX.length),
+          decision: option.id };
+      } else {
         showToast("Choose a permission decision.", "warning");
         return;
       }
-      // The card already showed the whole operation, so the reply only states the decision.
-      const decision = acpQuestion.options.find((option) => option.id === optionId)?.label || optionId;
-      updateUserInputRequest(payload.toolCallId, { status: "answered", answers: payload.answers, summary: decision });
-      appendItem({ type: "message", role: "user", text: decision }, "turn-start");
-      void sendMessage(true, { action: "acp_permission", request_id: acpPermissionRequestId(acpQuestion.id) || "", option_id: optionId });
-      return;
-    }
-    const permission = request.questions.find((question) => question.id.startsWith("permission:"));
-    const decision = permission ? payload.answers.find((answer) => answer.question_id === permission.id)?.selected_option_ids[0] : undefined;
-    if (permission && decision !== "allow_once" && decision !== "allow_thread" && decision !== "deny") {
-      showToast("Choose a permission decision.", "warning");
+      const summary = option.label;
+      void sendMessage(true, reply, undefined, undefined, {
+        interruptId: request.interrupt_id,
+        onAccepted: (threadId) => {
+          updateUserInputRequest(payload.toolCallId, { status: "answered", answers: payload.answers, summary }, threadId);
+          appendItem({ type: "message", role: "user", text: summary }, "turn-start", threadId);
+        },
+      });
       return;
     }
     updateUserInputRequest(payload.toolCallId, {
@@ -1843,11 +1858,7 @@ export function ChatPage() {
       },
       "turn-start",
     );
-    if (permission && (decision === "allow_once" || decision === "allow_thread" || decision === "deny")) {
-      void sendMessage(true, { action: "permission", request_id: permission.id.slice("permission:".length), decision });
-    } else {
-      void sendMessage(true, { action: "answer", answers: payload.answers, summary: payload.summary });
-    }
+    void sendMessage(true, { action: "answer", answers: payload.answers, summary: payload.summary });
   };
 
   const handleForkMessage = async (payload: ForkMessagePayload) => {
@@ -2618,6 +2629,7 @@ export function ChatPage() {
                 provider={provider()}
                 model={model()}
                 permissionMode={permissionMode()}
+                permissionModeDisabled={permissionModeDisabled()}
                 onPermissionModeChange={changePermissionMode}
                 reasoningEffort={reasoningEffort()}
                 reasoningEffortLevels={effortLevels()}

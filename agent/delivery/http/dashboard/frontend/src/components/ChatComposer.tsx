@@ -26,8 +26,10 @@ import {
   type UserInputRequestSubmitPayload,
 } from "@/components/UserInputRequestCard";
 import type { AcpConfigOption, AcpOptionValues } from "@/lib/acp";
+import { acpPermissionRequestId } from "@/lib/acp";
 import { formatBytes } from "@/lib/chatAttachments";
 import { useSkillSuggestions } from "@/lib/useSkillSuggestions";
+import { TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import { PASTE_AS_ATTACHMENT_THRESHOLD, type PendingAttachment, type ReasoningEffort } from "@/lib/chatTypes";
 import type { TranscriptUserInputRequest } from "@/components/Transcript";
 import type { AgentCard, AgentChatPayload, WorkspaceBinding, WorkspaceRef } from "@/types";
@@ -61,6 +63,7 @@ export interface ChatComposerProps {
   model: string;
   onProviderModelChange: (provider: string, model: string, customModel?: boolean) => void;
   permissionMode?: PermissionMode;
+  permissionModeDisabled?: boolean;
   onPermissionModeChange: (mode: PermissionMode | undefined) => void;
   reasoningEffort: ReasoningEffort;
   reasoningEffortLevels: ReasoningEffort[];
@@ -93,6 +96,14 @@ export function ChatComposer(props: ChatComposerProps) {
   const skillSuggestions = useSkillSuggestions(props, () => chatPromptRef);
   const sendDisabled = () => props.submitDisabled ?? props.composerDisabled;
   const hasMessage = () => Boolean(props.prompt.trim() || props.attachments.length);
+  const awaitingToolApproval = () => props.userInputRequest?.questions.some((question) => (
+    question.id.startsWith(TOOL_PERMISSION_QUESTION_PREFIX) || acpPermissionRequestId(question.id) !== null
+  ));
+  const permissionPicker = () => (
+    <PermissionModePicker value={props.permissionMode} onChange={props.onPermissionModeChange}
+      disabled={props.permissionModeDisabled} acp={props.hideModelPicker}
+      hint={props.stopActive || props.userInputRequest ? "Applies when the turn resumes or on the next message." : undefined} />
+  );
 
   const [previewAttachment, setPreviewAttachment] = createSignal<PendingAttachment | null>(null);
   const [isDragging, setIsDragging] = createSignal(false);
@@ -283,6 +294,7 @@ export function ChatComposer(props: ChatComposerProps) {
           <UserInputRequestCard
             request={request()}
             disabled={props.userInputRequestDisabled}
+            extraActions={awaitingToolApproval() ? permissionPicker() : undefined}
             onSubmit={props.onSubmitUserInputRequest}
           />
         )}
@@ -577,9 +589,10 @@ export function ChatComposer(props: ChatComposerProps) {
             onReasoningEffortChange={props.onReasoningEffortChange}
             disabled={props.composerDisabled}
           />
-          <span class="agent-model-divider" aria-hidden="true" />
-          <PermissionModePicker value={props.permissionMode} onChange={props.onPermissionModeChange}
-            disabled={props.composerDisabled} acp={props.hideModelPicker} />
+          <Show when={!awaitingToolApproval()}>
+            <span class="agent-model-divider" aria-hidden="true" />
+            {permissionPicker()}
+          </Show>
         </div>
         <div class="chat-composer-actions">
           <Show when={props.currentThreadId}>

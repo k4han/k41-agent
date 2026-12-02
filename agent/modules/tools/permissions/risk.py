@@ -78,15 +78,40 @@ def _acp_paths(tool_call, cwd):
     return [str(comparable_path(os.path.join(cwd, item["path"]))) for item in locations]
 
 
-def _acp_command(tool_call):
+_COMMAND_FIELDS = ("command", "CommandLine", "command_line", "cmd")
+_CWD_FIELDS = ("Cwd", "cwd", "workdir", "workDir", "work_dir", "WorkingDirectory", "workingDirectory", "working_directory")
+
+
+def _acp_command_arguments(tool_call):
     raw = tool_call.get("rawInput")
     if not isinstance(raw, dict):
+        return {}
+    arguments = raw.get("arguments", raw)
+    return arguments if isinstance(arguments, dict) else {}
+
+
+def _acp_command(tool_call):
+    arguments = _acp_command_arguments(tool_call)
+    return next((arguments[key] for key in _COMMAND_FIELDS
+                 if isinstance(arguments.get(key), str) and arguments[key].strip()), None)
+
+
+def acp_shell_binding(tool_call, cwd, provider):
+    """Keep provider and non-command arguments in the scope of a shell grant."""
+    arguments = _acp_command_arguments(tool_call)
+    command_fields = [key for key in _COMMAND_FIELDS if key in arguments]
+    workdirs = [arguments[key] for key in _CWD_FIELDS if key in arguments]
+    if not cwd or len(command_fields) != 1 or len(workdirs) > 1:
         return None
-    raw = raw.get("arguments", raw)
-    if not isinstance(raw, dict):
+    workdir = workdirs[0] if workdirs else cwd
+    if not isinstance(workdir, str) or not workdir.strip():
         return None
-    return next((raw[key] for key in ("command", "CommandLine", "command_line", "cmd")
-                 if isinstance(raw.get(key), str) and raw[key].strip()), None)
+    raw = tool_call["rawInput"]
+    remaining = {key: value for key, value in arguments.items() if key != command_fields[0]}
+    if "arguments" in raw:
+        remaining = {**raw, "arguments": remaining}
+    return {"shell": f"acp:{provider}", "workdir": str(comparable_path(os.path.join(cwd, workdir))),
+            "tool_name": tool_call.get("name"), "command_field": command_fields[0], "arguments": remaining}
 
 
 def classify_acp_tool_call(tool_call, cwd) -> RiskLevel:

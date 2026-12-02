@@ -35,7 +35,8 @@ logger = logging.getLogger(__name__)
 
 _ALLOW_KINDS = ("allow_once",)
 _REJECT_KINDS = ("reject_once", "reject_always")
-GRANT_LABEL = "Allow in this conversation"
+_EXACT_GRANT_OPTION = "__allow_thread__"
+_SHELL_GRANT_OPTION = "__allow_command_family__"
 
 STOP_TURN_OPTION_ID = "__stop_turn__"
 PERMISSION_INTERRUPT_TYPE = "acp_permission_request"
@@ -285,23 +286,34 @@ class AcpTurn:
         self._notify()
 
     def _native_policy(self, tool_call):
-        from agent.modules.tools import Permissions, evaluate
-        from agent.modules.tools import acp_operations
-        context = self.permission_context
+        from agent.modules.tools.permissions.engine import Permissions, operation_policy
+        from agent.modules.tools.permissions.risk import acp_operations, acp_shell_binding
+        with self._lock:
+            context, grants = self.permission_context, self.native_grants
         if context is None:
-            return "deny", "permission_denied: ACP policy context is missing."
+            return "deny", "permission_denied: ACP policy context is missing.", None
         try:
             operations = acp_operations(tool_call, context.workspace)
         except ValueError as exc:
-            return "deny", str(exc)
-        decisions = [(evaluate(context, action, resource, risk=risk),
-                      Permissions.grant_key(context, action, resource, {"arguments": tool_call.get("rawInput")}))
-                     for action, resource, risk in operations]
-        if any(effect == "deny" for effect, _ in decisions):
-            return "deny", "permission_denied: ACP operation is blocked by policy."
-        if any(effect == "ask" and key[:32] not in self.native_grants for effect, key in decisions):
-            return "ask", ""
-        return "allow", ""
+            return "deny", str(exc), None
+        shell_scope = None
+        needs_approval = False
+        for action, resource, risk in operations:
+            effect, reusable = operation_policy(context, action, resource, risk=risk)
+            if effect == "deny":
+                return "deny", "permission_denied: ACP operation is blocked by policy.", None
+            keys = [Permissions.grant_key(context, action, resource, {"arguments": tool_call.get("rawInput")})]
+            if action == "shell" and reusable:
+                try:
+                    binding = acp_shell_binding(tool_call, context.workspace, self.agent_id)
+                except (OSError, ValueError):
+                    binding = None
+                if binding and (scope := Permissions.reusable_scope(action, resource, binding)):
+                    key = Permissions.reusable_key(context, action, scope)
+                    shell_scope = (key, scope)
+                    keys.append(key)
+            needs_approval |= effect == "ask" and all(key[:32] not in grants for key in keys)
+        return "ask" if needs_approval else "allow", "", shell_scope
 
     def update_policy(self, context, grants, can_interrupt):
         """Install a graph-thread policy snapshot before processing a resume."""
@@ -318,7 +330,7 @@ class AcpTurn:
             meta = tool_call.get("_meta")
             tool_call = {**tool_call, "_meta": {**(meta if isinstance(meta, dict) else {}), "agy.security.warning": True}}
         bridged = bridged_tool_name(tool_call, self.tools.names) if self.tools is not None else None
-        effect, reason = ("allow", "") if bridged else self._native_policy(tool_call)
+        effect, reason, shell_scope = ("allow", "", None) if bridged else self._native_policy(tool_call)
         once = _select_automatic_option(options, _ALLOW_KINDS)
         if once is None:
             effect, reason = "deny", "permission_denied: ACP provider offers no allow_once option."
@@ -336,10 +348,15 @@ class AcpTurn:
             if not cancelled and effect == "ask":
                 identifier = hashlib.sha256(f"{self.turn_id}\0{rpc_id}".encode()).hexdigest()[:32]
                 # Conversation grants are kept by K41; the provider only hears allow_once.
-                public_options = [item for item in options if item.get("kind") != "allow_always"]
+                public_options = [item for item in options if item.get("kind") != "allow_always"
+                                  and item.get("optionId") not in {_EXACT_GRANT_OPTION, _SHELL_GRANT_OPTION, STOP_TURN_OPTION_ID}]
                 warning = next((item["_meta"] for item in options if isinstance(item.get("_meta"), dict)
                                 and item["_meta"].get("agy.security.warning")), {})
-                public_options.append({"optionId": "__allow_thread__", "name": GRANT_LABEL, "kind": "allow_always", "_meta": warning})
+                public_options.append({"optionId": _EXACT_GRANT_OPTION, "name": "Allow this exact request in this conversation",
+                                       "kind": "allow_always", "_meta": warning})
+                if shell_scope:
+                    public_options.append({"optionId": _SHELL_GRANT_OPTION, "name": shell_scope[1].label,
+                                           "kind": "allow_always"})
                 self._pending[identifier] = PendingPermission(identifier, rpc_id, tool_call, public_options)
         if cancelled:
             self.client.respond_permission(rpc_id, CANCELLED_OUTCOME)
@@ -381,22 +398,28 @@ class AcpTurn:
                 return False
             del self._pending[request_id]
         if option.get("kind") in {"allow_once", "allow_always"}:
-            effect, reason = self._native_policy(request.tool_call)
+            effect, reason, shell_scope = self._native_policy(request.tool_call)
             if effect == "deny":
                 self.add_notice(reason)
                 self.client.respond_permission(request.rpc_id, CANCELLED_OUTCOME)
                 return True
-            if option.get("kind") == "allow_always":
-                from agent.modules.tools import permissions
-                from agent.modules.tools import acp_operations
-                from agent.modules.tools import atomic_json
+            grants = []
+            if option_id == _SHELL_GRANT_OPTION:
+                if shell_scope is None:
+                    self.add_notice("permission_denied: The command no longer qualifies for this approval scope.")
+                    self.client.respond_permission(request.rpc_id, CANCELLED_OUTCOME)
+                    return True
+                key, scope = shell_scope
+                grants.append((key, "shell", scope.subject))
+            elif option_id == _EXACT_GRANT_OPTION:
+                from agent.modules.tools import Permissions, acp_operations
                 context = self.permission_context
-                authority = permissions.get_permissions()
                 for action, resource, _ in acp_operations(request.tool_call, context.workspace):
-                    key = authority.grant_key(context, action, resource, {"arguments": request.tool_call.get("rawInput")})
-                    self.native_grants.add(key[:32])
-                    path = authority.grant_path(context, key)
-                    atomic_json(path, {"action": action, "resource": resource, "key": key})
+                    key = Permissions.grant_key(context, action, resource, {"arguments": request.tool_call.get("rawInput")})
+                    grants.append((key, action, resource))
+            if not all(self._save_native_grant(*grant) for grant in grants):
+                self.client.respond_permission(request.rpc_id, CANCELLED_OUTCOME)
+                return True
             option_id = _select_automatic_option(request.options, _ALLOW_KINDS)
             if option_id is None:
                 self.add_notice("permission_denied: ACP provider offers no allow_once option.")
@@ -404,6 +427,22 @@ class AcpTurn:
                 return True
         self.client.select_option(request.rpc_id, option_id)
         self._notify()
+        return True
+
+    def _save_native_grant(self, key, action, resource) -> bool:
+        from agent.modules.tools.permissions import get_permissions
+        from agent.modules.tools.runtime.contracts import CodingError
+        from agent.modules.tools.runtime.storage import atomic_json
+
+        try:
+            path = get_permissions().grant_path(self.permission_context, key)
+            atomic_json(path, {"action": action, "resource": resource})
+        except (CodingError, OSError):
+            logger.exception("Could not save conversation approval for ACP turn %s", self.turn_id)
+            self.add_notice("The conversation approval could not be saved.")
+            return False
+        with self._lock:
+            self.native_grants.add(key[:32])
         return True
 
     async def wait_for_handoff(self, payload: dict[str, Any]) -> str:

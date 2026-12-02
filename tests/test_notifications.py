@@ -329,6 +329,7 @@ async def test_followup_approval_resumes_the_same_execution(notification_run, no
 
     async def approval(values, runtime):
         assert interrupt(request) == decision
+        assert runtime.context.permission_mode == "full_access"
         return {"messages": [AIMessage(content=f"Approved by {runtime.context.agent_name}")]}
 
     install_graph(state.env, ask, approval)
@@ -338,7 +339,7 @@ async def test_followup_approval_resumes_the_same_execution(notification_run, no
     started = await notification_http.post(endpoint, json={**payload, "resume_payload": ANSWER})
     assert started.status_code == 200
     assert (await state.manager.snapshot(row)).next == ("approval",)
-    response = await notification_http.post(endpoint, json={**payload, "resume_payload": decision})
+    response = await notification_http.post(endpoint, json={**payload, "resume_payload": decision, "permission_mode": "full_access"})
     assert response.status_code == 200
     agent_name = "worker" if action == "approve" else "parent"
     assert f"Approved by {agent_name}" in response.text
@@ -347,6 +348,7 @@ async def test_followup_approval_resumes_the_same_execution(notification_run, no
     assert execution.job_id == row.key
     assert execution.status == "completed"
     assert job_dict(execution)["context"]["agent_name"] == agent_name
+    assert job_dict(execution)["context"]["permission_mode"] == "full_access"
 
 
 @pytest.mark.asyncio

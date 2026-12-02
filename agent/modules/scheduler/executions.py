@@ -122,7 +122,7 @@ async def waiting_run(service, thread_id, owner_id, *, strict=False):
     return value
 
 
-async def resume_run(service, run_id, interrupt_id, payload, owner_id):
+async def resume_run(service, run_id, interrupt_id, payload, owner_id, *, permission_mode=None):
     from agent.modules.agent_runtime import _normalize_human_resume_payload, _validate_human_resume_payload
     from agent.modules.workflows import get_workflow_graph
 
@@ -137,10 +137,12 @@ async def resume_run(service, run_id, interrupt_id, payload, owner_id):
     if manager and payload["action"] in {"answer", "browser_handoff"}:
         await get_run(service, run_id, owner_id)
         if await manager.accept_manual(thread_id="", interrupt_id=interrupt_id, payload=payload,
-                                       owner_id=owner_id, job_id=run_id):
+                                       owner_id=owner_id, job_id=run_id, permission_mode=permission_mode):
             job = await get_run(service, run_id, owner_id)
             return {"run_id": run_id, "status": job["status"]}
     resume = {"interrupt_id": interrupt_id, "payload": payload}
+    if permission_mode is not None:
+        resume["permission_mode"] = permission_mode
     async with service._lock:
         job = await get_run(service, run_id, owner_id)
         if job["status"] in {"pending", "running"} and job["resume"] == resume:
@@ -165,6 +167,8 @@ async def resume_run(service, run_id, interrupt_id, payload, owner_id):
         if isinstance(value, dict) and value.get("type") in expected and payload["action"] not in expected[value["type"]]:
             raise ValueError("The response type does not match the pending request.")
         context = job["context"]
+        if permission_mode is not None:
+            context = {**context, "permission_mode": permission_mode}
         if normalized.action == "approve":
             from agent.modules.agent_runtime import _resolve_agent_name_for_resume
             selected = _resolve_agent_name_for_resume(service.container.agent_catalog_service,

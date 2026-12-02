@@ -333,6 +333,29 @@ async def test_priority_requested_during_last_call_opens_next_turn(queue_env):
 
 
 @pytest.mark.asyncio
+async def test_queued_message_with_a_new_permission_mode_waits_for_its_own_turn(queue_env):
+    env = queue_env
+    session = await env.start(permission_mode="full_access")
+    try:
+        await env.model.next_input()
+        await env.manager.enqueue_message(THREAD_ID, OWNER, session.run_id, "follow-up", "Follow-up", [])
+        await env.manager.send_queued_message_now(THREAD_ID, OWNER, "follow-up", 0, permission_mode="ask")
+        env.model.answer("Use a tool first", tool=True)
+        await asyncio.wait_for(env.tool_ready.wait(), timeout=5)
+        env.allow_tool.set()
+        assert user_messages(await env.model.next_input()) == ["Initial message"]
+        env.model.answer()
+
+        assert user_messages(await env.model.next_input())[-1] == "Follow-up"
+        queue = env.manager._message_queue(THREAD_ID, OWNER)
+        assert queue.run_options["permission_mode"] == "ask"
+        env.model.answer()
+        await asyncio.wait_for(session.task, timeout=5)
+    finally:
+        await env.manager.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_enqueue_arriving_after_completion_starts_a_followup_once(queue_env):
     env = queue_env
     session = await env.start(permission_mode="full_access")

@@ -273,11 +273,12 @@ class InterruptionTimeoutManager:
             if queued is not None:
                 raise RunAdmissionConflict("A response is already queued for this conversation.")
 
-    async def accept_manual(self, *, thread_id, interrupt_id, payload, owner_id, job_id=None, task_id=None) -> str | None:
+    async def accept_manual(self, *, thread_id, interrupt_id, payload, owner_id, job_id=None, task_id=None,
+                            permission_mode=None) -> str | None:
         if payload.get("action") not in {"answer", "browser_handoff"}:
             if job_id or task_id:
                 return None
-            return await self._accept_managed_response(thread_id, interrupt_id, payload, owner_id)
+            return await self._accept_managed_response(thread_id, interrupt_id, payload, owner_id, permission_mode)
         async with await self.session_factory() as session:
             query = select(InterruptionRecord)
             if job_id:
@@ -299,7 +300,7 @@ class InterruptionTimeoutManager:
                 raise ResponseConflict("This request was already handled or requires an exact interrupt ID.")
             row = waiting[0]
             self._check_manual_scope(row, thread_id, owner_id, task_id)
-            await self.accept(row, payload)
+            await self.accept(row, payload, permission_mode=permission_mode)
             return row.job_id or row.key
         except ResponseConflict:
             if not (job_id and interrupt_id):
@@ -309,7 +310,8 @@ class InterruptionTimeoutManager:
                     Execution.job_id == job_id, Execution.status.in_(["pending", "running"]),
                 ))
                 resume = json.loads(saved) if saved else {}
-                if resume.get("interrupt_id") != interrupt_id or resume.get("payload") != payload:
+                if (resume.get("interrupt_id") != interrupt_id or resume.get("payload") != payload
+                        or resume.get("permission_mode") != permission_mode):
                     raise
                 row = await session.scalar(select(InterruptionRecord).where(
                     InterruptionRecord.key == resume.get("notification_key"), InterruptionRecord.job_id == job_id,
@@ -328,7 +330,7 @@ class InterruptionTimeoutManager:
                 or task_id and context.get("_notification_parent") != thread_id):
             raise ResponseConflict("This request belongs to another conversation or account.")
 
-    async def _accept_managed_response(self, thread_id, interrupt_id, payload, owner_id) -> str | None:
+    async def _accept_managed_response(self, thread_id, interrupt_id, payload, owner_id, permission_mode) -> str | None:
         from agent.modules.acp import PERMISSION_INTERRUPT_TYPE
         from agent.modules.tools import PLAN_REVIEW_INTERRUPT_TYPE
 
@@ -375,17 +377,22 @@ class InterruptionTimeoutManager:
             _resolve_agent_name_for_resume(self.container.agent_catalog_service, context["agent_name"],
                                            normalized, source_agent_name=source)
         resume = {"interrupt_id": requests[0]["id"], "payload": payload, "checkpoint_id": checkpoint_id}
+        if permission_mode is not None:
+            resume["permission_mode"] = permission_mode
+            context["permission_mode"] = permission_mode
         async with await self.session_factory() as session, session.begin():
             result = await session.execute(update(Execution).where(
                 Execution.job_id == job.job_id, Execution.status == "waiting", Execution.attempt == job.attempt,
-            ).values(status="pending", resume_json=json.dumps(resume), lease_until=0, updated_at=self.clock()))
+            ).values(status="pending", resume_json=json.dumps(resume), context_json=json.dumps(context),
+                     lease_until=0, updated_at=self.clock()))
             if result.rowcount != 1:
                 raise ResponseConflict("This request was already handled.")
         await self.container.async_subagents.start()
         self.container.async_subagents._signal.set()
         return job.job_id
 
-    async def accept(self, row, payload, *, timeout=False, identity_id=None, external_id=None, paired_user_id=None):
+    async def accept(self, row, payload, *, timeout=False, identity_id=None, external_id=None, paired_user_id=None,
+                     permission_mode=None):
         from agent.modules.scheduler import SchedulerJobRun
         from agent.modules.tools import (
             AskUserAnswerResumePayload, AskUserInput, _validate_answer_payload,
@@ -413,6 +420,9 @@ class InterruptionTimeoutManager:
                 payload = {"action": "browser_handoff", "handoff_id": value["handoff_id"], "decision": "return"}
         resume = {"interrupt_id": row.interrupt_id, "payload": payload,
                   "checkpoint_id": row.checkpoint_id, "notification_key": row.key}
+        if permission_mode is not None:
+            resume["permission_mode"] = permission_mode
+            context["permission_mode"] = permission_mode
         async with await self.session_factory() as session, session.begin():
             if identity_id is not None:
                 destination = await session.scalar(identities_query().where(
@@ -441,6 +451,8 @@ class InterruptionTimeoutManager:
                 if not job or job.status != "waiting":
                     raise ResponseConflict("The execution is no longer waiting.")
                 job.status, job.resume_json, job.lease_until = "pending", json.dumps(resume, separators=(",", ":")), 0
+                if permission_mode is not None:
+                    job.context_json = json.dumps({**json.loads(job.context_json), "permission_mode": permission_mode})
                 if task_id:
                     task.status, task.updated_at = "pending", now
                     task.version += 1
@@ -454,7 +466,7 @@ class InterruptionTimeoutManager:
             else:
                 session.add(Execution(job_id=row.key, request_key=row.key, task_id="", thread_id=row.thread_id,
                                       root_thread_id=row.root_thread_id, kind="notification_resume",
-                                      status="pending", context_json=row.context_json,
+                                      status="pending", context_json=json.dumps(context),
                                       input_json="{}", resume_json=json.dumps(resume), created_at=now, updated_at=now))
             if timeout:
                 await self.enqueue(session, f"{row.key}:timeout", "interruption_timeout", row.root_thread_id,

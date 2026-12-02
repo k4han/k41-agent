@@ -141,6 +141,12 @@ class OutputStore:
 
     def clear_thread_grants(self, thread_id: str) -> None:
         thread_id = resolve_thread_id(thread_id)
+        root_key = conversation_key(thread_id)
+        reply_prefix = f"{root_key}-"
+        if ":sub:" in storage_thread_id(thread_id):
+            reply_prefix += f"{digest(storage_thread_id(thread_id))[:24]}-"
+        for reply in self.root.glob(f"{reply_prefix}*.approval"):
+            reply.unlink(missing_ok=True)
         for directory in self.root.iterdir():
             owner = directory / "owner.json"
             if directory.is_symlink() or not owner.is_file():
@@ -153,6 +159,10 @@ class OutputStore:
             if owner_thread == thread_id or owner_thread.startswith(f"{thread_id}:sub:"):
                 for grant in directory.glob("*.grant"):
                     grant.unlink(missing_ok=True)
+
+    def permission_reply_path(self, thread_id: str, tool_call_id: str) -> Path:
+        thread_key = digest(storage_thread_id(thread_id))[:24]
+        return self.root / f"{conversation_key(thread_id)}-{thread_key}-{digest(tool_call_id)[:32]}.approval"
 
     def create_output(self, context: InvocationContext) -> tuple[str, Path]:
         if time.time() - self.last_cleanup > 3600:

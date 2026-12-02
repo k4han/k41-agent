@@ -47,6 +47,8 @@ from agent.modules.tools import coding_message_for_model
 from agent.modules.tools import AcpPermissionResume, PermissionResume
 from agent.modules.tools import RunTools
 from agent.modules.tools import get_thread_id
+from agent.modules.tools.permissions import get_permissions
+from agent.modules.tools.permissions.models import offered_decision
 from agent.modules.workflows.checkpoint import get_checkpointer
 from agent.modules.workflows.constants import ACP_AGENT_GRAPH_TYPE
 from agent.modules.workflows.nodes.tool import tool_node
@@ -204,9 +206,10 @@ class CardToolProvider:
             decision = await turn.wait_for_tool_permission(payload)
             if turn.done or turn.cancel_requested:
                 return ToolOutput("The tool call was cancelled.", is_error=True)
-            result = await compiled.ainvoke(Command(resume={pending.id: {
-                "action": "permission", "request_id": payload["request_id"], "decision": decision,
-            }}), self._config, context=self._context)
+            approval = PermissionResume(action="permission", request_id=payload["request_id"], decision=decision)
+            get_permissions().record_reply(turn.thread_id, payload, approval, message_id=state["messages"][0].id)
+            result = await compiled.ainvoke(Command(resume={pending.id: approval.model_dump()}),
+                                            self._config, context=self._context)
         message = coding_message_for_model(result["messages"][-1])
         display = message.artifact.get("display_content") if name == "search_tools" and isinstance(message.artifact, dict) else None
         return tool_output(message.content, is_error=message.status == "error", display_text=display)
@@ -383,7 +386,7 @@ def _apply_answer(turn: AcpTurn, pending: Any, response: Any) -> bool:
             permission = PermissionResume.model_validate(response)
         except ValidationError:
             return False
-        if permission.request_id != pending.request_id:
+        if permission.request_id != pending.request_id or not offered_decision(pending.payload, permission.decision):
             return False
         return turn.answer_tool_permission(pending.request_id, permission.decision) or turn.next_pending() is None or turn.done
     if isinstance(pending, PendingHandoff):

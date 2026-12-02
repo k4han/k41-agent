@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from pydantic import BaseModel
 
 from agent.modules.tools.decorators import registered_descriptor
+from agent.modules.tools.domain import ToolSource
 from agent.modules.tools.permissions.authorization import authorize_tool
 from agent.modules.tools.permissions.risk import RiskLevel
 
@@ -33,4 +34,6 @@ async def authorize_calls(planned, runtime, *, describe):
                 arguments = dict(schema.model_validate(arguments))
             await prepare(scoped, call["name"], arguments)
         else:
-            authorize_tool(scoped, call["name"], "*", risk=risk or RiskLevel.DANGEROUS, arguments=arguments)
+            grant_tool = descriptor.name if descriptor and descriptor.source == ToolSource.BUILTIN else None
+            authorize_tool(scoped, call["name"], "*", risk=risk or RiskLevel.DANGEROUS,
+                           grant_tool=grant_tool, arguments=arguments)

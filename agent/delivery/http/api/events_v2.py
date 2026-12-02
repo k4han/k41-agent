@@ -92,7 +92,8 @@ async def chat_events(request: ChatRequest, http_request: Request, admin: str = 
         manager = get_chat_stream_manager()
         previous = await manager.get_session(thread_id)
         try:
-            await resume_run(managed, scheduled["run_id"], interrupts[0]["id"], payload, f"admin:{admin}")
+            await resume_run(managed, scheduled["run_id"], interrupts[0]["id"], payload, f"admin:{admin}",
+                             permission_mode=request.permission_mode)
         except ValueError as exc:
             raise HTTPException(409, detail=str(exc)) from None
         for _ in range(100):

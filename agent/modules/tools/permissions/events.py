@@ -2,8 +2,16 @@
 
 from typing import Any
 
+from .models import reusable_option
+
+
 def permission_request_event(value: dict[str, Any], interrupt_id: str = "") -> dict[str, Any]:
     """Project a permission interrupt onto the existing dashboard choice UI."""
+    options = [{"id": "allow_once", "label": "Allow once"},
+               {"id": "allow_thread", "label": "Allow this exact request in this conversation"}]
+    if option := reusable_option(value):
+        options.append(option)
+    options.append({"id": "deny", "label": "Deny"})
     return {
         "type": "user_input_request", "tool_call_id": value.get("tool_call_id"),
         "interrupt_id": interrupt_id, "title": "Tool permission approval",
@@ -11,9 +19,7 @@ def permission_request_event(value: dict[str, Any], interrupt_id: str = "") -> d
             "id": "permission:" + str(value["request_id"]),
             "question": f"{value['action']}: {value['resource']}\n{value.get('metadata', {})}",
             "selection_mode": "single", "required": True,
-            "options": [{"id": "allow_once", "label": "Allow once"},
-                        {"id": "allow_thread", "label": "Allow in this conversation"},
-                        {"id": "deny", "label": "Deny"}],
+            "options": options,
             "free_text": {"enabled": False},
         }], "submit_label": "Apply decision",
     }

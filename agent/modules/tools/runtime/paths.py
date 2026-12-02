@@ -50,7 +50,7 @@ class PathScope:
 
 class PathPermissions:
     def resolve_path(self, context: InvocationContext, value: str, action: str,
-                     *, authorize: bool = True, allow_interrupt: bool = True) -> Path:
+                     *, authorize: bool = True, allow_interrupt: bool = True, grant_tool: str | None = None) -> Path:
         scope = PathScope.from_context(context)
         base = scope.workspace
         requested = Path(value or ".").expanduser()
@@ -66,7 +66,8 @@ class PathPermissions:
             if authorize:
                 self.assert_allowed(context, "external_directory", str(target.parent if action != "shell" else target), allow_interrupt=allow_interrupt)
         if authorize:
-            self.assert_allowed(context, action, str(target), allow_interrupt=allow_interrupt)
+            self.assert_allowed(context, action, str(target), allow_interrupt=allow_interrupt,
+                                grant_tool=grant_tool if inside else None)
         if os.name == "nt" and len(str(target)) >= 240:
             raw = str(target)
             return Path("\\\\?\\UNC\\" + raw[2:] if raw.startswith("\\\\") else "\\\\?\\" + raw)

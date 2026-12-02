@@ -185,11 +185,20 @@ MCP tools with `readOnlyHint: true` are safe; all others default to dangerous.
 Unclassified tools also default to dangerous. Descriptor risk is passed explicitly
 to policy, independently of capability flags. See the complete [tool inventory](tool-permissions.md).
 
-Dashboard approvals offer Allow once, Allow in this conversation, or Deny.
-Grants cover the exact agent/action/resource/metadata/rules in a workspace/thread.
-Changing mode does not invalidate a grant. Hard blocks and deny are always checked
-before grants. Channels, scheduled tasks, delegated runs and the synchronous API
-return `approval_unavailable` if a required approval cannot be delivered.
+Dashboard approvals offer one-time approval, exact conversation approval, and denial.
+Eligible requests also offer conversation approval for a named K41 tool or a Git
+command family. Git families cover `git status` and `git diff` with supported
+literal flags and the same shell and working directory. Tool grants cover the
+selected tool, including `write` and `edit` separately within the workspace.
+Each grant is scoped to its agent, workspace, thread, and permission rules.
+Hard blocks and deny are checked before grants. Resource-specific ask rules and
+mandatory confirmations take precedence over reusable tool and command scopes.
+
+The Dashboard picker can change mode during a run or while an approval is pending.
+The selected mode takes effect on resume or with the next message. The pending
+request uses the user's explicit decision before applying that mode to later checks.
+Channels, scheduled tasks, delegated runs and the synchronous API return
+`approval_unavailable` if a required approval cannot be delivered.
 
 The whole batch is prepared before any tool runs. Coding, browser, desktop,
 Instabox and file-transfer tools prepare detailed operations and recheck them

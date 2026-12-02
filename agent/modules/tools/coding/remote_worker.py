@@ -50,11 +50,13 @@ class WorkerPermissions(PathPermissions):
         self.requests = {}
         self.authorized = None
 
-    def assert_allowed(self, context, action, resource, *, allow_interrupt=True, **metadata):
+    def assert_allowed(self, context, action, resource, *, allow_interrupt=True, grant_tool=None, **metadata):
         identity = permission_identity(action, resource, metadata)
         if self.authorized is not None and identity not in self.authorized:
             raise CodingError("permission_denied", "The resource changed after application authorization.")
         self.requests[identity] = {"action": action, "resource": resource, "metadata": metadata}
+        if grant_tool is not None:
+            self.requests[identity]["grant_tool"] = grant_tool
 
 
 class WorkerEngine(CodingEngine):

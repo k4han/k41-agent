@@ -7,7 +7,7 @@ import type {
   WorkspaceRef,
 } from "@/types";
 import type { ThreadMessagesPayload } from "@/lib/chatThreads";
-import type { UserAnswerResumePayload } from "@/lib/userInputRequest";
+import type { PermissionDecision, UserAnswerResumePayload } from "@/lib/userInputRequest";
 import type { BrowserHandoffResume } from "@/lib/browserViewer";
 
 // ── Attachment types ──
@@ -59,7 +59,9 @@ export type PlanResumePayload =
   | { action: "approve"; target_agent: string }
   | { action: "revise"; feedback: string };
 
-export type ChatResumePayload = PlanResumePayload | UserAnswerResumePayload | BrowserHandoffResume | { action: "permission"; request_id: string; decision: "allow_once" | "allow_thread" | "deny" } | { action: "acp_permission"; request_id: string; option_id: string };
+export type ChatResumePayload = PlanResumePayload | UserAnswerResumePayload | BrowserHandoffResume
+  | { action: "permission"; request_id: string; decision: PermissionDecision }
+  | { action: "acp_permission"; request_id: string; option_id: string };
 
 // ── Scroll & streaming ──
 

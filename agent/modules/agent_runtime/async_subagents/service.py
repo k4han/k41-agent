@@ -472,6 +472,8 @@ class AsyncSubagentService:
         metadata = snapshot.metadata or {}
         if job["kind"] == "wakeup" and isinstance(metadata.get("k41_run_context"), dict):
             context = {**metadata["k41_run_context"], "workflow": context["workflow"]}
+            if permission_mode := (job.get("resume") or {}).get("permission_mode"):
+                context["permission_mode"] = permission_mode
             target = (snapshot.values or {}).get("target_agent")
             routed_agent = getattr(target, "name", None) or job["context"].get("routed_agent_name")
             job["context"] = {**context, "routed_agent_name": routed_agent}

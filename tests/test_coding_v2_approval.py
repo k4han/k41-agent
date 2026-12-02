@@ -1,15 +1,19 @@
 """Approval transport, replay correlation, and migration contracts."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 
-from agent.modules.tools.coding.models import InvocationContext, PermissionRule
+from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionRule
 from agent.modules.tools.permissions import Permissions, pending_permission_requests, permission_request_event
-from agent.modules.tools.coding.storage import OutputStore
+from agent.modules.tools.permissions.models import PermissionResume
+from agent.modules.tools.permissions.risk import RiskLevel
+from agent.modules.tools.coding.storage import OutputStore, digest
 
 
 @pytest.mark.asyncio
@@ -45,6 +49,119 @@ def test_permission_projection_has_fixed_choices_and_no_free_text():
     assert question["id"] == "permission:request"
     assert question["free_text"]["enabled"] is False
     assert [option["id"] for option in question["options"]] == ["allow_once", "allow_thread", "deny"]
+
+
+def test_scoped_approval_projects_the_server_option_and_rejects_unoffered_scopes(tmp_path):
+    permissions = Permissions(OutputStore(tmp_path))
+    request = {"request_id": "request", "tool_call_id": "call", "action": "shell", "resource": "git status --short",
+               "reusable_option": {"id": "allow_command_family", "label": "Allow git status"}}
+    options = permission_request_event(request)["questions"][0]["options"]
+    assert options[2] == request["reusable_option"]
+    with pytest.raises(ValueError, match="scope was not offered"):
+        permissions.record_reply("thread", request,
+                                 PermissionResume(action="permission", request_id="request", decision="allow_tool"))
+
+
+def test_legacy_pending_reply_applies_to_its_original_message(tmp_path):
+    permissions = Permissions(OutputStore(tmp_path / "artifacts"))
+    context = InvocationContext("default", str(tmp_path), "thread", message_id="message", tool_call_id="call",
+                                permission_mode="full_access", approval_supported=True)
+    key = permissions.grant_key(context, "edit", "file.txt", {})
+    request_id = digest(f"call\0{key}")
+    permissions.record_reply("thread", {"request_id": request_id, "tool_call_id": "call"},
+                             PermissionResume(action="permission", request_id=request_id, decision="deny"),
+                             message_id="message")
+    with pytest.raises(CodingError, match="User denied edit: file.txt"):
+        permissions.assert_allowed(context, "edit", "file.txt")
+    permissions.assert_allowed(replace(context, message_id="next-message"), "edit", "file.txt")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["deny", "allow_once"])
+async def test_explicit_reply_survives_a_permission_mode_change(tmp_path, monkeypatch, decision):
+    from agent.modules.agent_runtime.runner import _tool_permission_resume
+
+    permissions = Permissions(OutputStore(tmp_path / "artifacts"))
+    monkeypatch.setattr("agent.modules.tools.permissions.get_permissions", lambda: permissions)
+    context = InvocationContext("default", str(tmp_path), "thread", message_id="message", approval_supported=True)
+    effects = []
+
+    def node(state, config: RunnableConfig):
+        policy = replace(context, permission_mode=config["configurable"]["mode"])
+        permissions.assert_allowed(replace(policy, tool_call_id="first"), "edit", "first.txt")
+        permissions.assert_allowed(replace(policy, tool_call_id="second"), "edit", "second.txt", risk=RiskLevel.DANGEROUS)
+        effects.append("completed")
+        return {"done": True}
+
+    graph = StateGraph(dict)
+    graph.add_node("tools", node)
+    graph.add_edge(START, "tools")
+    graph.add_edge("tools", END)
+    compiled = graph.compile(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "thread", "mode": "auto"}}
+    first = await compiled.ainvoke({}, config)
+    assert first["__interrupt__"][0].value["tool_call_id"] == "second"
+    snapshot = await compiled.aget_state(config)
+    with pytest.raises(ValueError, match="Answer the pending permission request"):
+        _tool_permission_resume("thread", snapshot, None)
+    command = _tool_permission_resume("thread", snapshot, PermissionResume(
+        action="permission", request_id=snapshot.interrupts[0].value["request_id"], decision=decision))
+    if decision == "deny":
+        config["configurable"]["mode"] = "full_access"
+        with pytest.raises(CodingError, match="User denied edit: second.txt"):
+            await compiled.ainvoke(command, config)
+        assert not effects
+        return
+
+    config["configurable"]["mode"] = "ask"
+    second = await compiled.ainvoke(command, config)
+    assert second["__interrupt__"][0].value["tool_call_id"] == "first"
+    snapshot = await compiled.aget_state(config)
+    answer = PermissionResume(action="permission", request_id=snapshot.interrupts[0].value["request_id"], decision="allow_once")
+    with pytest.raises(ValueError, match="does not match"):
+        _tool_permission_resume("thread", snapshot, answer.model_copy(update={"request_id": "stale"}))
+    result = await compiled.ainvoke(_tool_permission_resume("thread", snapshot, answer), config)
+    assert result["done"] and effects == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_git_family_grant_matches_only_eligible_commands_in_the_same_runtime(tmp_path):
+    permissions = Permissions(OutputStore(tmp_path / "artifacts"))
+    context = InvocationContext("default", str(tmp_path), "thread", tool_call_id="first", approval_supported=True,
+                                permission_mode="ask")
+
+    def node(state):
+        permissions.assert_allowed(context, "shell", "git status --short", shell="pwsh", workdir=str(tmp_path))
+        return {"done": True}
+
+    graph = StateGraph(dict)
+    graph.add_node("tools", node)
+    graph.add_edge(START, "tools")
+    graph.add_edge("tools", END)
+    compiled = graph.compile(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "thread"}}
+    first = await compiled.ainvoke({}, config)
+    request = first["__interrupt__"][0].value
+    assert request["reusable_option"]["id"] == "allow_command_family"
+    result = await compiled.ainvoke(Command(resume={
+        "action": "permission", "request_id": request["request_id"], "decision": "allow_command_family",
+    }), config)
+    assert result["done"]
+
+    scope = replace(context, tool_call_id="next", approval_supported=False)
+    permissions.assert_allowed(scope, "shell", "git status --branch", shell="pwsh", workdir=str(tmp_path))
+    for command, shell, workdir in (
+        ("git diff", "pwsh", str(tmp_path)),
+        ("git status --short && git diff", "pwsh", str(tmp_path)),
+        ("git status --short > report.txt", "pwsh", str(tmp_path)),
+        ("git status --short\ngit diff", "pwsh", str(tmp_path)),
+        ("git status --short", "bash", str(tmp_path)),
+        ("git status --short", "pwsh", str(tmp_path / "other")),
+    ):
+        with pytest.raises(CodingError, match="does not support tool permission approval"):
+            permissions.assert_allowed(scope, "shell", command, shell=shell, workdir=workdir)
+    with pytest.raises(CodingError, match="does not support tool permission approval"):
+        permissions.assert_allowed(replace(scope, thread_id="other"), "shell", "git status", shell="pwsh", workdir=str(tmp_path))
 
 
 @pytest.mark.asyncio

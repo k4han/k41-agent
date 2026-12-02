@@ -10,6 +10,7 @@ export function PermissionModePicker(props: {
   acp?: boolean;
   class?: string;
   includeInherit?: boolean;
+  hint?: string;
 }) {
   const isFullAccess = () => props.value === "full_access";
 
@@ -53,9 +54,9 @@ export function PermissionModePicker(props: {
   });
 
   const selectedTitle = createMemo(() => {
-    if (isFullAccess()) return FULL_ACCESS_NOTICE;
     const opt = options().find((o) => o.value === selectedValue());
-    return `Permission mode: ${opt?.label || selectedValue()}`;
+    const title = isFullAccess() ? FULL_ACCESS_NOTICE : `Permission mode: ${opt?.label || selectedValue()}`;
+    return props.hint ? `${title} ${props.hint}` : title;
   });
 
   return (

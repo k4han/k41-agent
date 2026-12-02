@@ -658,7 +658,7 @@ async def test_permission_deny_precedence_and_agent_override(coding, monkeypatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("decision", ["allow_thread", "deny"])
+@pytest.mark.parametrize("decision", ["allow_thread", "allow_tool", "deny"])
 async def test_permission_thread_grant_and_denial(coding, decision):
     service, context, workspace = coding
     context = replace(context, tool_call_id="approval", approval_supported=True,
@@ -674,9 +674,10 @@ async def test_permission_thread_grant_and_denial(coding, decision):
     config = {"configurable": {"thread_id": "approval-test"}}
     first = await compiled.ainvoke({}, config)
     request = first["__interrupt__"][0].value
+    assert request["reusable_option"]["id"] == "allow_tool"
     resumed = await compiled.ainvoke(Command(resume={"action": "permission", "request_id": request["request_id"], "decision": decision}), config)
-    assert resumed["status"] == ("success" if decision == "allow_thread" else "error")
-    assert (workspace / "approved.txt").exists() == (decision == "allow_thread")
+    assert resumed["status"] == ("error" if decision == "deny" else "success")
+    assert (workspace / "approved.txt").exists() == (decision != "deny")
     if decision == "allow_thread":
         granted = replace(context, tool_call_id="next-call")
         assert (await invoke(service, granted, "write", path="approved.txt", content="next")).status == "success"
@@ -684,6 +685,16 @@ async def test_permission_thread_grant_and_denial(coding, decision):
         assert (await invoke(service, other_thread, "write", path="approved.txt", content="forbidden")).error.code == "approval_unavailable"
         service.storage.clear_thread_grants(context.thread_id)
         assert (await invoke(service, replace(granted, tool_call_id="after-cleanup", approval_supported=False), "write", path="approved.txt", content="forbidden")).error.code == "approval_unavailable"
+    if decision == "allow_tool":
+        granted = replace(context, tool_call_id="next-call", approval_supported=False)
+        assert (await invoke(service, granted, "write", path="second.txt", content="allowed")).status == "success"
+        edit = await invoke(service, replace(granted, tool_call_id="edit-call"), "edit",
+                            path="second.txt", old_string="allowed", new_string="changed")
+        assert edit.error.code == "approval_unavailable"
+        restricted = replace(granted, tool_call_id="restricted", permission_rules=(
+            *context.permission_rules, PermissionRule(action="edit", resource="*/restricted.txt", effect="deny"),
+        ))
+        assert (await invoke(service, restricted, "write", path="restricted.txt", content="forbidden")).error.code == "permission_denied"
 
 
 @pytest.mark.asyncio

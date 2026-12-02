@@ -144,9 +144,10 @@ export function useChatMessageQueue(options: ChatQueueOptions) {
     })));
   };
 
-  const enqueue = (text: string, attachments: ChatAttachmentPayload[], scope = options.scope()) => {
+  const enqueue = (text: string, attachments: ChatAttachmentPayload[], permissionMode: PermissionMode, scope = options.scope()) => {
     const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    updateDrafts(scope, (entries) => [...entries, { id, revision: 0, text, attachments, priority: false, sending: false, local: true }]);
+    updateDrafts(scope, (entries) => [...entries, { id, revision: 0, text, attachments, permissionMode,
+      priority: false, sending: false, local: true }]);
     void flush(scope);
   };
 

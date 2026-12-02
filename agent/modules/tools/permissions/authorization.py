@@ -17,7 +17,7 @@ def permission_execution():
 
 
 def authorize_tool(runtime, action, resource, *, risk=None, details=None,
-                   allow_interrupt=True, context=None, validate_path=False, **metadata):
+                   allow_interrupt=True, context=None, validate_path=False, grant_tool=None, **metadata):
     from agent.modules.tools.permissions.engine import get_permissions
     from agent.modules.tools.result import ToolError, ToolErrorCode
     from agent.modules.tools.runtime.contracts import CodingError
@@ -30,7 +30,7 @@ def authorize_tool(runtime, action, resource, *, risk=None, details=None,
             permissions.resolve_path(context, resource, action, authorize=False)
         permissions.assert_allowed(
             context, action, resource, risk=risk, details=details,
-            allow_interrupt=allow_interrupt and not _executing.get(), **metadata)
+            allow_interrupt=allow_interrupt and not _executing.get(), grant_tool=grant_tool, **metadata)
     except CodingError as exc:
         code = ToolErrorCode.APPROVAL_UNAVAILABLE if exc.code == "approval_unavailable" else ToolErrorCode.PERMISSION_DENIED
         raise ToolError(code, str(exc), details={"code": exc.code}) from None

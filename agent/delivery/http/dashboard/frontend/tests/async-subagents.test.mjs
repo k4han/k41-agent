@@ -77,6 +77,15 @@ test('permission cards preserve interrupt and request identities and require a d
   assert.deepEqual(Array.from(request.questions[0].options, (option) => option.id), ['allow_once', 'allow_thread', 'deny']);
 });
 
+test('a task permission card offers the reusable scope included in its request', () => {
+  const request = asyncInputRequest({ id: 'interrupt-1', value: {
+    type: 'permission_request', tool_call_id: 'tool-1', request_id: 'request-1', action: 'edit', resource: '/workspace/report',
+    reusable_option: { id: 'allow_tool', label: 'Allow the write tool in this conversation' },
+  } });
+  assert.deepEqual(Array.from(request.questions[0].options, (option) => option.id),
+    ['allow_once', 'allow_thread', 'allow_tool', 'deny']);
+});
+
 test('task management URL encodes both parent and task identities', () => {
   assert.equal(asyncTaskPath('api:parent/a', 'task/b'), '/v2/api/chat/api%3Aparent%2Fa/async-tasks/task%2Fb');
 });

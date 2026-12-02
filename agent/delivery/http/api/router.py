@@ -98,6 +98,7 @@ async def accept_chat_response(request: ChatRequest, thread_id: str, admin: str)
         job_id = await notifications.accept_manual(
             thread_id=thread_id, interrupt_id=request.interrupt_id,
             payload=request.resume_payload.model_dump(exclude_none=True), owner_id=f"admin:{admin}",
+            permission_mode=request.permission_mode,
         )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None

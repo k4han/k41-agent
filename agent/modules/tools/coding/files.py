@@ -121,15 +121,18 @@ class FileService:
         return self.locks.setdefault(os.path.normcase(str(path)), RLock())
 
     def prepare(self, name: str, values: dict[str, Any], context: InvocationContext) -> None:
-        value = values.get("path", "")
-        self.permissions.resolve_path(context, value, "edit" if name in {"edit", "write"} else "read")
+        self._resolve_path(name, values, context)
+
+    def _resolve_path(self, name, values, context, *, allow_interrupt=True):
+        mutating = name in {"edit", "write"}
+        return self.permissions.resolve_path(context, values.get("path", ""), "edit" if mutating else "read",
+                                             allow_interrupt=allow_interrupt, grant_tool=name if mutating else None)
 
     async def execute(self, name: str, values: dict[str, Any], context: InvocationContext) -> ToolResult:
         return await asyncio.to_thread(self._execute, name, values, context)
 
     def _execute(self, name: str, values: dict[str, Any], context: InvocationContext) -> ToolResult:
-        path = self.permissions.resolve_path(context, values.get("path", ""),
-                    "edit" if name in {"edit", "write"} else "read", allow_interrupt=False)
+        path = self._resolve_path(name, values, context, allow_interrupt=False)
         if name == "read":
             with path.open("rb") as handle:
                 magic = handle.read(16)

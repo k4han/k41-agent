@@ -78,10 +78,11 @@ async def test_machine_creation_waits_for_k41_approval_and_runs_once(env, instab
 
 
 @pytest.mark.asyncio
-async def test_denying_k41_approval_never_creates_a_machine(env, instabox):
+@pytest.mark.parametrize("mode_on_resume", ["auto", "full_access"])
+async def test_denying_k41_approval_never_creates_a_machine(env, instabox, mode_on_resume):
     use_card_tools(env, "instabox_machine_create", permission_mode="auto")
     first = await env.collect(tool_prompt())
-    second = await env.collect(resume_payload=permission_resume(first, "deny"))
+    second = await env.collect(resume_payload=permission_resume(first, "deny"), permission_mode=mode_on_resume)
     assert "User denied instabox_machine_create" in texts(second)
     assert not create_requests(instabox) and not instabox.fake.machines
     assert not (await env.state()).next

@@ -307,7 +307,7 @@ class ChatStreamSession:
 
     def _queued_params(self, queue: ChatMessageQueue, message: QueuedChatMessage) -> dict[str, Any]:
         return {
-            **(queue.run_options or {}),
+            **message.run_options(queue.run_options or {}),
             "_run_id": self.run_id,
             "user_input": message.text,
             "attachments": message.attachments,
@@ -567,7 +567,7 @@ class ChatStreamManager:
 
         thread_id = resolve_thread_id(thread_id)
         normalized = await asyncio.to_thread(_normalize_chat_attachments, attachments) if attachments else []
-        message = QueuedChatMessage(message_id, text.strip(), normalized)
+        message = QueuedChatMessage(message_id, text.strip(), normalized, permission_mode=permission_mode)
         async with self._lock_thread(thread_id):
             self._ensure_open()
             queue = self._require_message_queue(thread_id, owner)
@@ -575,8 +575,6 @@ class ChatStreamManager:
             if queue.run_id is None and (next_message := queue.next_message()) is not None:
                 # An enqueue can arrive just after the run sends its last event.
                 run_options = queue.run_options
-                if run_options is not None and permission_mode is not None:
-                    run_options = {**run_options, "permission_mode": permission_mode}
                 try:
                     await self._start_pending_message(queue, next_message, run_options)
                 except ChatQueueConflict:
@@ -610,6 +608,8 @@ class ChatStreamManager:
             if queue.run_id is not None:
                 if not queue.can_insert:
                     raise ChatQueueConflict("This agent can only receive queued messages after the current turn.")
+                if permission_mode is not None:
+                    message.permission_mode = permission_mode
                 message.priority = True
                 message.error = None
                 message.revision += 1
@@ -618,8 +618,9 @@ class ChatStreamManager:
             elif queue.waiting:
                 raise ChatQueueConflict("Answer the pending request before sending a new message.")
             else:
-                run_options = {**queue.run_options, "permission_mode": permission_mode} if queue.run_options else None
-                await self._start_pending_message(queue, message, run_options)
+                if permission_mode is not None:
+                    message.permission_mode = permission_mode
+                await self._start_pending_message(queue, message, queue.run_options)
             return queue.snapshot()
 
     async def _start_pending_message(
@@ -639,7 +640,8 @@ class ChatStreamManager:
             with get_active_session_registry().reserve_thread_mutation(queue.thread_id, require_idle=True):
                 queue.paused = False
                 self._start_session(
-                    queue.thread_id, {**run_options, "user_input": message.text, "attachments": message.attachments},
+                    queue.thread_id, {**message.run_options(run_options), "user_input": message.text,
+                                      "attachments": message.attachments},
                     queue=queue, message=message,
                 )
         except (ThreadMutationConflictError, ValueError) as exc:

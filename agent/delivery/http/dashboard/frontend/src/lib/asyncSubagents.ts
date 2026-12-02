@@ -1,5 +1,5 @@
 import type { SubagentActivity, TranscriptItem } from "@/components/Transcript";
-import { normalizeUserInputRequest } from "@/lib/userInputRequest";
+import { normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 
 export type AsyncTask = SubagentActivity & {
   task_id: string;
@@ -92,12 +92,20 @@ export function mergeAsyncTask<T extends { version?: number; interrupts?: unknow
 export function asyncInputRequest(interrupt: { id: string; value: Record<string, unknown> }) {
   const value = interrupt.value;
   if (value.type === "permission_request") {
+    const options = [
+      { id: "allow_once", label: "Allow once" },
+      { id: "allow_thread", label: "Allow this exact request in this conversation" },
+    ];
+    const reusable = value.reusable_option as { id?: unknown; label?: unknown } | undefined;
+    if ((reusable?.id === "allow_command_family" || reusable?.id === "allow_tool") && typeof reusable.label === "string") {
+      options.push({ id: reusable.id, label: reusable.label });
+    }
+    options.push({ id: "deny", label: "Deny" });
     return normalizeUserInputRequest({
       tool_call_id: value.tool_call_id, interrupt_id: interrupt.id, title: "Tool permission approval",
-      questions: [{ id: `permission:${String(value.request_id)}`, question: `${value.action}: ${value.resource}\n${JSON.stringify(value.metadata || {})}`,
-        selection_mode: "single", required: true, free_text: { enabled: false }, options: [
-          { id: "allow_once", label: "Allow once" }, { id: "allow_thread", label: "Allow in this conversation" }, { id: "deny", label: "Deny" },
-        ] }], submit_label: "Apply decision",
+      questions: [{ id: `${TOOL_PERMISSION_QUESTION_PREFIX}${String(value.request_id)}`,
+        question: `${value.action}: ${value.resource}\n${JSON.stringify(value.metadata || {})}`,
+        selection_mode: "single", required: true, free_text: { enabled: false }, options }], submit_label: "Apply decision",
     });
   }
   return normalizeUserInputRequest({ ...value, interrupt_id: interrupt.id });

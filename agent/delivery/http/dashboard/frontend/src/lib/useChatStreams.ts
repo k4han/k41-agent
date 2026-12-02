@@ -399,7 +399,7 @@ export function useChatStreams(params: UseChatStreamsParams) {
     setItems(
       (current) =>
         current.map((item) =>
-          item.type === "user_input_request" && item.tool_call_id === toolCallId
+          item.type === "user_input_request" && item.tool_call_id === toolCallId && item.status === "pending"
             ? { ...item, ...patch }
             : item,
         ),

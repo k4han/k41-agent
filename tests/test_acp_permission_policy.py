@@ -11,6 +11,7 @@ from agent.modules.acp.tool_bridge import SessionTools, bridged_tool_name
 from agent.modules.tools.coding.models import InvocationContext, PermissionRule
 from agent.modules.tools.permissions import Permissions
 from agent.modules.tools.permissions.risk import RiskLevel, acp_operations, classify_acp_tool_call
+from agent.modules.tools.runtime.storage import OutputStore
 
 OPTIONS = [{"optionId": "once", "kind": "allow_once", "name": "Once"},
            {"optionId": "always", "kind": "allow_always", "name": "Always"},
@@ -164,6 +165,28 @@ def test_dangerous_native_request_queues_without_interrupting_the_reader(tmp_pat
     request = turn.next_pending()
     assert turn.answer(request.request_id, "once")
     assert responses == [(1, "once")]
+
+
+def test_native_shell_family_is_saved_by_k41_and_reused_within_its_directory(tmp_path, monkeypatch):
+    authority = Permissions(OutputStore(tmp_path / "artifacts"))
+    monkeypatch.setattr("agent.modules.tools.permissions.get_permissions", lambda: authority)
+    turn, responses = make_turn(tmp_path)
+    call = {"kind": "execute", "name": "run_command", "rawInput": {"command": "git status --short", "cwd": "."}}
+    turn.on_permission_request(1, {"toolCall": call, "options": OPTIONS})
+    pending = turn.next_pending()
+    assert pending.option("__allow_command_family__")["name"] == "Allow the git status command family in this conversation"
+    assert turn.answer(pending.request_id, "__allow_command_family__")
+    assert responses == [(1, "once")]
+
+    fresh_turn, fresh_responses = make_turn(tmp_path)
+    context = fresh_turn.permission_context
+    fresh_turn.update_policy(context, authority.granted_keys(context), True)
+    changed_flags = {**call, "rawInput": {**call["rawInput"], "command": "git status --branch"}}
+    fresh_turn.on_permission_request(2, {"toolCall": changed_flags, "options": OPTIONS})
+    assert fresh_responses == [(2, "once")]
+    changed_directory = {**changed_flags, "rawInput": {**changed_flags["rawInput"], "cwd": "subdir"}}
+    fresh_turn.on_permission_request(3, {"toolCall": changed_directory, "options": OPTIONS})
+    assert fresh_responses == [(2, "once")] and fresh_turn.next_pending() is not None
 
 
 def test_approval_unavailable_is_visible(tmp_path):
