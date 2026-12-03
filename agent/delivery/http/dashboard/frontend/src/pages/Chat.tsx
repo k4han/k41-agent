@@ -684,11 +684,35 @@ export function ChatPage() {
     setWorkspaceRef(value);
   };
 
+  // Resolve a freshly picked project workspace as soon as it is selected (new
+  // chat only) so the workspace panel reflects the choice immediately instead
+  // of waiting for the first message to resolve the draft.
+  let draftResolveRequestId = 0;
+  const resolveDraftWorkspace = async (selection: WorkspaceSelectionDraft) => {
+    if (currentThreadId() || selection.source === "no-workspace") return;
+    const requestId = ++draftResolveRequestId;
+    try {
+      const response = await postJson<WorkspaceResolvePayload>(
+        "/dashboard-api/workspace/resolve",
+        buildWorkspaceResolvePayload(selection),
+      );
+      const execution = workspaceExecution(response.workspace);
+      if (!execution) return;
+      if (requestId !== draftResolveRequestId || currentThreadId()) return;
+      // Drop the result if the user picked a different workspace meanwhile.
+      if (JSON.stringify(workspaceSelection()) !== JSON.stringify(selection)) return;
+      setWorkspace(response.workspace);
+    } catch {
+      // Keep the draft; the workspace still resolves on the first message.
+    }
+  };
+
   const setWorkspaceDraft = (selection: WorkspaceSelectionDraft) => {
     setWorkspaceBinding(null);
     setWorkspaceSelection(selection);
     setWorkspaceRef(null);
     setWorkingDir(workspaceSelectionLocator(selection));
+    void resolveDraftWorkspace(selection);
   };
 
   const draftProjectId = () => !currentThreadId() ? location.state?.projectId ?? undefined : undefined;
