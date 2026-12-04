@@ -1043,7 +1043,7 @@ wheels = [
 
 [[package]]
 name = "k41-agent"
-version = "0.1.57"
+version = "0.1.58"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
