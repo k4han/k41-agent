@@ -35,6 +35,7 @@ import { Portal } from "solid-js/web";
 
 import { Dialog } from "@/components/Dialog";
 import { WorkspaceFilePreview } from "@/components/WorkspaceFilePreview";
+import { WorkspaceGitControls } from "@/components/WorkspaceGitControls";
 import { WorkspaceVirtualList } from "@/components/WorkspaceVirtualList";
 import { useToast } from "@/components/Toast";
 import { apiFetch, postJson } from "@/lib/api";
@@ -43,6 +44,7 @@ import { getBackends } from "@/lib/catalogStore";
 import { highlightCode, languageFromPath } from "@/lib/codeHighlight";
 import { useBrowserSession, type BrowserSession } from "@/lib/useBrowserSession";
 import { useComputerSession } from "@/lib/useComputerSession";
+import type { WorkspaceGit } from "@/lib/useWorkspaceGit";
 import { matchesWorkspaceEvent, singleFlight, visibleWorkspaceDirectories, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, WORKSPACE_REFRESH_DELAY_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { createDarkMode } from "@/lib/theme";
@@ -60,6 +62,7 @@ type WorkspaceTreePayload = {
 
 type WorkspaceChange = {
   path: string;
+  git_path?: string;
   status: string;
   additions?: number;
   deletions?: number;
@@ -106,8 +109,12 @@ type WorkspaceResolvePayload = {
   workspace: WorkspaceRef;
 };
 
-type WorkspaceTab = "changes" | "files" | "browser" | "desktop" | "settings" | `file:${string}`;
+type WorkspaceTab = "git" | "files" | "browser" | "desktop" | "settings" | `file:${string}`;
 
+const MAX_SELECTED_GIT_PATHS = 500;
+const gitChangeLabels: Record<string, string> = {
+  A: "added", C: "copied", D: "deleted", M: "modified", R: "renamed", T: "modified", U: "conflicted", "?": "untracked",
+};
 const BrowserPanel = lazy(() => import("@/components/BrowserPanel").then(module => ({ default: module.BrowserPanel })));
 const WorkspaceDesktop = lazy(() => import("@/components/WorkspaceDesktop").then(module => ({ default: module.WorkspaceDesktop })));
 const WorkspaceProjectSettings = lazy(() => import("@/components/WorkspaceProjectSettings").then(module => ({ default: module.WorkspaceProjectSettings })));
@@ -231,6 +238,7 @@ export function WorkspaceExplorer(props: {
   onWorkingDirChange: (value: WorkspaceRef | string | null) => void;
   onCollapse?: () => void;
   browserRequest?: number;
+  git?: WorkspaceGit;
   browserSession?: BrowserSession;
   onBrowserActiveChange?: (active: boolean) => void;
   onBrowserOpen?: () => void;
@@ -255,6 +263,31 @@ export function WorkspaceExplorer(props: {
   const [changesError, setChangesError] = createSignal("");
   const [gitMessage, setGitMessage] = createSignal("");
   const [isGitRepo, setIsGitRepo] = createSignal(true);
+  const [changeMode, setChangeMode] = createSignal<"staged" | "unstaged">("unstaged");
+  const [selectedChanges, setSelectedChanges] = createSignal<ReadonlySet<string>>(new Set());
+  const gitStatus = () => props.git?.status();
+  const visibleChanges = createMemo(() => !gitStatus() ? changes() : changes().filter(change => changeMode() === "staged"
+    ? Boolean(change.index_status && ![" ", "?"].includes(change.index_status))
+    : Boolean(change.working_tree_status && change.working_tree_status !== " ")));
+  const changePaths = createMemo(() => Array.from(new Set(visibleChanges().flatMap(change => change.git_path ? [change.git_path] : []))));
+  const selectedPaths = createMemo(() => changePaths().filter(path => selectedChanges().has(path)));
+  const allSelected = () => changePaths().length > 0 && selectedPaths().length === changePaths().length;
+  const selectionReady = () => {
+    const status = gitStatus();
+    const count = changeMode() === "staged" ? status?.staged_count : status?.unstaged_count;
+    return changesLoaded() && !changesLoading() && !changesError() && count === changePaths().length;
+  };
+  const selectionLabel = () => {
+    const action = changeMode() === "staged" ? "Unstage" : "Stage";
+    const scope = allSelected() ? "all" : "selected";
+    const count = selectedPaths().length;
+    return `${action} ${scope}${count ? ` (${count})` : ""}`;
+  };
+  const tooManyPaths = () => !allSelected() && selectedPaths().length > MAX_SELECTED_GIT_PATHS;
+  const changeStatus = (change: WorkspaceChange) => {
+    const code = changeMode() === "staged" ? change.index_status : change.working_tree_status;
+    return gitStatus() && code ? gitChangeLabels[code] || change.status : change.status;
+  };
   const [expandedChangePath, setExpandedChangePath] = createSignal("");
   const [diffPayload, setDiffPayload] = createSignal<WorkspaceDiffPayload | null>(null);
   const [diffLoading, setDiffLoading] = createSignal(false);
@@ -480,7 +513,7 @@ export function WorkspaceExplorer(props: {
   const pollInterval = () => props.running ? WORKSPACE_RUNNING_POLL_MS : WORKSPACE_IDLE_POLL_MS;
   const treeVisible = () => openTabs().includes("files") && lastPrimaryTab() === "files"
     && !(splitLayout() && fileExpanded()) && !(isCompact() && activeTab().startsWith("file:") && treeCollapsed());
-  const changesVisible = () => openTabs().includes("changes") && lastPrimaryTab() === "changes" && !(splitLayout() && fileExpanded());
+  const changesVisible = () => openTabs().includes("git") && lastPrimaryTab() === "git" && !(splitLayout() && fileExpanded());
   const fileVisible = () => activeTab().startsWith("file:") && !panelActive() && !(splitLayout() && fileCollapsed());
   const browserSession = props.browserSession ?? useBrowserSession({
     threadId: () => props.onBrowserResume ? props.threadId || null : null,
@@ -501,9 +534,12 @@ export function WorkspaceExplorer(props: {
     if (browserSession.hasOpenSession() && dismissedBrowsers.get(props.threadId) !== key) addBackgroundTab("browser");
   };
   createEffect(on(() => [props.threadId, browserSession.sessionKey()] as const, () => syncBrowserTab()));
+  const syncGitTab = () => { if (props.git?.attention() || props.git?.canInit()) addBackgroundTab("git"); };
+  createEffect(on(() => [props.git?.attention(), props.git?.canInit()] as const, syncGitTab));
   createEffect(on(() => changes().length > 0, (changed) => {
+    if (props.git) return;
     if (!changed) changesDismissed = false;
-    else if (!changesDismissed) addBackgroundTab("changes");
+    else if (!changesDismissed) addBackgroundTab("git");
   }));
   createEffect(on(() => [desktopBackend(), desktopLocator(), computerSession.state()?.running] as const, ([backend, locator, running], previous) => {
     if (!previous || previous[0] !== backend || previous[1] !== locator || running === false) desktopDismissed = false;
@@ -656,7 +692,7 @@ export function WorkspaceExplorer(props: {
       setDiffLoading(true);
     });
     try {
-      const query = workspaceQuery(props.threadId, queryWorkspace(), { path });
+      const query = workspaceQuery(props.threadId, queryWorkspace(), gitStatus() ? { path, mode: changeMode() } : { path });
       const payload = await apiFetch<WorkspaceDiffPayload>(
         `/dashboard-api/workspace/diff?${query}`,
         { signal: AbortSignal.any([requestController.signal, diffController.signal]) },
@@ -774,6 +810,8 @@ export function WorkspaceExplorer(props: {
       setChangesError("");
       setGitMessage("");
       setIsGitRepo(true);
+      setChangeMode("unstaged");
+      setSelectedChanges(new Set<string>());
       setExpandedChangePath("");
       setDiffPayload(null);
       setDiffLoading(false);
@@ -782,6 +820,7 @@ export function WorkspaceExplorer(props: {
       setActiveTab(currentView);
       setLastPrimaryTab(currentView);
       syncBrowserTab();
+      syncGitTab();
       if (computerSession.state()?.running) addBackgroundTab("desktop");
       setActionMenuPath(null);
       setPlusMenuOpen(false);
@@ -855,6 +894,7 @@ export function WorkspaceExplorer(props: {
         discover ? loadChanges(targetGeneration) : undefined,
         filePath ? loadFile(filePath, targetGeneration) : undefined,
         diffPath ? loadDiff(diffPath, targetGeneration) : undefined,
+        changesVisible() && reason !== "activate" ? props.git?.refresh() : undefined,
       ]);
     } finally {
       if (!disposed && targetGeneration === generation) {
@@ -922,17 +962,56 @@ export function WorkspaceExplorer(props: {
 
   const toggleChangeDiff = (path: string) => {
     if (expandedChangePath() === path) {
-      diffController.abort();
-      diffRequestId += 1;
-      diffVersion = -1;
-      setExpandedChangePath("");
-      setDiffLoading(false);
-      setDiffPayload(null);
-      setDiffError("");
+      closeChangeDiff();
       return;
     }
     void loadDiff(path);
   };
+
+  const closeChangeDiff = () => {
+    diffController.abort();
+    diffRequestId += 1;
+    diffVersion = -1;
+    setExpandedChangePath("");
+    setDiffLoading(false);
+    setDiffPayload(null);
+    setDiffError("");
+  };
+
+  const selectChangeMode = (mode: "staged" | "unstaged") => {
+    if (changeMode() === mode) return;
+    closeChangeDiff();
+    setSelectedChanges(new Set<string>());
+    setChangeMode(mode);
+  };
+
+  const selectChange = (path: string, selected: boolean) => setSelectedChanges(current => {
+    const next = new Set(current);
+    if (selected) next.add(path);
+    else next.delete(path);
+    return next;
+  });
+
+  const gitChanged = () => {
+    workspaceVersion += 1;
+    scheduleRefresh("event");
+  };
+
+  const stageSelected = async () => {
+    const paths = selectedPaths();
+    if (!selectionReady() || !paths.length || tooManyPaths()) return;
+    const unstage = changeMode() === "staged";
+    const result = allSelected()
+      ? await props.git?.perform({ action: unstage ? "unstage_all" : "stage_all" })
+      : await props.git?.perform({ action: unstage ? "unstage" : "stage", paths });
+    if (!result) return;
+    setSelectedChanges(new Set<string>());
+    closeChangeDiff();
+    gitChanged();
+  };
+
+  createEffect(on(() => gitStatus()?.revision, () => setSelectedChanges(new Set<string>()), { defer: true }));
+  createEffect(on(() => [gitStatus()?.head, gitStatus()?.branch] as const, closeChangeDiff, { defer: true }));
 
   const openTab = (tab: WorkspaceTab) => {
     setOpenTabs((current) => (current.includes(tab) ? current : [...current, tab]));
@@ -981,7 +1060,10 @@ export function WorkspaceExplorer(props: {
     }
     if (tab === "browser") dismissedBrowsers.set(props.threadId, browserSession.sessionKey());
     if (tab === "desktop") desktopDismissed = true;
-    if (tab === "changes") changesDismissed = true;
+    if (tab === "git") {
+      changesDismissed = true;
+      props.git?.dismiss();
+    }
     const current = openTabs();
     const nextTabs = current.filter((t) => t !== tab);
     setOpenTabs(nextTabs);
@@ -1027,7 +1109,10 @@ export function WorkspaceExplorer(props: {
     () => {
       if (canAutoRefresh()) {
         if (fileVisible()) void loadFile(activeFilePath());
-        if (changesVisible() && expandedChangePath()) void loadDiff(expandedChangePath());
+        if (changesVisible()) {
+          if (expandedChangePath()) void loadDiff(expandedChangePath());
+          if (!gitStatus()) void props.git?.refresh();
+        }
       }
       scheduleRefresh("activate");
       schedulePoll();
@@ -1285,6 +1370,18 @@ export function WorkspaceExplorer(props: {
     return `${backend}:${locator}:${root}`;
   });
   createEffect(on(workspaceRefreshKey, hardRefresh));
+  createEffect(on(() => [props.git?.context(), props.threadId, props.binding?.runtime_generation] as const, () => {
+    setOpenTabs(current => current.filter(tab => tab !== "git"));
+    if (lastPrimaryTab() === "git") {
+      addBackgroundTab("files");
+      setLastPrimaryTab("files");
+      if (!activeTab().startsWith("file:")) setActiveTab("files");
+    }
+    setChangeMode("unstaged");
+    setSelectedChanges(new Set<string>());
+    closeChangeDiff();
+    syncGitTab();
+  }, { defer: true }));
   // Apply browser requests queued before lazy loading after the initial reset.
   createEffect(on(() => props.browserRequest, (request) => {
     if (request) openTab("browser");
@@ -1462,9 +1559,9 @@ export function WorkspaceExplorer(props: {
           <For each={primaryTabs()}>
             {(tab) => {
               const isFiles = tab === "files";
-              const isChanges = tab === "changes";
+              const isChanges = tab === "git";
               const isSettings = tab === "settings";
-              const label = isFiles ? "Files" : isChanges ? "Changes" : isSettings ? "Settings" : tab === "desktop" ? "Desktop" : "Browser";
+              const label = isFiles ? "Files" : isChanges ? "Git" : isSettings ? "Settings" : tab === "desktop" ? "Desktop" : "Browser";
 
               return (
                 <div
@@ -1490,7 +1587,7 @@ export function WorkspaceExplorer(props: {
                       closeTab(tab, event);
                     }
                   }}
-                  title={isFiles ? "Files Explorer" : isChanges ? "Git Changes" : label}
+                  title={isFiles ? "Files Explorer" : label}
                 >
                   <div class="workspace-tab-icon-slot">
                     <span class="workspace-tab-icon" aria-hidden="true">
@@ -1578,20 +1675,20 @@ export function WorkspaceExplorer(props: {
                     </Show>
                   </button>
                   <button
-                    class={`workspace-plus-menu-item ${openTabs().includes("changes") ? "is-open" : ""}`}
+                    class={`workspace-plus-menu-item ${openTabs().includes("git") ? "is-open" : ""}`}
                     type="button"
                     role="menuitem"
                     onClick={() => {
-                      openTab("changes");
+                      openTab("git");
                       setPlusMenuOpen(false);
                     }}
                   >
                     <GitCompare size={15} />
-                    <span>Git Changes</span>
+                    <span>Git</span>
                     <Show when={changes().length > 0}>
                       <span class="workspace-tab-count">{changes().length}</span>
                     </Show>
-                    <Show when={openTabs().includes("changes")}>
+                    <Show when={openTabs().includes("git")}>
                       <span class="workspace-menu-pill">Open</span>
                     </Show>
                   </button>
@@ -1820,10 +1917,10 @@ export function WorkspaceExplorer(props: {
               <button
                 class="btn btn-sm"
                 type="button"
-                onClick={() => openTab("changes")}
+                onClick={() => openTab("git")}
               >
                 <GitCompare size={14} />
-                <span>Git Changes</span>
+                <span>Git</span>
                 <Show when={changes().length > 0}>
                   <span class="workspace-tab-count">{changes().length}</span>
                 </Show>
@@ -1857,12 +1954,45 @@ export function WorkspaceExplorer(props: {
             </Suspense>
           </section>
         )}</Show>
-        <Show when={openTabs().includes("changes")}>
+        <Show when={openTabs().includes("git")}>
           <section
-            class="workspace-section workspace-tab-panel"
+            class="workspace-section workspace-tab-panel workspace-git-panel"
             role="tabpanel"
-            hidden={lastPrimaryTab() !== "changes"}
+            aria-label="Git"
+            hidden={lastPrimaryTab() !== "git"}
           >
+            <Show when={props.git?.context()} keyed>
+              <Show when={props.git}>
+                {git => <WorkspaceGitControls git={git()} threadId={props.threadId} onChanged={gitChanged} />}
+              </Show>
+            </Show>
+            <Show when={props.git && gitStatus()}>
+              <div class="workspace-git-change-controls">
+                <div class="workspace-git-change-modes" role="group" aria-label="Change groups">
+                  <button type="button" aria-label="Unstaged changes" aria-pressed={changeMode() === "unstaged"}
+                    onClick={() => selectChangeMode("unstaged")}>Unstaged <span>{gitStatus()?.unstaged_count}</span></button>
+                  <button type="button" aria-label="Staged changes" aria-pressed={changeMode() === "staged"}
+                    onClick={() => selectChangeMode("staged")}>Staged <span>{gitStatus()?.staged_count}</span></button>
+                </div>
+                <Show when={!props.git?.readOnlyReason()}>
+                  <div class="workspace-git-selection">
+                    <label>
+                      <input type="checkbox" aria-label={changeMode() === "staged" ? "Select all staged files" : "Select all unstaged files"}
+                        checked={allSelected()} disabled={props.git?.disabled() || !selectionReady() || !changePaths().length}
+                        ref={input => createEffect(() => { input.indeterminate = selectedPaths().length > 0 && !allSelected(); })}
+                        onChange={event => setSelectedChanges(event.currentTarget.checked ? new Set(changePaths()) : new Set<string>())} />
+                      Select all
+                    </label>
+                    <button type="button" class="btn btn-sm" disabled={props.git?.disabled() || !selectionReady() || !selectedPaths().length || tooManyPaths()}
+                      onClick={() => void stageSelected()}>{selectionLabel()}</button>
+                  </div>
+                  <Show when={tooManyPaths()}>
+                    <p class="hint workspace-git-note">Select up to {MAX_SELECTED_GIT_PATHS} files at once or choose Select all.</p>
+                  </Show>
+                </Show>
+              </div>
+            </Show>
+            <Show when={!props.git?.context() || gitStatus() || (changesLoaded() && isGitRepo())}>
             <Show
               when={!changesLoading() || changesLoaded()}
               fallback={<div class="empty compact">Loading changes...</div>}
@@ -1872,12 +2002,14 @@ export function WorkspaceExplorer(props: {
                 fallback={<div class="empty compact">{changesError()}</div>}
               >
                 <Show
-                  when={changes().length > 0}
-                  fallback={<div class="empty compact">{gitMessage() || "No changed files."}</div>}
+                  when={visibleChanges().length > 0}
+                  fallback={<div class="empty compact workspace-git-change-empty">{gitStatus()
+                    ? changeMode() === "staged" ? "No staged files." : "No unstaged files."
+                    : gitMessage() || "No changed files."}</div>}
                 >
                   <WorkspaceVirtualList
                     class="workspace-change-list"
-                    items={changes()}
+                    items={visibleChanges()}
                     itemKey={change => change.path}
                     estimateSize={34}
                     gap={5}
@@ -1886,6 +2018,11 @@ export function WorkspaceExplorer(props: {
                         <div
                           class={`workspace-change-item ${isChangeExpanded(change().path) ? "expanded" : ""}`}
                         >
+                          <div class="workspace-git-change-row">
+                          <Show when={gitStatus() && !props.git?.readOnlyReason() && change().git_path}>
+                            {path => <input type="checkbox" aria-label={`Select ${path()}`} checked={selectedChanges().has(path())}
+                              disabled={props.git?.disabled()} onChange={event => selectChange(path(), event.currentTarget.checked)} />}
+                          </Show>
                           <button
                             class={`workspace-change-row ${isChangeExpanded(change().path) ? "active" : ""}`}
                             type="button"
@@ -1901,7 +2038,8 @@ export function WorkspaceExplorer(props: {
                                 <ChevronDown size={14} />
                               </Show>
                             </span>
-                            <span class="workspace-change-path">{change().path}</span>
+                            <span class="workspace-change-path">{change().git_path || change().path}</span>
+                            <Show when={!gitStatus() || !(change().index_status?.trim() && change().working_tree_status?.trim())}>
                             <span class="workspace-change-stats">
                               <Show when={change().additions !== undefined}>
                                 <span class="workspace-change-additions">
@@ -1914,10 +2052,12 @@ export function WorkspaceExplorer(props: {
                                 </span>
                               </Show>
                             </span>
-                            <span class={`workspace-change-status ${change().status}`}>
-                              {statusLabel(change().status)}
+                            </Show>
+                            <span class={`workspace-change-status ${changeStatus(change())}`}>
+                              {statusLabel(changeStatus(change()))}
                             </span>
                           </button>
+                          </div>
                           <Show when={isChangeExpanded(change().path)}>
                             <div class="workspace-change-diff">
                               <Show
@@ -1954,7 +2094,8 @@ export function WorkspaceExplorer(props: {
                 </Show>
               </Show>
             </Show>
-            <Show when={!isGitRepo()}>
+            </Show>
+            <Show when={!isGitRepo() && !props.git?.context()}>
               <div class="hint workspace-hint">Diff requires a Git workspace.</div>
             </Show>
           </section>

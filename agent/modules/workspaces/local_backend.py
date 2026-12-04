@@ -358,7 +358,7 @@ class LocalWorkspaceBackend:
         self._git_status_cache_ts = time.monotonic()
         return result
 
-    async def diff(self, path: str) -> dict[str, Any]:
+    async def diff(self, path: str, *, mode: str = "all") -> dict[str, Any]:
         cached_status = self._git_status_cache
         if cached_status is not None:
             elapsed = time.monotonic() - self._git_status_cache_ts
@@ -369,6 +369,7 @@ class LocalWorkspaceBackend:
             working_dir=str(self.root),
             path=path,
             cached_status=cached_status,
+            mode=mode,
         )
 
     async def rename(self, *, path: str, new_name: str) -> dict[str, Any]:

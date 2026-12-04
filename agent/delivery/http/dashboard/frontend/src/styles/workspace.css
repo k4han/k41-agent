@@ -1234,6 +1234,339 @@ body.workspace-row-resizing .workspace-explorer * {
 }
 
 /* Changes List */
+.workspace-git-panel {
+  container: workspace-git / inline-size;
+}
+
+.workspace-git-controls {
+  display: grid;
+  gap: 9px;
+  margin: 9px 9px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.workspace-git-header,
+.workspace-git-remote,
+.workspace-git-toolbar,
+.workspace-git-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workspace-git-header {
+  flex-wrap: nowrap;
+  gap: 7px;
+}
+
+.workspace-git-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 31px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--font-size-workspace);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.workspace-git-branch:disabled {
+  cursor: default;
+}
+
+.workspace-git-branch:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.workspace-git-controls svg,
+.workspace-git-form svg {
+  flex-shrink: 0;
+}
+
+.workspace-git-branch span,
+.workspace-git-repository span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-git-head {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+
+.workspace-git-refresh {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.workspace-git-remote {
+  min-height: 29px;
+  flex-wrap: nowrap;
+  font-size: var(--font-size-workspace);
+  color: var(--muted);
+}
+
+.workspace-git-remote select {
+  max-width: 42%;
+  min-width: 0;
+  min-height: 27px;
+  padding-block: 2px;
+  font-size: inherit;
+}
+
+.workspace-git-repository,
+.workspace-git-sync-status,
+.workspace-git-sync-status span,
+.workspace-git-published,
+.workspace-git-notice,
+.workspace-git-notice a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workspace-git-sync-status,
+.workspace-git-published {
+  margin-inline-start: auto;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.workspace-git-published,
+.workspace-git-notice {
+  color: var(--success);
+}
+
+.workspace-git-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.workspace-git-empty-icon {
+  display: grid;
+  flex: 0 0 34px;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.workspace-git-empty-copy {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.workspace-git-empty-copy strong {
+  font-size: 0.8125rem;
+}
+
+.workspace-git-empty-copy p {
+  margin: 0 0 3px;
+}
+
+.workspace-git-change-controls {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px 9px 0;
+}
+
+.workspace-git-change-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.workspace-git-change-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 29px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-workspace);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-git-change-modes button:hover,
+.workspace-git-change-modes button[aria-pressed="true"] {
+  color: var(--fg);
+}
+
+.workspace-git-change-modes button[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.workspace-git-change-modes span {
+  min-width: 1.3rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-git-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 31px;
+  padding-inline: 3px 0;
+}
+
+.workspace-git-selection label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--font-size-workspace);
+  cursor: pointer;
+}
+
+.workspace-git-selection input,
+.workspace-git-change-row > input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.workspace-git-change-row {
+  display: flex;
+  align-items: center;
+}
+
+.workspace-git-change-row > input {
+  flex: 0 0 auto;
+  margin-inline: 10px 2px;
+}
+
+.workspace-git-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-git-warning {
+  color: var(--warning);
+  font-size: var(--font-size-workspace);
+}
+
+.workspace-git-error {
+  color: var(--danger);
+}
+
+.workspace-git-form > fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.workspace-git-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.workspace-git-visibility {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspace-git-visibility legend {
+  margin-bottom: 5px;
+}
+
+.workspace-git-visibility label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.workspace-git-visibility label:has(input:checked) {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.workspace-git-visibility input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.workspace-git-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.workspace-git-create-branch {
+  margin-inline-end: auto;
+}
+
+.workspace-git-panel .workspace-change-list {
+  padding: 7px 9px;
+}
+
+.workspace-git-change-empty {
+  margin: 7px 9px;
+}
+
+@container workspace-git (width < 300px) {
+  .workspace-git-remote {
+    flex-wrap: wrap;
+  }
+
+  .workspace-git-sync-status,
+  .workspace-git-published {
+    margin-inline-start: 0;
+  }
+}
+
 .workspace-change-list {
   display: flex;
   flex-direction: column;
@@ -1314,6 +1647,7 @@ body.workspace-row-resizing .workspace-explorer * {
 }
 
 .workspace-change-status {
+  grid-column: 4;
   overflow: hidden;
   border-radius: 4px;
   background: color-mix(in srgb, var(--muted) 10%, transparent);

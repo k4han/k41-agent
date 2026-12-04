@@ -25,6 +25,7 @@ from agent.shared.config import (
     is_platform_managed_key,
     is_runtime_key,
 )
+from agent.shared.config.constants import DEFAULT_GIT_COMMIT_ATTRIBUTION, GIT_BOT_EMAIL_KEY, GIT_COMMIT_ATTRIBUTION_KEY, GIT_COMMIT_ATTRIBUTION_OPTIONS
 from agent.shared.infrastructure.config_file import coerce_bool
 
 
@@ -296,6 +297,19 @@ def is_channel_context_trim_setting(key: str) -> bool:
 
 
 def normalize_setting_value(key: str, value: Any | None) -> Any | None:
+    if key == GIT_COMMIT_ATTRIBUTION_KEY:
+        if value is None:
+            return DEFAULT_GIT_COMMIT_ATTRIBUTION
+        if value not in GIT_COMMIT_ATTRIBUTION_OPTIONS:
+            raise HTTPException(400, "Select User only or User + bot for commit attribution.")
+        return value
+    if key == GIT_BOT_EMAIL_KEY:
+        from agent.modules.workspaces.git_attribution import normalize_git_bot_email
+
+        try:
+            return normalize_git_bot_email(value)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if key in {"decision.default_provider", "decision.router.llm_model"}:
         if value is not None and not isinstance(value, str):
             raise HTTPException(400, f"{key} must be a string.")

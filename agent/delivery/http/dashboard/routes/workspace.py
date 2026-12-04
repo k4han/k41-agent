@@ -4,7 +4,7 @@ from collections.abc import Callable
 import json
 import mimetypes
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import anyio
@@ -259,6 +259,7 @@ async def get_dashboard_workspace_diff(
     locator: str | None = Query(default=None, description="Backend-specific locator."),
     root: str | None = Query(default=None, description="Root directory override."),
     path: str = Query(..., min_length=1, description="File path to get the diff for."),
+    mode: Literal["all", "staged", "unstaged"] = "all",
 ) -> dict[str, Any]:
     """Get the diff for a specific file in the workspace."""
     try:
@@ -268,7 +269,7 @@ async def get_dashboard_workspace_diff(
             locator=locator,
             root=root, project_id=project_id, project_workspace_id=project_workspace_id,
         )
-        async def _op(b): return await b.diff(path)
+        async def _op(b): return await (b.diff(path) if mode == "all" else b.diff(path, mode=mode))
         return await _run_workspace_capability_operation(
             workspace,
             thread_id,

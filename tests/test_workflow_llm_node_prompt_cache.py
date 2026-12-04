@@ -167,6 +167,23 @@ async def test_project_secret_names_refresh_outside_the_cached_prompt(cached_llm
 
 
 @pytest.mark.asyncio
+async def test_git_attribution_changes_reach_shell_agents_without_rebuilding_the_prompt(cached_llm_node, monkeypatch):
+    from agent.modules.workspaces import git_attribution
+
+    preferences = {"git.commit_attribution": "user_only", "git.bot_email": "kai@example.invalid"}
+    monkeypatch.setattr(git_attribution, "get_config_service", lambda: SimpleNamespace(get=preferences.get, get_str=preferences.get))
+    await cached_llm_node.run(allowed_tool_names=["bash"])
+    preferences["git.commit_attribution"] = "user_and_bot"
+    await cached_llm_node.run(allowed_tool_names=["bash"])
+    assert cached_llm_node.calls["builder"] == 1
+    first, second = cached_llm_node.captured["system_prompts"]
+    assert "Co-authored-by" not in first
+    assert "Co-authored-by: Kai Agent <kai@example.invalid>" in second
+    await cached_llm_node.run(allowed_tool_names=["read"])
+    assert "Co-authored-by" not in cached_llm_node.captured["system_prompts"][-1]
+
+
+@pytest.mark.asyncio
 async def test_stale_project_secret_binding_does_not_block_chat(cached_llm_node, isolated_container):
     from unittest.mock import AsyncMock
     from agent.modules.projects.workspaces import ProjectWorkspaceError

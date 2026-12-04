@@ -237,7 +237,7 @@ class ThreadWorkspaceBackend(DeferredWorkspaceBackend):
                 from agent.modules.workspaces import thread_storage_key
                 rows, _ = await self.service.host_mirrors.thread_status(self.thread_id)
                 key = thread_storage_key(rows)
-                with self.service.switcher.run_lease(-int(key)):
+                with self.service.switcher.run_lease(-int(key), ref=self.ref):
                     try:
                         async with self.service.host_mirrors.thread_locks.setdefault(key, asyncio.Lock()):
                             rows = await self.service.host_mirrors._refresh_threads(rows, self.ref)

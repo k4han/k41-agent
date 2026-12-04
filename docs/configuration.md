@@ -305,6 +305,10 @@ Trong dashboard Settings > Connections > GitHub, end user chỉ bật `channels.
 
 App cần quyền Metadata read, Issues read/write, Contents read/write, Pull requests read/write. Thêm quyền tổ chức **Members: Read** nếu cấu hình dùng `OWNER` hoặc `MEMBER` mà không cho phép `COLLABORATOR` để xác minh người gắn nhãn hoặc mở lại issue của người khác. Bật events `issues`, `issue_comment`, `pull_request_review_comment`, `installation`, `installation_repositories`, `ping`. Endpoint nhận webhook là `/channels/github/webhook`.
 
+Để tạo repo từ tab Git trong Chat, cấp thêm quyền **Repository creation: Write** và chấp thuận quyền mới trên tài khoản hoặc tổ chức đã cài App. Tab Git tạo repo trống và gắn `origin`. Người dùng chọn mức hiển thị và bấm `Push` riêng để gửi commit. App cần quyền **Workflows: Write** khi push có thay đổi tệp quy trình GitHub Actions.
+
+Trong **Settings → Server Runtime → Git**, chọn **User only** hoặc **User + bot** làm mặc định cho commit trong Chat. Cả hai chế độ lấy tác giả chính từ cấu hình Git của workspace. **User + bot** thêm Kai Agent qua `Co-authored-by`, và hộp thoại commit cho phép đổi chế độ cho từng commit. Để GitHub liên kết hồ sơ bot, đặt **Bot co-author email** thành email gắn với tài khoản bot. [Hướng dẫn đồng tác giả của GitHub](https://docs.github.com/en/pull-requests/how-tos/commit-changes/creating-a-commit-with-multiple-authors)
+
 Repo được clone vào `<workspace.github.root>/{owner}/{repo}`. Khi issue/comment được trigger, backend chuẩn bị branch local, chạy agent trong working directory của repo, rồi commit/push/create PR bằng installation token. Khi có `pull_request_review_comment`, backend checkout branch đang mở PR, chạy agent với ngữ cảnh review comment, rồi commit/push lại cùng PR.
 
 Tắt tích hợp GitHub sẽ tạm dừng hàng đợi webhook và chặn các bước ghi GitHub tiếp theo của tác vụ đang chạy. Khi bật lại, worker tiếp tục xử lý các sự kiện đang chờ. Sự kiện lỗi hoặc tác vụ bị gián đoạn được giữ trong 30 ngày. Vào **Settings → Connections → GitHub → Failed webhook deliveries** để xem lỗi và chạy lại. Nếu sự kiện đã tới bước xuất bản, hãy kiểm tra nhánh hoặc PR trên GitHub trước khi chạy lại.

@@ -44,6 +44,7 @@ import type { ThreadMessagesPayload } from "@/lib/chatThreads";
 import { fetchEarlierThreadPage, fetchThreadForRegeneration } from "@/lib/threadHistory";
 import type { ChatExportTarget } from "@/lib/chatExport";
 import {
+  isNoWorkspace,
   localWorkspaceRef,
   sandboxWorkspaceRef,
   resolveWorkspaceWorkingDir,
@@ -104,6 +105,7 @@ import { createReplayCallbacks, preserveTranscriptIds } from "@/lib/chatStreamRe
 import { useAsyncTasks } from "@/lib/useAsyncSubagent";
 import { attachAsyncTaskActivities, missingAsyncTasks } from "@/lib/asyncSubagents";
 import { useWorkspaceExplorer } from "@/lib/useWorkspaceExplorer";
+import { useWorkspaceGit } from "@/lib/useWorkspaceGit";
 import { useBrowserSession } from "@/lib/useBrowserSession";
 import { useWorkspaceRuntime } from "@/lib/useWorkspaceRuntime";
 import { singleFlight } from "@/lib/workspaceRefresh";
@@ -1329,6 +1331,10 @@ export function ChatPage() {
       showToast("Wait for compaction to finish.", "warning");
       return;
     }
+    if (workspaceGit.writing()) {
+      showToast("Wait for the Git operation to finish.", "warning");
+      return;
+    }
     const draftScope = currentThreadId() || newChatQueueScope();
     const selectedAttachments = queuedDraft ? [] : attachments();
     const attachedFiles = queuedDraft?.attachments ?? selectedAttachments.map(toPayloadAttachment);
@@ -2141,6 +2147,17 @@ export function ChatPage() {
 
   // A memo so refreshing the same thread's payload does not refetch sessions.
   const readyThreadId = createMemo(() => threadData()?.thread_id || "");
+  const workspaceGit = useWorkspaceGit({
+    threadId: () => {
+      const workspace = workspaceRef();
+      return currentThreadId() === readyThreadId() && workspace && !isNoWorkspace(workspace)
+        && supportsMessageQueue() && !searchParams.checkpoint_id ? currentThreadId() : "";
+    },
+    workspaceKey: () => JSON.stringify([workspaceEnvironmentKey(workspaceRef()), workspaceBinding()?.runtime_generation,
+      workspaceRuntime.payload().host_mirror?.generation]),
+    running: stopActive,
+    blocked: composerDisabled,
+  });
   createEffect(on([readyThreadId, supportsMessageQueue, () => searchParams.checkpoint_id], ([threadId, supported, checkpoint]) => {
     if (!threadId || !supported || checkpoint) return;
     const controller = new AbortController();
@@ -2511,9 +2528,11 @@ export function ChatPage() {
                       onClick={explorer.toggle}
                       title="Open workspace"
                       aria-label="Open workspace"
+                      aria-description={workspaceGit.attention() ? "Git changes available" : undefined}
                       aria-expanded={false}
                     >
                       <PanelRightOpen size={19} />
+                      <Show when={workspaceGit.attention()}><span class="chat-workspace-git-indicator" aria-hidden="true" /></Show>
                     </button>
                   </Show>
                 </div>
@@ -2678,6 +2697,7 @@ export function ChatPage() {
               <Show when={explorerMounted()}>
                 <Suspense fallback={<div class="workspace-empty-view hint">Loading workspace...</div>}>
                   <WorkspaceExplorer
+                    git={supportsMessageQueue() && !searchParams.checkpoint_id ? workspaceGit : undefined}
                     browserSession={browserSession}
                     onBrowserActiveChange={setBrowserActive}
                     browserRequest={browserRequest()}

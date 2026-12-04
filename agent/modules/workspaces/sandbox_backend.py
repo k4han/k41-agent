@@ -30,6 +30,7 @@ from agent.modules.workspaces.file_info_utils import (
 from agent.modules.workspaces.git_utils import (
     build_untracked_diff_content,
     compute_change_line_stats_from_numstat,
+    git_diff_commands,
     git_relative_path,
     git_status_args,
     parse_git_status,
@@ -432,7 +433,7 @@ class SandboxBackendBase(ABC):
             "message": "",
         }
 
-    async def diff(self, path: str) -> dict[str, Any]:
+    async def diff(self, path: str, *, mode: str = "all") -> dict[str, Any]:
         """Return git diff for a single file."""
         from agent.modules.workspaces.posix_utils import (
             relative_remote_path,
@@ -471,19 +472,10 @@ class SandboxBackendBase(ABC):
         status = str(change.get("status") or "") if change else ""
         gpath = git_relative_path(git_root, remote_path)
         if status == "untracked":
-            diff = await self._build_untracked_diff(remote_path, relative)
+            diff = await self._build_untracked_diff(remote_path, relative) if mode != "staged" else ""
         else:
-            staged = await self._run_git_raw(
-                ["diff", "--cached", "--no-ext-diff", "--", gpath],
-                cwd=git_root,
-            )
-            unstaged = await self._run_git_raw(
-                ["diff", "--no-ext-diff", "--", gpath],
-                cwd=git_root,
-            )
-            diff = "\n".join(
-                part for part in (staged.strip(), unstaged.strip()) if part
-            )
+            parts = [(await self._run_git_raw(args, cwd=git_root)).strip() for args in git_diff_commands(gpath, mode)]
+            diff = "\n".join(filter(None, parts))
 
         diff, truncated = truncate_diff(diff)
         return {

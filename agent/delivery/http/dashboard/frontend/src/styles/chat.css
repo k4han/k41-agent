@@ -178,6 +178,7 @@
 }
 
 .chat-header-workspace-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -193,6 +194,16 @@
   border-radius: 6px;
   transition: color 120ms ease, background-color 120ms ease, opacity 180ms ease;
   flex-shrink: 0;
+}
+
+.chat-workspace-git-indicator {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 
 .chat-header-workspace-btn:hover {

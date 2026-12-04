@@ -123,7 +123,7 @@ class WorkspaceChangeInspector(Protocol):
     async def changes(self) -> dict[str, Any]:
         ...
 
-    async def diff(self, path: str) -> dict[str, Any]:
+    async def diff(self, path: str, *, mode: str = "all") -> dict[str, Any]:
         ...
 
 

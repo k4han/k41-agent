@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const staticRoot = fileURLToPath(new URL('../../static/', import.meta.url));
 const draftOnly = process.argv.includes('--draft-only');
+const gitOnly = process.argv.includes('--git-only');
 const executable = process.env.BROWSER_EXECUTABLE || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -51,6 +52,14 @@ let runtimePayload = { kind: 'shared', workspace: { project_id: 41, project_work
   persistence: { status: 'clean', last_saved_at: '2026-01-01T00:00:00Z', last_error: '' },
   local_link: { path: root, revision: 'a'.repeat(64), status: 'active' } };
 let chatResponse;
+let gitPhase = 'clean';
+let gitBranch = 'kai/topic';
+let gitRepository = 'team/project';
+let gitReads = 0;
+const gitActions = [];
+const changedFiles = ['source.txt', 'another.txt'];
+const stagedFiles = () => changedFiles.slice(0, gitPhase === 'staged' ? 2 : gitPhase === 'selected' ? 1 : 0);
+const unstagedFiles = () => gitPhase === 'unstaged' ? changedFiles : gitPhase === 'selected' ? changedFiles.slice(1) : [];
 const modelName = 'demo-model-with-a-long-unabridged-name';
 const fixtures = {
   '/dashboard-api/nav-projects': { projects: [], has_more: false, next_cursor: null },
@@ -178,6 +187,44 @@ const server = http.createServer(async (req, res) => {
       runtimeStatusRequests += 1;
       return reply(runtimeScenario ? runtimePayload : { workspace: null, runtime: null });
     }
+    if (url.pathname === '/dashboard-api/workspace/git/status') {
+      gitReads += 1;
+      if (!gitOnly) return reply({ is_git_repo: false, work_pending: false, read_only_reason: '' });
+      if (gitPhase === 'uninitialized') return reply({ is_git_repo: false, work_pending: false, read_only_reason: '',
+        data_source: 'live', can_init: true, revision: 'git-uninitialized' });
+      return reply({ is_git_repo: true, data_source: 'live', read_only_reason: '', work_pending: gitPhase !== 'clean',
+        revision: `git-${gitPhase}`, branch: gitBranch, head: gitPhase === 'committed' ? 'after' : gitPhase === 'initialized' ? '' : 'before',
+        staged_count: stagedFiles().length, unstaged_count: unstagedFiles().length, ahead: 1, behind: 0,
+        remote_names: gitRepository ? ['origin'] : [], remote: gitRepository ? 'origin' : '', can_push: gitBranch !== 'main' && !!gitRepository,
+        can_commit: gitPhase === 'initialized' || gitBranch !== 'main', can_pull: !!gitRepository, can_fetch: !!gitRepository,
+        default_branch: gitPhase === 'initialized' ? '' : 'main', remote_branches: gitRepository ? ['main'] : [],
+        local_branches: gitPhase === 'initialized' ? [] : ['main', 'kai/topic'], tracking_branches: gitRepository ? ['main', 'other'] : [],
+        author_configured: true, commit_attribution: 'user_and_bot', bot_coauthor: 'Kai Agent <bot@example.invalid>',
+        pr_mode: gitRepository ? 'app' : '', repository: gitRepository, published: false });
+    }
+    if (url.pathname === '/dashboard-api/workspace/git/github-owners' && gitOnly) {
+      assert.equal(url.searchParams.get('thread_id'), 'workspace-chat');
+      return reply({ owners: [{ installation_id: 7, login: 'team', account_type: 'Organization' }], reason: '' });
+    }
+    if (url.pathname === '/dashboard-api/workspace/git/actions' && gitOnly) {
+      const action = await readJson();
+      assert.equal(action.thread_id, 'workspace-chat');
+      assert.equal(action.revision, `git-${gitPhase}`);
+      gitActions.push(action);
+      if (action.action === 'stage') gitPhase = 'selected';
+      if (action.action === 'stage_all') gitPhase = 'staged';
+      if (action.action === 'unstage_all') gitPhase = 'unstaged';
+      if (action.action === 'commit') gitPhase = 'committed';
+      if (action.action === 'init') gitPhase = 'initialized';
+      if (action.action === 'switch_branch') gitBranch = action.branch;
+      if (action.action === 'pull') return reply({ head: 'after' });
+      if (action.action === 'create_pr') return reply({ published: true, number: 42, url: 'https://github.com/team/project/pull/42' });
+      if (action.action === 'create_repo') {
+        gitRepository = 'team/' + action.name;
+        return reply({ repository_created: true, remote: 'origin', repository: gitRepository, url: 'https://github.com/' + gitRepository });
+      }
+      return reply({});
+    }
     if (url.pathname === '/dashboard-api/skill-packages') {
       skillSuggestionsRequests.push({
         effective: url.searchParams.get('effective'),
@@ -233,11 +280,21 @@ const server = http.createServer(async (req, res) => {
       }
       requests.push({
         kind: url.pathname.split('/').pop(), path: url.searchParams.get('path'),
-        backend: url.searchParams.get('backend'), locator,
+        backend: url.searchParams.get('backend'), locator, mode: url.searchParams.get('mode'),
       });
       assert.ok(locator === root || (repositoryRoot && locator === repositoryRoot));
       if (url.pathname.endsWith('/tree')) return reply({ root: locator, path: locator, entries: fs.readdirSync(locator).map(name => ({ name, path: path.join(locator, name), kind: 'file', size: fs.statSync(path.join(locator, name)).size, modified_at: 1 })), truncated: false });
-      if (url.pathname.endsWith('/changes')) return reply({ root: locator, is_git_repo: false, changes: [], message: 'Workspace is not a Git repository.' });
+      if (url.pathname.endsWith('/changes')) {
+        if (!gitOnly) return reply({ root: locator, is_git_repo: false, changes: [], message: 'Workspace is not a Git repository.' });
+        const staged = stagedFiles();
+        const unstaged = unstagedFiles();
+        const changes = [...new Set([...staged, ...unstaged])].map(name => ({
+          path: path.join(locator, name), git_path: name, status: 'modified', index_status: staged.includes(name) ? 'M' : ' ',
+          working_tree_status: unstaged.includes(name) ? 'M' : ' ',
+        }));
+        return reply({ root: locator, is_git_repo: gitPhase !== 'uninitialized', changes });
+      }
+      if (url.pathname.endsWith('/diff') && gitOnly) return reply({ root: locator, path: filePath, diff: '+updated' });
       if (url.pathname.endsWith('/file')) {
         const fixtureFile = locator === repositoryRoot ? path.join(locator, repositoryFile) : filePath;
         return reply({ root: locator, path: fixtureFile, content: fs.readFileSync(fixtureFile, 'utf8'), mime_type: 'text/plain', size: fs.statSync(fixtureFile).size, binary: false, truncated: false, message: '' });
@@ -367,7 +424,138 @@ try {
     await until(() => sentMessages.length === count + 1, 'composer message sent');
     await until(() => js(`!!document.querySelector('button[aria-label="Send message"]')`), 'composer stream completed');
   };
-  if (draftOnly) {
+  if (gitOnly) {
+    composerScenario = false;
+    const gitButton = (label, clickButton = false) => js(`(() => {
+      const button = Array.from(document.querySelectorAll('.workspace-git-panel button')).find(el =>
+        el.textContent.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(label)} && !el.disabled);
+      if (button && ${clickButton}) button.click();
+      return Boolean(button);
+    })()`);
+    const keyboardSelectAll = async mode => {
+      const query = `input[aria-label="Select all ${mode} files"]`;
+      await until(() => js(`!!document.querySelector(${JSON.stringify(query + ':enabled')})`), `select all ${mode} enabled`);
+      await js(`document.querySelector(${JSON.stringify(query)}).focus()`);
+      const key = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      assert.equal(await js(`document.querySelector(${JSON.stringify(query)}).checked`), true);
+    };
+    await call('Page.navigate', { url: base + '/c/workspace-chat' });
+    await until(() => gitReads > 0, 'initial clean Git status');
+    assert.equal(await js('!!document.querySelector(".chat-workspace-git-indicator")'), false);
+    await js(`(() => {
+      const input = document.querySelector('.chat-prompt-input');
+      input.value = 'Update source.txt';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('button[aria-label="Send message"]').click();
+    })()`);
+    await until(() => Boolean(chatResponse), 'Git conversation is running');
+    gitPhase = 'unstaged';
+    await delay(400);
+    assert.equal(await js('!!document.querySelector(".chat-workspace-git-indicator")'), false, 'Git discovery waits for the turn');
+    chatResponse.write(JSON.stringify({ type: 'final', content: 'Done.' }) + '\n');
+    chatResponse.end();
+    await until(() => js('!!document.querySelector(".chat-workspace-git-indicator")'), 'Git indicator after turn completion');
+    assert.equal(await js('!!document.querySelector(".workspace-explorer")'), false, 'background Git discovery keeps the drawer closed');
+    await click('button[aria-label="Open workspace"]');
+    await until(() => js('!!document.querySelector(\'[role="tab"][title="Git"]\')'), 'background Git tab');
+    assert.equal(await js('document.querySelector(\'[role="tab"][title="Git"]\').getAttribute("aria-selected")'), 'false');
+    await click('[role="tab"][title="Git"]');
+    await until(() => js('!!document.querySelector(\'[aria-label="Select source.txt"]:enabled\')'), 'unstaged file');
+    await click('[aria-label="Select source.txt"]');
+    assert.equal(await js('document.querySelector(\'[aria-label="Select all unstaged files"]\').indeterminate'), true);
+    await until(() => gitButton('Stage selected (1)', true), 'stage selected file');
+    await until(() => js('document.querySelector(\'[aria-label="Staged changes"] span\')?.textContent === "1"'), 'staged file count');
+    assert.deepEqual(gitActions[0].paths, ['source.txt']);
+    await click('[aria-label="Staged changes"]');
+    await until(() => js('!!document.querySelector(".workspace-change-row")'), 'staged file row');
+    await click('.workspace-change-row');
+    await until(() => requests.some(request => request.kind === 'diff' && request.mode === 'staged'), 'staged diff request');
+    await keyboardSelectAll('staged');
+    assert.equal(await gitButton('Unstage all (1)', true), true);
+    await until(() => js('document.querySelector(\'[aria-label="Staged changes"] span\')?.textContent === "0"'), 'empty index');
+    await click('[aria-label="Unstaged changes"]');
+    await keyboardSelectAll('unstaged');
+    await screenshot('workspace-git-selection');
+    assert.equal(await gitButton('Stage all (2)', true), true);
+    await until(() => gitButton('Commit'), 'commit enabled after staging');
+    assert.equal(gitActions.find(action => action.action === 'stage_all').paths, undefined);
+    assert.equal(gitActions.find(action => action.action === 'unstage_all').paths, undefined);
+    assert.equal(await gitButton('Commit', true), true);
+    await until(() => js('!!document.querySelector(".workspace-git-form textarea")'), 'commit dialog');
+    assert.equal(await js('document.querySelector(".workspace-git-form select").value'), 'user_and_bot');
+    assert.equal(await js('document.querySelector(".workspace-git-form").textContent.includes("Kai Agent <bot@example.invalid>")'), true);
+    await js(`(() => {
+      const attribution = document.querySelector('.workspace-git-form select');
+      attribution.value = 'user_only';
+      attribution.dispatchEvent(new Event('change', { bubbles: true }));
+      const input = document.querySelector('.workspace-git-form textarea');
+      input.value = 'Commit the selected edit';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.workspace-git-form button[type="submit"]').click();
+    })()`);
+    await until(() => gitActions.some(action => action.action === 'commit'), 'commit request');
+    assert.equal(gitActions.find(action => action.action === 'commit').message, 'Commit the selected edit');
+    assert.equal(gitActions.find(action => action.action === 'commit').attribution, 'user_only');
+    await until(() => js('!document.querySelector(".workspace-git-form")'), 'commit dialog closes');
+    assert.equal(await gitButton('Create pull request', true), true);
+    await until(() => js('!!document.querySelector(".workspace-git-form input[required]:enabled")'), 'pull request dialog');
+    await js(`(() => {
+      const input = document.querySelector('.workspace-git-form input[required]');
+      input.value = 'Review the edit';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.workspace-git-form button[type="submit"]').click();
+    })()`);
+    await until(() => js('!!document.querySelector(\'a[href="https://github.com/team/project/pull/42"]\')'), 'open pull request link');
+    assert.equal(gitActions.find(action => action.action === 'create_pr').base, 'main');
+
+    await until(() => gitButton('Fetch', true), 'fetch enabled');
+    await until(() => gitActions.some(action => action.action === 'fetch'), 'fetch request');
+    await until(() => gitButton('Pull', true), 'pull enabled');
+    await until(() => gitActions.some(action => action.action === 'pull'), 'pull request sent');
+    await until(() => js('!!document.querySelector(\'[aria-label="Switch branch"]:enabled\')'), 'switch branch ready');
+    await click('[aria-label="Switch branch"]');
+    await until(() => js('!!document.querySelector(".workspace-git-form select")'), 'switch branch dialog');
+    await js(`(() => {
+      const select = document.querySelector('.workspace-git-form select');
+      select.value = 'local:main';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.workspace-git-form button[type="submit"]').click();
+    })()`);
+    await until(() => js('document.querySelector(\'[aria-label="Switch branch"]\')?.title === "main"'), 'selected branch shown');
+    assert.equal(gitActions.find(action => action.action === 'switch_branch').branch, 'main');
+
+    gitPhase = 'uninitialized';
+    gitRepository = '';
+    await call('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, deviceScaleFactor: 1, mobile: true });
+    await until(() => js('!!document.querySelector(\'[aria-label="Refresh Git status"]:enabled\')'), 'refresh ready on mobile');
+    await click('[aria-label="Refresh Git status"]');
+    await until(() => gitButton('Initialize Git', true), 'initialize an untracked workspace');
+    await until(() => gitButton('Create GitHub repository', true), 'create a repository before the first commit');
+    await until(() => js('document.querySelector(".workspace-git-form select")?.value === "7"'), 'GitHub owner selected');
+    assert.equal(await js('document.querySelector(\'.workspace-git-form input[value="private"]\').checked'), true);
+    await screenshot('workspace-git-create-mobile');
+    await js(`(() => {
+      const form = document.querySelector('.workspace-git-form');
+      const input = form.querySelector('input[placeholder="my-project"]');
+      input.value = 'new-project';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.querySelector('input[value="public"]').click();
+      form.querySelector('button[type="submit"]').click();
+    })()`);
+    await until(() => js('!!document.querySelector(\'.workspace-git-repository[href="https://github.com/team/new-project"]\')'), 'created repository shown');
+    const create = gitActions.find(action => action.action === 'create_repo');
+    assert.equal(create.visibility, 'public');
+    assert.equal(create.installation_id, 7);
+    assert.equal(gitActions.some(action => action.action === 'push'), false);
+    assert.equal(await js(`(() => {
+      const panel = document.querySelector('.workspace-git-panel');
+      return panel.clientWidth > 0 && panel.scrollWidth <= panel.clientWidth + 1;
+    })()`), true, 'Git controls fit the mobile drawer');
+    assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
+    console.log('PASS: Git discovery, keyboard staging, commit, pull request, Fetch, Pull, branch switching and repository creation on mobile.');
+  } else if (draftOnly) {
     await openPicker();
     await source('GitHub');
     await until(() => js('!!document.querySelector(".workspace-item-card")'), 'GitHub repository list');
@@ -664,7 +852,7 @@ try {
   assert.deepEqual(await fontSizes(desktopSelectors), desktopSelectors.map(() => '17.5px'), 'chat and workspace scale with the root font size');
   await js('document.documentElement.style.removeProperty("font-size")');
   await js(`document.querySelector('button[aria-label="New tab"]').click();
-    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git Changes')).click();
+    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git')).click();
     Array.from(document.querySelectorAll('.workspace-tab')).find(tab => tab.title.endsWith('source.txt')).click();`);
   await until(() => js('!!document.querySelector(".workspace-file-view-shiki")'), 'cached code rendering');
   if (process.argv.includes('--workspace-only')) {

@@ -45,21 +45,23 @@ async def workspace_run(arguments):
                 rows, _ = await projects.host_mirrors.thread_status(arguments["thread_id"])
             except KeyError:
                 pass
-        if requested is not None:
-            ref = resolve_workspace_ref(requested)
+        ref = resolve_workspace_ref(requested) if requested is not None else None
+        if ref is not None:
             if rows is None or source_key(projects.host_mirrors.thread_ref(rows[0])) != source_key(ref):
                 rows = (await projects.host_mirrors._thread_rows()).get(source_key(ref))
         if rows:
-            with projects.switcher.run_lease(-int(thread_storage_key(rows))):
-                arguments["workspace"] = binding_from_record(rows[0], projects.host_mirrors.thread_ref(rows[0])).model_dump()
+            thread_ref = projects.host_mirrors.thread_ref(rows[0])
+            with projects.switcher.run_lease(-int(thread_storage_key(rows)), ref=thread_ref):
+                arguments["workspace"] = binding_from_record(rows[0], thread_ref).model_dump()
                 try:
                     yield
                 finally:
                     await asyncio.shield(_save_run(projects, rows=rows))
         else:
-            yield
+            with projects.switcher.run_lease(None, ref=ref):
+                yield
         return
-    with projects.switcher.run_lease(binding.project_workspace_id):
+    with projects.switcher.run_lease(binding.project_workspace_id, ref=binding.execution):
         arguments["workspace"] = binding.model_dump()
         try:
             yield

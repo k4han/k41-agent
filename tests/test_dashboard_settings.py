@@ -143,6 +143,25 @@ def test_notification_settings_save_and_validate(make_dashboard_client):
     assert service.get("notifications.timeout_minutes") == 12
 
 
+def test_git_commit_attribution_settings_save_validate_and_reset(make_dashboard_client):
+    service, store = _db_config_service("")
+    client = make_dashboard_client(service)
+    mode_key, email_key = "git.commit_attribution", "git.bot_email"
+    settings = client.get("/dashboard-api/config").json()["by_category"]["git"]
+    assert settings[mode_key]["value"] == "user_only"
+    assert settings[mode_key]["options"] == [
+        {"value": "user_only", "label": "User only"}, {"value": "user_and_bot", "label": "User + bot"},
+    ]
+    values = {mode_key: "user_and_bot", email_key: " 123+kai[bot]@users.noreply.github.com "}
+    assert client.put("/settings", json={"values": values}).status_code == 200
+    assert store.get(mode_key) == "user_and_bot"
+    assert store.get(email_key) == "123+kai[bot]@users.noreply.github.com"
+    assert client.put("/settings", json={"values": {mode_key: "bot_only"}}).status_code == 400
+    assert client.put(f"/settings/{email_key}", json={"value": "bot@example.invalid\nSigned-off-by: Other"}).status_code == 400
+    assert client.put(f"/settings/{mode_key}", json={"value": None}).status_code == 200
+    assert service.get(mode_key) == "user_only"
+
+
 def test_browser_stream_settings_defaults_save_and_reset(make_dashboard_client):
     service, _ = _db_config_service("")
     client = make_dashboard_client(service)

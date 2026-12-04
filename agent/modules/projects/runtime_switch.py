@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import AsyncExitStack, ExitStack, contextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 import json
 import logging
+import os
 from pathlib import Path
+import posixpath
 import threading
 from uuid import uuid4
 
@@ -20,6 +22,33 @@ from agent.shared.infrastructure.db.base import utcnow
 
 logger = logging.getLogger(__name__)
 ACTIVE_PHASES = frozenset({"saving", "provisioning", "restoring", "verifying", "activating", "allocation_unknown"})
+
+Checkout = tuple[str, str, str]
+
+
+def _checkout(ref: WorkspaceRef) -> Checkout:
+    if ref.backend == "local":
+        return ("local", "", os.path.normcase(str(Path(ref.locator).resolve())))
+    return (ref.backend, ref.locator, posixpath.normpath(str(ref.metadata.get("root") or "/workspace")))
+
+
+def _overlap(left: Checkout, right: Checkout) -> bool:
+    if left[:2] != right[:2]:
+        return False
+    roots = (left[2], right[2])
+    commonpath = os.path.commonpath if left[0] == "local" else posixpath.commonpath
+    try:
+        return commonpath(roots) in roots
+    except ValueError:
+        return False  # Local paths on different volumes or incompatible roots cannot overlap.
+
+
+def _release_lease(leases, key) -> None:
+    remaining = leases[key] - 1
+    if remaining:
+        leases[key] = remaining
+    else:
+        del leases[key]
 
 
 def transition_state(runtime) -> dict | None:
@@ -41,6 +70,8 @@ class WorkspaceRuntimeSwitcher:
         self.switching: set[int] = set()
         self.recovering: set[int] = set()
         self.runs: dict[int, int] = {}
+        self.checkout_runs: dict[Checkout, int] = {}
+        self.checkout_writes: set[Checkout] = set()
         self.tasks: dict[int, asyncio.Task] = {}
         self.reservations: dict[int, ExitStack] = {}
         self.gate = threading.RLock()
@@ -55,20 +86,40 @@ class WorkspaceRuntimeSwitcher:
             raise ProjectWorkspaceError("The workspace is changing its execution environment or synchronizing files. Please retry after it finishes.", "workspace_switching")
 
     @contextmanager
-    def run_lease(self, workspace_id: int):
+    def run_lease(self, workspace_id: int | None, *, ref: WorkspaceRef | None = None):
         """Admission and switch reservation share one synchronous critical section."""
+        checkout = _checkout(ref) if ref is not None else None
         with self.gate:
-            self.assert_available(workspace_id)
-            self.runs[workspace_id] = self.runs.get(workspace_id, 0) + 1
+            if workspace_id is not None:
+                self.assert_available(workspace_id)
+            if checkout is not None:
+                if any(_overlap(checkout, writing) for writing in self.checkout_writes):
+                    raise ProjectWorkspaceError("Wait for the active Git operation to finish.", "workspace_busy")
+                self.checkout_runs[checkout] = self.checkout_runs.get(checkout, 0) + 1
+            if workspace_id is not None:
+                self.runs[workspace_id] = self.runs.get(workspace_id, 0) + 1
         try:
             yield
         finally:
             with self.gate:
-                remaining = self.runs[workspace_id] - 1
-                if remaining:
-                    self.runs[workspace_id] = remaining
-                else:
-                    self.runs.pop(workspace_id, None)
+                if workspace_id is not None:
+                    _release_lease(self.runs, workspace_id)
+                if checkout is not None:
+                    _release_lease(self.checkout_runs, checkout)
+
+    @contextmanager
+    def checkout_write(self, ref: WorkspaceRef):
+        """Exclude runs through another binding that can write to the same files."""
+        checkout = _checkout(ref)
+        with self.gate:
+            if any(_overlap(checkout, active) for active in (*self.checkout_runs, *self.checkout_writes)):
+                raise ProjectWorkspaceError("Finish or stop operations using this checkout before making Git changes.", "workspace_busy")
+            self.checkout_writes.add(checkout)
+        try:
+            yield
+        finally:
+            with self.gate:
+                self.checkout_writes.remove(checkout)
 
     def _release(self, workspace_id: int):
         reservation = self.reservations.pop(workspace_id, None)
@@ -143,8 +194,9 @@ class WorkspaceRuntimeSwitcher:
         if any(key[0] == workspace_id for key in self.service.running_processes):
             raise ProjectWorkspaceError("Stop running workspace processes before switching backends.", "workspace_busy")
         coding = self.service.container._coding_service
+        checkout = _checkout(ref)
         if coding and any((job.context.project_workspace_id == workspace_id
-                           or (ref.backend == "local" and Path(job.workspace).resolve() == Path(ref.locator).resolve()))
+                           or (ref.backend == "local" and _overlap(checkout, _checkout(WorkspaceRef(locator=job.workspace)))))
                           and not job.finished.is_set()
                           for job in (*coding.processes.jobs.values(), *coding.processes.retiring_jobs.values())):
             raise ProjectWorkspaceError("Stop running workspace processes before switching backends.", "workspace_busy")
@@ -166,30 +218,55 @@ class WorkspaceRuntimeSwitcher:
                 raise ProjectWorkspaceError("Finish or stop workspace operations before changing its environment or files.", "workspace_busy")
             self.switching.add(workspace_id)
 
-    async def reserve_idle(self, workspace, runtime, expected_generation: int, *, allow_unavailable=False):
-        """Reserve the single writer across backend changes and linked-directory sync."""
+    async def _reserve_conversations(self, threads: set[str], reservation: ExitStack):
         from agent.modules.agent_runtime import get_active_session_registry, ThreadMutationConflictError
+        registry = get_active_session_registry(self.service.container)
+        if any(session["thread_id"] in threads or any(session["thread_id"].startswith(thread + ":sub:") for thread in threads)
+               for session in registry.list_active()):
+            raise ProjectWorkspaceError("Finish or stop conversations using this workspace first.", "workspace_busy")
+        try:
+            for thread in sorted(threads):
+                reservation.enter_context(registry.reserve_thread_mutation(thread, require_idle=True))
+        except ThreadMutationConflictError as exc:
+            raise ProjectWorkspaceError(str(exc), "workspace_busy") from exc
+        await self._assert_no_interrupts(threads)
+
+    async def reserve_idle(self, workspace, runtime, expected_generation: int, *, allow_unavailable=False):
+        """Reserve the single writer across workspace operations that require an idle checkout."""
         workspace_id = workspace.id
         self._reserve(workspace_id, runtime, expected_generation)
         try:
-            threads = await self._threads(workspace_id)
-            registry = get_active_session_registry(self.service.container)
-            if any(session["thread_id"] in threads or any(session["thread_id"].startswith(thread + ":sub:") for thread in threads)
-                   for session in registry.list_active()):
-                raise ProjectWorkspaceError("Finish or stop conversations using this workspace first.", "workspace_busy")
             reservation = ExitStack()
             self.reservations[workspace_id] = reservation
-            try:
-                for thread in sorted(threads):
-                    reservation.enter_context(registry.reserve_thread_mutation(thread, require_idle=True))
-            except ThreadMutationConflictError as exc:
-                raise ProjectWorkspaceError(str(exc), "workspace_busy") from exc
-            await self._assert_no_interrupts(threads)
+            await self._reserve_conversations(await self._threads(workspace_id), reservation)
             if not allow_unavailable:
                 await self._assert_no_processes(workspace_id, WorkspaceRef.model_validate_json(runtime.execution_json))
         except BaseException:
             self._release(workspace_id)
             raise
+
+    @asynccontextmanager
+    async def reserve_unbound_mutation(self, rows, ref: WorkspaceRef):
+        """Reserve a checkout shared by conversations outside a project."""
+        from agent.modules.workspaces import thread_storage_key
+
+        key = thread_storage_key(rows)
+        owner = -int(key)
+        mirrors = self.service.host_mirrors
+        lock = mirrors.thread_locks.setdefault(key, asyncio.Lock())
+        with self.gate:
+            self.assert_available(owner)
+            if self.runs.get(owner) or lock.locked():
+                raise ProjectWorkspaceError("Finish or stop workspace operations before making Git changes.", "workspace_busy")
+            self.switching.add(owner)
+        try:
+            with ExitStack() as reservation:
+                await self._reserve_conversations({row.thread_id for row in rows}, reservation)
+                await self._assert_no_processes(owner, ref)
+                async with lock:
+                    yield await mirrors._refresh_threads(rows, ref)
+        finally:
+            self._release(owner)
 
     async def request(self, project_id: int, backend: str, expected_generation: int, workspace_id: int | None = None,
                       *, preview_token: str | None = None, session_state: dict | None = None):

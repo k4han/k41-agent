@@ -25,6 +25,7 @@ from agent.modules.workspaces.backends import (
     WorkspaceUnavailableError,
 )
 from agent.modules.workspaces.repository import get_thread_workspace_repository
+from agent.modules.workspaces.git_utils import git_diff_commands, git_status_args as _git_status_args
 from agent.modules.workspaces.refs import (
     WorkspaceBinding,
     WorkspaceRef,
@@ -817,8 +818,8 @@ class _RecoveringModalWorkspaceBackend:
     async def changes(self) -> dict[str, Any]:
         return await self._run(lambda backend: backend.changes())
 
-    async def diff(self, path: str) -> dict[str, Any]:
-        return await self._run(lambda backend: backend.diff(path))
+    async def diff(self, path: str, *, mode: str = "all") -> dict[str, Any]:
+        return await self._run(lambda backend: backend.diff(path, mode=mode))
 
     async def rename(self, *, path: str, new_name: str) -> dict[str, Any]:
         return await self._run(
@@ -1455,6 +1456,7 @@ def get_workspace_diff(
     working_dir: str | None,
     path: str,
     cached_status: dict[str, dict[str, Any]] | None = None,
+    mode: str = "all",
 ) -> dict[str, Any]:
     root = ensure_workspace_directory(working_dir)
     target = resolve_workspace_child(root, path)
@@ -1491,14 +1493,10 @@ def get_workspace_diff(
     git_path = _git_relative_path(git_root, target)
 
     if status == "untracked":
-        diff = _build_untracked_diff(target, relative_path)
+        diff = _build_untracked_diff(target, relative_path) if mode != "staged" else ""
     else:
-        unstaged = _run_git(["diff", "--no-ext-diff", "--", git_path], cwd=git_root)
-        staged = _run_git(
-            ["diff", "--cached", "--no-ext-diff", "--", git_path],
-            cwd=git_root,
-        )
-        diff = "\n".join(part for part in (staged.strip(), unstaged.strip()) if part)
+        parts = [_run_git(args, cwd=git_root).strip() for args in git_diff_commands(git_path, mode)]
+        diff = "\n".join(filter(None, parts))
 
     diff, truncated = _truncate_diff(diff)
     return {
@@ -1690,18 +1688,6 @@ def _run_git(args: list[str], *, cwd: Path) -> str:
     return result.stdout
 
 
-def _git_status_args() -> list[str]:
-    return [
-        "-c",
-        "status.relativePaths=false",
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--",
-        ".",
-    ]
-
-
 def _find_git_root(root: Path) -> Path | None:
     try:
         output = _run_git(["rev-parse", "--show-toplevel"], cwd=root).strip()
@@ -1746,6 +1732,7 @@ def _parse_git_status(
         status = _status_label(code)
         entry = {
             "path": workspace_absolute_path(absolute_path),
+            "git_path": raw_path,
             "status": status,
             "index_status": code[0],
             "working_tree_status": code[1],

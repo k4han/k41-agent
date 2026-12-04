@@ -547,7 +547,7 @@ export type SettingInfo = {
   min?: number;
   max?: number;
   step?: number;
-  options?: string[];
+  options?: Array<string | { value: string; label: string }>;
   default?: unknown;
   required?: boolean;
   restart_required?: boolean;

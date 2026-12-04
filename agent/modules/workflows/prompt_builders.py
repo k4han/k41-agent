@@ -52,6 +52,21 @@ def _has_tool(tools: Sequence[object] | None, tool_name: str) -> bool:
     return any(getattr(tool, "name", "") == tool_name for tool in tools or ())
 
 
+def git_commit_attribution_context(tools: Sequence[object] | None, *, deferred: Iterable[str] = ()) -> str:
+    if not _has_tool(tools, "bash") and "bash" not in deferred:
+        return ""
+    from agent.modules.workspaces.git_attribution import get_git_commit_preferences
+
+    mode, bot_coauthor = get_git_commit_preferences()
+    if mode != "user_and_bot":
+        return ""
+    return (
+        "\n\nWhen you are asked to create a Git commit in a Chat workspace, use the workspace's "
+        "configured Git author. Pass the following as one quoted `--trailer` argument to `git commit` "
+        f"unless the commit message already contains it: `Co-authored-by: {bot_coauthor}`."
+    )
+
+
 def resolve_prompt_variables(
     template: str,
     prompt_variables: dict[str, str] | None,
@@ -183,6 +198,7 @@ async def estimate_thread_prompt_breakdown(thread_id: str, *, agent_name: str, s
         skills_catalog_xml=skills_xml, scratchpad_path=".k41-agent/scratchpad/", sections=sections)
     prompt += await get_run_project_instructions(context, thread_id=thread_id)
     prompt += await project_secret_context(workspace, thread_id=thread_id)
+    prompt += git_commit_attribution_context(tools, deferred=run_tools.deferred)
     return await asyncio.to_thread(estimate_context_breakdown, [SystemMessage(content=prompt)],
         tools=bind_tool_catalogs(tools, sections, keep_skill=True), prompt_sections=sections)
 

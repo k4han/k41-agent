@@ -19,6 +19,7 @@ from agent.modules.workflows.decision_context import bind_decision_context_tool,
 from agent.modules.workflows.prompt_builders import (
     build_llm_system_prompt,
     get_run_project_instructions,
+    git_commit_attribution_context,
     prompt_tool_names,
 )
 from agent.modules.workflows.system_prompt_cache import (
@@ -138,6 +139,7 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
     from agent.modules.projects import project_secret_context
     system_prompt += await get_run_project_instructions(ctx, thread_id=thread_id)
     system_prompt += await project_secret_context(workspace, thread_id=thread_id or "")
+    system_prompt += git_commit_attribution_context(tools, deferred=deferred)
 
     from agent.modules.skills import active_context, skill_commands
 

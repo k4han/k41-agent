@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from datetime import timezone
 import hashlib
@@ -824,11 +824,18 @@ class ProjectWorkspaceService:
 
     @asynccontextmanager
     async def mutation(self, project_id: int, workspace_id: int, *, generation: int | None = None,
-                       host_only: bool = False):
-        self.switcher.assert_available(workspace_id)
-        async with self.lock(workspace_id):
+                       host_only: bool = False, require_idle: bool = False):
+        async with AsyncExitStack() as stack:
+            if require_idle:
+                _, workspace, runtime = await self.rows(project_id, workspace_id)
+                await self.switcher.reserve_idle(workspace, runtime, runtime.generation if generation is None else generation)
+                stack.callback(self.switcher._release, workspace_id)
+            else:
+                self.switcher.assert_available(workspace_id)
+            await stack.enter_async_context(self.lock(workspace_id))
             project, workspace, runtime = await self.rows(project_id, workspace_id)
-            self.switcher.assert_available(workspace_id, runtime)
+            if not require_idle:
+                self.switcher.assert_available(workspace_id, runtime)
             if self.closing:
                 raise ProjectWorkspaceError("The application is shutting down.", "workspace_closing")
             if project.migration_status != "ready":
@@ -839,6 +846,8 @@ class ProjectWorkspaceService:
                 raise ProjectWorkspaceError("Execution runtime changed.", "stale_runtime")
             if not host_only and runtime.status != "ready":
                 raise ProjectWorkspaceError("Restore the execution workspace before writing.", "runtime_unavailable")
+            if not require_idle:
+                stack.enter_context(self.switcher.run_lease(None, ref=WorkspaceRef.model_validate_json(runtime.execution_json)))
             if not host_only:
                 self.metrics.last_user_activity = storage_timestamp(utcnow())
                 session = await _session()

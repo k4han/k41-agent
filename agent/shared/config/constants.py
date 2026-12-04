@@ -7,6 +7,11 @@ from typing import Any
 
 DISPLAY_TIMEZONE_CONFIG_KEY = "display.timezone"
 DEFAULT_DISPLAY_TIMEZONE = "UTC"
+GIT_COMMIT_ATTRIBUTION_KEY = "git.commit_attribution"
+GIT_BOT_EMAIL_KEY = "git.bot_email"
+DEFAULT_GIT_COMMIT_ATTRIBUTION = "user_only"
+GIT_COMMIT_ATTRIBUTION_OPTIONS = (DEFAULT_GIT_COMMIT_ATTRIBUTION, "user_and_bot")
+DEFAULT_GIT_BOT_EMAIL = "bot@k41-agent.local"
 
 
 def _build_display_timezone_options() -> list[str]:
@@ -152,6 +157,7 @@ RUNTIME_KEY_PATTERNS = [
     r"^workspace\.root$",
     r"^workspace\.github\.root$",
     r"^workspace\.project_storage_root$",
+    r"^git\.(commit_attribution|bot_email)$",
     r"^workspace\.daytona\.(enabled|api_key|default_root|target|image|cpu|memory|disk|language|auto_stop_minutes|auto_archive_days|sweeper_interval_seconds|start_timeout_seconds|stop_timeout_seconds|sandbox_auto_stop_minutes|sandbox_auto_archive_minutes|sandbox_auto_delete_minutes|ephemeral|network_block_all|network_allow_list)$",
     r"^workspace\.modal\.(enabled|token_id|token_secret|app_name|default_root|image|sandbox_timeout_seconds|idle_timeout_seconds)$",
     r"^workspace\.instabox\.(enabled|api_key|api_url|workspace_root|template|snapshot_id|org_id|vcpus|mem_mib|auto_suspend_after_seconds|max_machines_per_thread)$",
@@ -190,6 +196,7 @@ DATABASE_RUNTIME_KEY_PATTERNS = [
     r"^workspace\.root$",
     r"^workspace\.github\.root$",
     r"^workspace\.project_storage_root$",
+    r"^git\.(commit_attribution|bot_email)$",
     r"^workspace\.daytona\.(enabled|api_key|default_root|target|image|cpu|memory|disk|language|auto_stop_minutes|auto_archive_days|sweeper_interval_seconds|start_timeout_seconds|stop_timeout_seconds|sandbox_auto_stop_minutes|sandbox_auto_archive_minutes|sandbox_auto_delete_minutes|ephemeral|network_block_all|network_allow_list)$",
     r"^workspace\.modal\.(enabled|token_id|token_secret|app_name|default_root|image|sandbox_timeout_seconds|idle_timeout_seconds)$",
     r"^workspace\.instabox\.(enabled|api_key|api_url|workspace_root|template|snapshot_id|org_id|vcpus|mem_mib|auto_suspend_after_seconds|max_machines_per_thread)$",
@@ -295,6 +302,7 @@ def _expand_runtime_keys() -> set[str]:
     keys.add(LLM_FALLBACK_PROVIDER_KEY)
     keys.add(LLM_FALLBACK_MODEL_KEY)
     keys.add("database.url")
+    keys.update({GIT_COMMIT_ATTRIBUTION_KEY, GIT_BOT_EMAIL_KEY})
     keys.add("workspace.root")
     keys.add("workspace.project_storage_root")
     keys.add("workspace.github.root")
@@ -365,6 +373,8 @@ KNOWN_RUNTIME_KEYS: set[str] = _expand_runtime_keys()
 
 # Default configuration values
 DEFAULT_CONFIG: dict[str, Any] = {
+    GIT_COMMIT_ATTRIBUTION_KEY: DEFAULT_GIT_COMMIT_ATTRIBUTION,
+    GIT_BOT_EMAIL_KEY: DEFAULT_GIT_BOT_EMAIL,
     "browser.executable_path": "",
     "browser.storage_root": "",
     "browser.idle_ttl_seconds": 600,
@@ -636,6 +646,22 @@ SETTING_METADATA: dict[str, dict[str, Any]] = {
         "restart_required": True,
     },
     # Workspace settings
+    GIT_COMMIT_ATTRIBUTION_KEY: {
+        "type": "select",
+        "category": "git",
+        "label": "Commit attribution",
+        "description": "Default attribution for Chat workspace commits. The Git author comes from the workspace.",
+        "options": [
+            {"value": "user_only", "label": "User only"},
+            {"value": "user_and_bot", "label": "User + bot"},
+        ],
+    },
+    GIT_BOT_EMAIL_KEY: {
+        "type": "text",
+        "category": "git",
+        "label": "Bot co-author email",
+        "description": "Email recorded for Kai Agent. Use the bot account's GitHub email to link its profile on GitHub.",
+    },
     "workspace.project_storage_root": {
         "type": "text", "category": "workspace", "label": "Project Storage Root",
         "description": "Durable project file storage outside repositories (defaults to ~/.k41-agent/project-storage)",

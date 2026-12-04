@@ -109,6 +109,18 @@ class GitHubAppClient:
         self._repository_read_tokens[key] = token
         return token.token
 
+    async def get_repository_publish_token(self, installation_id: int, repository_id: int, *, workflows: bool = False) -> str:
+        if installation_id <= 0 or repository_id <= 0:
+            raise ValueError("GitHub installation and repository IDs are required.")
+        permissions = {"contents": "write", "pull_requests": "write"}
+        if workflows:
+            permissions["workflows"] = "write"
+        token = await self._create_installation_token(installation_id, scope={
+            "repository_ids": [repository_id],
+            "permissions": permissions,
+        })
+        return token.token
+
     async def _create_installation_token(
         self, installation_id: int, *, scope: dict[str, Any] | None = None,
     ) -> InstallationToken:
@@ -128,6 +140,24 @@ class GitHubAppClient:
             "/app/installations",
             token=self.app_jwt(),
         )
+
+    async def get_installation(self, installation_id: int) -> dict[str, Any]:
+        return await self._get_json(f"/app/installations/{installation_id}", token=self.app_jwt())
+
+    async def get_repository_installation(self, full_name: str) -> dict[str, Any]:
+        return await self._get_json(f"/repos/{full_name}/installation", token=self.app_jwt())
+
+    async def get_installation_repository(self, installation_id: int, full_name: str) -> dict[str, Any]:
+        token = await self._create_installation_token(installation_id, scope={
+            "repositories": [full_name.split("/", 1)[1]], "permissions": {"metadata": "read"},
+        })
+        return await self._get_json(f"/repos/{full_name}", token=token.token)
+
+    async def create_repository(self, *, installation_id: int, owner: str, account_type: str, name: str,
+                                private: bool, permission: str) -> dict[str, Any]:
+        token = await self._create_installation_token(installation_id, scope={"permissions": {permission: "write"}})
+        endpoint = f"/orgs/{quote(owner, safe='')}/repos" if account_type == "Organization" else "/user/repos"
+        return await self._post_json(endpoint, token=token.token, json={"name": name, "private": private, "auto_init": False})
 
     async def list_installation_repositories(
         self,
@@ -164,8 +194,9 @@ class GitHubAppClient:
         head: str,
         base: str,
         body: str,
+        token: str | None = None,
     ) -> dict[str, Any]:
-        token = await self.get_installation_token(installation_id)
+        token = token or await self.get_installation_token(installation_id)
         try:
             return await self._post_json(
                 f"/repos/{full_name}/pulls",
@@ -182,17 +213,25 @@ class GitHubAppClient:
         except (httpx.HTTPStatusError, httpx.TransportError) as exc:
             if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (RETRYABLE_SERVER_ERRORS | {422}):
                 raise
-            owner = full_name.split("/", 1)[0]
             try:
-                existing = await self._get_all_pages(
-                    f"/repos/{full_name}/pulls", token=token,
-                    params={"state": "open", "head": f"{owner}:{head}", "base": base},
-                )
+                existing = await self.find_open_pull_request(full_name=full_name, head=head, base=base, token=token)
             except httpx.HTTPError:
                 raise exc from None
             if existing:
-                return existing[0]
+                return existing
             raise
+
+    async def find_open_pull_request(self, *, full_name: str, head: str, base: str, token: str) -> dict[str, Any] | None:
+        owner = full_name.split("/", 1)[0]
+        pull_requests = await self._get_all_pages(
+            f"/repos/{full_name}/pulls", token=token,
+            params={"state": "open", "head": f"{owner}:{head}", "base": base},
+        )
+        for pr in pull_requests:
+            head_repository = (pr.get("head") or {}).get("repo") or {}
+            if str(head_repository.get("full_name") or full_name).casefold() == full_name.casefold():
+                return pr
+        return None
 
     async def create_pull_request_review_comment_reply(
         self,

@@ -119,7 +119,7 @@ try {
   assert.ok(await js('document.querySelectorAll(".workspace-tree-row").length < 100'));
   await js(`${row('file-4999.txt')}.click()`);
   await until(() => js('document.querySelector(".workspace-file-panel")?.textContent.includes("file-4999.txt")'), 'virtual file opens');
-  await js(`${tab('Git Changes')}.click()`);
+  await js(`${tab('Git')}.click()`);
   await until(() => js('document.querySelectorAll(".workspace-change-row").length > 0'), 'large Git list');
   assert.ok(await js('document.querySelectorAll(".workspace-change-row").length < 100'), '5000 changes must have bounded DOM');
   await js('document.querySelector(".workspace-change-list").scrollTop = 4995 * 39');
@@ -224,7 +224,7 @@ try {
   console.log('PASS: tab switches retain the tree; duplicate events coalesce and pending file previews complete across refresh.');
 
   await js(`document.querySelector('button[aria-label="New tab"]').click();
-    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git Changes')).click();`);
+    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git')).click();`);
   await until(() => js('!!document.querySelector(".workspace-change-row")'), 'changes tab measured');
   await js(`workspaceTest.hold('diff:file-0.txt'); document.querySelector('.workspace-change-row').click();`);
   await until(() => js('workspaceTest.pendingCount("diff:file-0.txt") === 1'), 'pending diff');
@@ -241,7 +241,7 @@ try {
   await until(() => js('workspaceTest.pollCount() === 1'), 'diff refresh completed');
   const cachedDiffReads = await js('workspaceTest.requests.length');
   await js(`${tab('Files Explorer')}.click();`);
-  await js(`${tab('Git Changes')}.click();`);
+  await js(`${tab('Git')}.click();`);
   await delay(100);
   assert.equal(await js('workspaceTest.requests.length'), cachedDiffReads, 'clean changes tab must use cached diff');
   await js(`${tab('file-0.txt')}.click()`);
@@ -260,7 +260,7 @@ try {
   await js('workspaceTest.setRunning(false);');
   await until(() => js('workspaceTest.pollCount() === 1'), 'idle polling restored');
 
-  await js(`${tab('Git Changes')}.click();`);
+  await js(`${tab('Git')}.click();`);
   await until(() => js('document.querySelector(".workspace-change-diff").textContent.includes("revision 4")'), 'dirty diff reloads on activation');
   // Let the activation refresh settle before holding the next invalidation.
   await delay(400);
@@ -424,7 +424,7 @@ try {
   await until(() => js('document.querySelector(".workspace-tree-section").textContent.includes("No files in workspace.")'), 'empty tree loaded');
   await until(refreshDone, 'empty workspace load');
   await js(`document.querySelector('button[aria-label="New tab"]').click();
-    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git Changes')).click();
+    Array.from(document.querySelectorAll('.workspace-plus-menu-item')).find(item => item.textContent.includes('Git')).click();
     window.emptyTree = document.querySelector('.workspace-empty-tree-actions');
     window.emptyChanges = document.querySelector('.workspace-explorer-body > section:not([hidden]) .empty');
     window.gitHint = document.querySelector('.workspace-hint');
@@ -461,7 +461,7 @@ try {
   assert.equal(await js(`${tab('Files Explorer')}.getAttribute('aria-selected')`), 'true');
   assert.equal(await js(`${tab('file-0.txt')}.getAttribute('aria-selected')`), 'true');
   assert.equal(await js('!!document.querySelector(".workspace-browser-panel, .workspace-desktop-panel")'), false, 'background tabs do not mount viewers');
-  for (const title of ['Browser', 'Desktop', 'Git Changes']) await js(`${tab(title)}.querySelector('.workspace-tab-close').click()`);
+  for (const title of ['Browser', 'Desktop', 'Git']) await js(`${tab(title)}.querySelector('.workspace-tab-close').click()`);
   await js(`workspaceTest.setBrowser('first'); workspaceTest.setComputer(true); workspaceTest.refresh();`);
   await delay(500);
   assert.equal(await js('document.querySelectorAll(".workspace-primary-tabs .workspace-tab").length'), 1, 'dismissed tabs stay closed for the same episode');

@@ -36,9 +36,22 @@ def git_status_args() -> list[str]:
         "status",
         "--porcelain=v1",
         "-z",
+        "--untracked-files=all",
         "--",
         ".",
     ]
+
+
+def git_diff_commands(path: str, mode: str) -> list[list[str]]:
+    if mode != "all":
+        path = f":(literal){path}"
+    options = ["--no-ext-diff", "--no-textconv", "--", path]
+    commands = []
+    if mode != "unstaged":
+        commands.append(["diff", "--cached", *options])
+    if mode != "staged":
+        commands.append(["diff", *options])
+    return commands
 
 
 def github_git_auth_args(token: str | None) -> list[str]:
@@ -83,6 +96,7 @@ def parse_git_status(
             continue
         entry = {
             "path": absolute_path,
+            "git_path": raw_path,
             "status": status_label(code),
             "index_status": code[0],
             "working_tree_status": code[1],

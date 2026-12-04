@@ -156,6 +156,22 @@ async def test_github_read_retries_rate_limit_and_server_errors(captured_client,
     assert sleep.await_args_list == [call(7), call(2)]
 
 
+@pytest.mark.parametrize(("account_type", "endpoint", "private"), [
+    ("User", "/user/repos", True), ("Organization", "/orgs/example/repos", False),
+])
+@pytest.mark.asyncio
+async def test_create_repository_uses_the_installation_and_an_empty_remote(captured_client, monkeypatch, account_type, endpoint, private):
+    client, fake = captured_client
+    monkeypatch.setattr(client, "app_jwt", lambda: "test-jwt")
+    await client.create_repository(installation_id=14, owner="example", account_type=account_type,
+                                   name="new-project", private=private, permission="repository_creation")
+    token, create = fake.requests
+    assert token.url.endswith("/app/installations/14/access_tokens")
+    assert token.body == {"permissions": {"repository_creation": "write"}}
+    assert create.url == "https://api.github.com" + endpoint
+    assert create.body == {"name": "new-project", "private": private, "auto_init": False}
+
+
 @pytest.mark.asyncio
 async def test_github_comment_body_is_bounded_and_server_error_does_not_duplicate_it(captured_client):
     from agent.modules.github.client import GITHUB_BODY_LIMIT

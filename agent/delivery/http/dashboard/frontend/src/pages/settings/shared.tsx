@@ -341,7 +341,7 @@ export function SettingControl(props: {
     if (!Array.isArray(opts) || opts.length === 0) {
       return null;
     }
-    return opts.map((opt) => ({
+    return opts.map((opt) => typeof opt === "object" && opt !== null ? opt : ({
       value: String(opt),
       label: opt === "__default__" ? "Use shared default" : String(opt),
     }));
