@@ -58,6 +58,9 @@ let pendingQueueResponse;
 let queueEditConflicts = 0;
 let delayedHistory;
 let holdHistory = false;
+let holdActionsFor;
+let delayedActions;
+const deferredActionRequests = [];
 let workspaceResolution;
 let holdSessions = false;
 const delayedSessions = [];
@@ -191,11 +194,26 @@ const server = http.createServer(async (req, res) => {
     }
     const thread = history[url.pathname.slice('/dashboard-api/chat-history/'.length)];
     if (url.pathname.startsWith('/dashboard-api/chat-history/') && thread) {
-      if (holdHistory && thread.thread_id === 'first') {
-        delayedHistory = { res, payload: structuredClone(thread) };
+      const view = url.searchParams.get('view');
+      if (view === 'actions') {
+        const end = Math.min(thread.messages.length, Number(url.searchParams.get('before') ?? thread.messages.length));
+        const start = Math.max(0, end - Number(url.searchParams.get('limit') || 100));
+        const actions = thread.messages.slice(start, end).flatMap(({ message_index, source_checkpoint_id, parent_checkpoint_id, branch }) =>
+          message_index === undefined ? [] : [{ message_index, source_checkpoint_id, parent_checkpoint_id, branch }]);
+        const payload = { thread_id: thread.thread_id, active_checkpoint_id: thread.active_checkpoint_id, start, end, actions };
+        if (thread.thread_id === 'deferred') deferredActionRequests.push(payload);
+        if (holdActionsFor === thread.thread_id) delayedActions = { res, payload };
+        else res.end(JSON.stringify(payload));
         return;
       }
-      res.end(JSON.stringify(thread));
+      const payload = view === 'messages' ? {
+        ...thread, messages: thread.messages.map(({ message_index, source_checkpoint_id, parent_checkpoint_id, branch, ...message }) => message),
+      } : thread;
+      if (holdHistory && thread.thread_id === 'first') {
+        delayedHistory = { res, payload: structuredClone(payload) };
+        return;
+      }
+      res.end(JSON.stringify(payload));
     } else if (url.pathname === '/dashboard-api/chat-history') {
       res.end(JSON.stringify({ threads: Object.values(history) }));
     } else if (url.pathname === '/dashboard-api/nav-projects') {
@@ -740,6 +758,7 @@ try {
 
   await navigate('/c/first');
   await loaded();
+  await until(() => js(`document.querySelector('button[aria-label="Branch conversation"]')?.disabled === false`), 'load actions before delayed fork');
   await js(`document.querySelector('button[aria-label="Branch conversation"]').click()`);
   await until(() => pendingForks.length === 1, 'start delayed fork');
   await navigate('/c/second');
@@ -751,6 +770,7 @@ try {
 
   await navigate('/c/first');
   await loaded();
+  await until(() => js(`document.querySelector('button[aria-label="Branch conversation"]')?.disabled === false`), 'load actions before rejected fork');
   await js(`document.querySelector('button[aria-label="Branch conversation"]').click()`);
   await until(() => pendingForks.length === 1, 'start rejected fork');
   pendingForks.shift().res.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ detail: 'Conversation is busy.' }));
@@ -952,6 +972,38 @@ try {
   assert.equal(await githubTranscript('Inspecting repo and opening PR'), true);
   assert.equal(reconnects.filter(request => request.thread_id === 'github-live').length, 1);
 
+  history.deferred = { ...history.first, thread_id: 'deferred', active_checkpoint_id: 'deferred-checkpoint',
+    messages: [{ id: 'first-user', role: 'user', content: 'Prompt with delayed actions', message_index: 0,
+      source_checkpoint_id: 'deferred-checkpoint' }] };
+  const editPrompt = 'document.querySelector(\'.transcript button[aria-label="Edit and regenerate"]\')';
+  holdActionsFor = 'deferred';
+  await navigate('/c/deferred');
+  await until(() => delayedActions && scheduledTranscript('Prompt with delayed actions'), 'messages render before actions');
+  assert.equal(await js(`!!${editPrompt}`), false);
+  await navigate('/c/second');
+  await until(() => scheduledTranscript('second original prompt'), 'next conversation while actions are pending');
+  delayedActions.res.end(JSON.stringify(delayedActions.payload));
+  delayedActions = undefined;
+  assert.equal(await js(`!!${editPrompt}`), false);
+
+  await navigate('/c/deferred');
+  await until(() => delayedActions && scheduledTranscript('Prompt with delayed actions'), 'deferred actions request');
+  await js('window.savedPrompt = document.querySelector(".transcript .message.user")');
+  holdActionsFor = undefined;
+  delayedActions.res.statusCode = 503;
+  delayedActions.res.end(JSON.stringify({ detail: 'Conversation actions are temporarily unavailable.' }));
+  delayedActions = undefined;
+  const retry = 'Array.from(document.querySelectorAll(".thread-banner")).find(banner => banner.textContent.includes("Could not load conversation actions."))?.querySelector("button")';
+  await until(() => js(`!!${retry}`), 'action failure exposes retry');
+  assert.equal(await scheduledTranscript('Prompt with delayed actions'), true);
+  const actionRequestsBeforeRetry = deferredActionRequests.length;
+  await js(`${retry}?.click()`);
+  await until(() => deferredActionRequests.length > actionRequestsBeforeRetry, 'retry requests the same action page');
+  assert.deepEqual(deferredActionRequests.at(-1).actions, [{ message_index: 0, source_checkpoint_id: 'deferred-checkpoint',
+    parent_checkpoint_id: undefined, branch: undefined }]);
+  await until(() => js(`!!${editPrompt}`), 'retry populates actions');
+  assert.equal(await js('savedPrompt === document.querySelector(".transcript .message.user")'), true);
+
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
   console.log('PASS: chat switching, model preferences, branching, OpenCode options, message queue actions through a reload, live scheduler output, and live background task output.');
 } finally {
@@ -959,6 +1011,7 @@ try {
   for (const response of responses.values()) response.end();
   workspaceResolution?.end();
   delayedHistory?.res.end();
+  delayedActions?.res.end();
   for (const response of delayedSessions) response.end();
   for (const fork of pendingForks) fork.res.end();
   for (const response of acpProbes) response.end();

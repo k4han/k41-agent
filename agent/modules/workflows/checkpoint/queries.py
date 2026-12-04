@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from typing import Any
 
@@ -126,6 +127,68 @@ async def list_checkpoint_summaries(saver) -> list[dict[str, Any]] | None:
         "SELECT thread_id, COUNT(*) AS checkpoint_count, MAX(checkpoint_id) AS latest_checkpoint_id "
         "FROM checkpoints WHERE checkpoint_ns = '' GROUP BY thread_id ORDER BY latest_checkpoint_id DESC",
     )
+
+
+async def list_root_checkpoint_links(saver, thread_id: str) -> dict[str, str] | None:
+    """Read root checkpoint ancestry without decoding checkpoint state."""
+    backend = _backend(saver)
+    if backend is None:
+        return None
+    placeholder = "?" if backend == "sqlite" else "%s"
+    rows = await _fetch(
+        saver,
+        "SELECT checkpoint_id, parent_checkpoint_id FROM checkpoints "
+        f"WHERE thread_id = {placeholder} AND checkpoint_ns = '' ORDER BY checkpoint_id",
+        (thread_id,),
+    )
+    return {row["checkpoint_id"]: row["parent_checkpoint_id"] or "" for row in rows}
+
+
+async def read_root_checkpoint_messages(
+    saver, thread_id: str, checkpoint_ids: Sequence[str],
+) -> dict[str, tuple[str, list[Any]]]:
+    """Load just the message projections of a batch of root checkpoints."""
+    if not checkpoint_ids:
+        return {}
+    backend = _backend(saver)
+    if backend is None:
+        raise TypeError("Message projections require a SQLite or PostgreSQL checkpointer.")
+    if backend == "sqlite":
+        placeholders = ", ".join("?" for _ in checkpoint_ids)
+        rows = await _fetch(
+            saver,
+            "SELECT checkpoint_id, type, checkpoint FROM checkpoints "
+            f"WHERE thread_id = ? AND checkpoint_ns = '' AND checkpoint_id IN ({placeholders})",
+            (thread_id, *checkpoint_ids),
+        )
+    else:
+        rows = await _fetch(
+            saver,
+            "SELECT c.checkpoint_id, c.checkpoint ->> 'ts' AS timestamp, "
+            "c.checkpoint -> 'channel_values' -> 'messages' AS messages, b.type, b.blob "
+            "FROM checkpoints c LEFT JOIN checkpoint_blobs b "
+            "ON b.thread_id = c.thread_id AND b.checkpoint_ns = c.checkpoint_ns "
+            "AND b.channel = 'messages' AND b.version = (c.checkpoint -> 'channel_versions' ->> 'messages') "
+            "WHERE c.thread_id = %s AND c.checkpoint_ns = '' AND c.checkpoint_id = ANY(%s)",
+            (thread_id, list(checkpoint_ids)),
+        )
+
+    def decode() -> dict[str, tuple[str, list[Any]]]:
+        result = {}
+        for row in rows:
+            if backend == "sqlite":
+                checkpoint = saver.serde.loads_typed((row["type"], row["checkpoint"]))
+                timestamp = checkpoint.get("ts")
+                messages = (checkpoint.get("channel_values") or {}).get("messages")
+            else:
+                timestamp = row["timestamp"]
+                messages = row["messages"]
+                if row["type"] not in (None, "empty"):
+                    messages = saver.serde.loads_typed((row["type"], row["blob"]))
+            result[row["checkpoint_id"]] = (str(timestamp or ""), messages if isinstance(messages, list) else [])
+        return result
+
+    return await asyncio.to_thread(decode)
 
 
 async def find_delegation_checkpoint(saver, criteria: dict[str, str]) -> CheckpointTuple | None:

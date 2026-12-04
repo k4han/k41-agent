@@ -247,3 +247,24 @@ async def test_postgres_queries_share_saver_cursor_and_use_bound_parameters(monk
     load_checkpoint.assert_awaited_once_with({"configurable": {
         "thread_id": "child", "checkpoint_id": "002", "checkpoint_ns": "",
     }})
+
+
+@pytest.mark.asyncio
+async def test_postgres_history_projects_only_root_message_channels(monkeypatch):
+    if queries.AsyncPostgresSaver is None:
+        pytest.skip("PostgreSQL checkpointer is not installed")
+    saver = object.__new__(queries.AsyncPostgresSaver)
+    saver.serde = _create_serializer()
+    tag, blob = saver.serde.dumps_typed(["message"])
+    fetch = AsyncMock(side_effect=[
+        [{"checkpoint_id": "one", "parent_checkpoint_id": None}, {"checkpoint_id": "two", "parent_checkpoint_id": "one"}],
+        [{"checkpoint_id": "two", "timestamp": "latest", "type": tag, "blob": blob, "messages": None}],
+    ])
+    monkeypatch.setattr(queries, "_fetch", fetch)
+    assert await queries.list_root_checkpoint_links(saver, "thread") == {"one": "", "two": "one"}
+    assert await queries.read_root_checkpoint_messages(saver, "thread", ["two"]) == {"two": ("latest", ["message"])}
+    sql, params = fetch.await_args.args[1:]
+    assert "b.channel = 'messages'" in sql
+    assert "c.checkpoint_ns = ''" in sql
+    assert "checkpoint_writes" not in sql
+    assert params == ("thread", ["two"])

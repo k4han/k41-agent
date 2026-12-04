@@ -64,7 +64,7 @@ export function createMarkdownBlocks() {
   let restartOffset = 0;
   let canAppend = false;
 
-  return (input: string): MarkdownBlockUpdate => {
+  const render = (input: string): MarkdownBlockUpdate => {
     // Token raw offsets refer to Marked's normalized line endings.
     const source = input.includes("\r") ? input.replace(/\r\n?/g, "\n") : input;
     if (source === previousSource) return { start: previous.length, blocks: [], length: previous.length };
@@ -132,4 +132,8 @@ export function createMarkdownBlocks() {
     previousLinks = links;
     return { start, blocks: next, length: previous.length };
   };
+
+  return Object.assign(render, {
+    pendingLength: () => previousSource.length - (canAppend ? restartOffset : 0),
+  });
 }

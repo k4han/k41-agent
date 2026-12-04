@@ -116,6 +116,10 @@ export type ThreadMessagesPayload = {
 
 export type ThreadTranscriptItem = TranscriptItem & { key: string };
 
+export function threadMessageKey(index: number, id: string | null): string {
+  return `message-${index}-${id || "unknown"}`;
+}
+
 export function threadApiPath(threadId: string, checkpointId?: string): string {
   const path = `/dashboard-api/chat-history/${encodeURIComponent(threadId)}`;
   if (!checkpointId) {
@@ -362,7 +366,7 @@ export function toThreadTranscript(
         return att;
       });
       items.push({
-        key: `message-${messageIndex}-${msg.id || "unknown"}`,
+        key: threadMessageKey(messageIndex, msg.id),
         type: "message",
         messageId: msg.id || undefined,
         role: msg.role,

@@ -126,6 +126,8 @@ export type TranscriptMessage = {
   attachments?: TranscriptAttachment[];
 };
 
+export type TranscriptMessageActions = Pick<TranscriptMessage, "messageIndex" | "sourceCheckpointId" | "parentCheckpointId" | "branch">;
+
 export type SubagentActivity = {
   task_id?: string;
   root_thread_id?: string;
@@ -399,6 +401,7 @@ export function TranscriptMessageView(props: {
   branch?: TranscriptBranch;
   deferMermaid?: boolean;
   deferHighlight?: boolean;
+  streaming?: boolean;
   itemId?: number;
   actionsDisabled?: boolean;
   /** Show answer actions only for completed turns. */
@@ -426,11 +429,8 @@ export function TranscriptMessageView(props: {
   // Initialize the draft when editing starts instead of mirroring every delta.
   const [draft, setDraft] = createSignal("");
 
-  const canEdit = () =>
-    props.role === "user" &&
-    props.messageIndex !== undefined &&
-    !!props.sourceCheckpointId &&
-    !props.actionsDisabled;
+  const hasEditSource = () => props.messageIndex !== undefined && !!props.sourceCheckpointId;
+  const canEdit = () => props.role === "user" && hasEditSource() && !props.actionsDisabled;
   const branch = () => props.branch;
   const branchCurrentIndex = () => Math.max(0, (branch()?.current || 1) - 1);
   const branchOptions = () => branch()?.options || [];
@@ -547,6 +547,7 @@ export function TranscriptMessageView(props: {
                     class="message-markdown"
                     deferMermaid={props.deferMermaid}
                     deferHighlight={props.deferHighlight}
+                    streaming={props.streaming}
                     threadId={props.threadId}
                   />
                 </Show>
@@ -655,19 +656,21 @@ export function TranscriptMessageView(props: {
               failureMessage="Copy failed"
               iconSize={15}
             />
-            <button
-              class="message-action-btn"
-              type="button"
-              onClick={() => {
-                setDraft(props.text);
-                setEditing(true);
-              }}
-              disabled={!canEdit()}
-              title="Edit and regenerate"
-              aria-label="Edit and regenerate"
-            >
-              <Pencil size={15} />
-            </button>
+            <Show when={hasEditSource()}>
+              <button
+                class="message-action-btn"
+                type="button"
+                onClick={() => {
+                  setDraft(props.text);
+                  setEditing(true);
+                }}
+                disabled={!canEdit()}
+                title="Edit and regenerate"
+                aria-label="Edit and regenerate"
+              >
+                <Pencil size={15} />
+              </button>
+            </Show>
             <Show when={canShowBranchSwitcher()}>
               <div class="message-branch-switcher" aria-label="Message branches">
                 <button
@@ -712,7 +715,7 @@ export function TranscriptMessageView(props: {
                 successMessage="Response copied."
                 iconSize={15}
               />
-              <Show when={props.onForkMessage}>
+              <Show when={props.onForkMessage && props.sourceCheckpointId && props.messageIndex !== undefined}>
                 <button
                   class="message-action-btn"
                   type="button"
@@ -1723,6 +1726,7 @@ function HtmlPreviewToolbar(props: {
 
 export interface TranscriptItemViewProps {
   item: TranscriptItem;
+  messageActions?: TranscriptMessageActions;
   deferMermaid?: boolean;
   deferHighlight?: boolean;
   /** True while this row is the one receiving streamed deltas. */
@@ -1783,12 +1787,13 @@ export function TranscriptItemView(props: TranscriptItemViewProps) {
       text={props.item.text}
       generatedImagePending={props.item.generatedImagePending}
       attachments={props.item.attachments}
-      messageIndex={props.item.messageIndex}
-      sourceCheckpointId={props.item.sourceCheckpointId}
-      parentCheckpointId={props.item.parentCheckpointId}
-      branch={props.item.branch}
+      messageIndex={props.messageActions?.messageIndex ?? props.item.messageIndex}
+      sourceCheckpointId={props.messageActions?.sourceCheckpointId ?? props.item.sourceCheckpointId}
+      parentCheckpointId={props.messageActions?.parentCheckpointId ?? props.item.parentCheckpointId}
+      branch={props.messageActions?.branch ?? props.item.branch}
       deferMermaid={props.deferMermaid}
       deferHighlight={props.deferHighlight}
+      streaming={props.streaming}
       itemId={props.itemId}
       actionsDisabled={props.actionsDisabled}
       showAssistantActions={props.showAssistantActions}

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from agent.shared.thread_ids import resolve_thread_id
 
@@ -39,6 +39,7 @@ from agent.modules.conversations import (
     fork_conversation_thread,
     get_checkpoint_stats,
     get_conversation_thread,
+    get_thread_message_actions_page,
     get_thread_messages,
     get_thread_messages_page,
     get_thread_resume_error,
@@ -240,17 +241,23 @@ async def get_chat_thread_messages(
     admin: str = Depends(get_current_admin),
     limit: Annotated[int, Query(ge=1, le=500, description="Max messages to return.")] = 100,
     before: Annotated[int | None, Query(ge=0, description="Load messages before this absolute index.")] = None,
+    view: Annotated[Literal["full", "messages", "actions"], Query()] = "full",
 ) -> dict[str, Any]:
     """Get recent messages and metadata, with older pages pinned to a checkpoint."""
+    if view == "actions" and not checkpoint_id:
+        raise HTTPException(status_code=422, detail="checkpoint_id is required when loading message actions.")
     if before is not None and not checkpoint_id:
         raise HTTPException(status_code=422, detail="checkpoint_id is required when loading earlier messages.")
     thread_id = resolve_thread_id(thread_id)
     try:
+        if view == "actions" and checkpoint_id:
+            actions = await get_thread_message_actions_page(thread_id, checkpoint_id=checkpoint_id, limit=limit, before=before)
+            return {"thread_id": thread_id, **actions}
         page, metadata, workspace = await asyncio.gather(
             get_thread_messages_page(
                 thread_id,
                 checkpoint_id=checkpoint_id,
-                include_branch_metadata=True,
+                include_branch_metadata=view == "full",
                 limit=limit,
                 before=before,
             ),

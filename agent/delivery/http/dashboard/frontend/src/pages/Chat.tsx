@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-solid";
 import { batch, createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 
 import { AppShell } from "@/components/AppShell";
 import { ChatComposer } from "@/components/ChatComposer";
@@ -22,7 +23,7 @@ import { Markdown } from "@/components/Markdown";
 import { ChatThreadBadges } from "@/components/ChatThreadBadges";
 import { ChatTranscript } from "@/components/ChatTranscript";
 import { SubagentDetails } from "@/components/SubagentDetails";
-import { PLAN_MODE_TOOL_NAME, createTranscriptUserInputRequest, type ForkMessagePayload, type TranscriptAttachment, type TranscriptRole, type TranscriptUserInputRequest } from "@/components/Transcript";
+import { PLAN_MODE_TOOL_NAME, createTranscriptUserInputRequest, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole, type TranscriptUserInputRequest } from "@/components/Transcript";
 import type { UserInputRequestSubmitPayload } from "@/components/UserInputRequestCard";
 import type { WorkspaceSelectionDraft } from "@/components/WorkspaceSelector";
 import { DataGate } from "@/components/State";
@@ -37,11 +38,12 @@ import { resolveModelAndProvider } from "@/lib/modelSelection";
 import {
   chatThreadHref,
   threadApiPath,
+  threadMessageKey,
   toThreadTranscript,
 } from "@/lib/chatThreads";
 import type { NewChatNavigationState } from "@/lib/chatNavigation";
 import type { ThreadMessagesPayload } from "@/lib/chatThreads";
-import { fetchEarlierThreadPage, fetchThreadForRegeneration } from "@/lib/threadHistory";
+import { fetchEarlierThreadPage, fetchThreadForRegeneration, fetchThreadMessageActions } from "@/lib/threadHistory";
 import type { ChatExportTarget } from "@/lib/chatExport";
 import {
   isNoWorkspace,
@@ -220,6 +222,9 @@ export function ChatPage() {
   const [data, setData] = createSignal<AgentChatPayload>();
   const [error, setError] = createSignal("");
   const [threadData, setThreadData] = createSignal<ThreadMessagesPayload>();
+  const [messageActions, setMessageActions] = createStore<Record<string, TranscriptMessageActions>>({});
+  const [historyActionLoads, setHistoryActionLoads] = createSignal<{ page: ThreadMessagesPayload; failed: boolean }[]>([]);
+  const historyActionsFor = (key: string | undefined) => key ? messageActions[key] : undefined;
   const [threadError, setThreadError] = createSignal("");
   const [threadLoading, setThreadLoading] = createSignal(false);
   const [earlierMessagesLoad, setEarlierMessagesLoad] = createSignal<"scroll" | "regenerate" | null>(null);
@@ -293,6 +298,7 @@ export function ChatPage() {
   let isUnmounting = false;
   let threadLoadRequestId = 0;
   let threadLoadController: AbortController | undefined;
+  let historyActionsController: AbortController | undefined;
   let compactRequestId = 0;
   let latestLocalStreamFinish: { threadId: string; finishedAt: number } | null = null;
   const selectionDrafts = new Map<string, ChatModelPreference & { agentName: string }>();
@@ -822,8 +828,16 @@ export function ChatPage() {
     }
   };
 
+  const clearHistoryActions = () => {
+    historyActionsController?.abort();
+    historyActionsController = undefined;
+    setHistoryActionLoads([]);
+    setMessageActions(reconcile({}));
+  };
+
   const applyThreadPayload = (payload: ThreadMessagesPayload, preserveStreamError = false, showEarlier = false) => batch(() => {
     flushPendingMessageChunks();
+    if (!showEarlier) clearHistoryActions();
     const previous = threadData()?.thread_id === payload.thread_id ? items() : [];
     const binding = currentThreadId() === payload.thread_id ? workspaceBinding() : null;
     const reportedWorkspace = payload.workspace ?? null;
@@ -967,7 +981,7 @@ export function ChatPage() {
     },
   };
 
-  const background = useBackgroundStream({ applyThreadPayload, streamCallbacks });
+  const background = useBackgroundStream({ applyThreadPayload, streamCallbacks, flushPendingMessageChunks });
   createEffect(() => {
     const current = items();
     const linked = attachAsyncTaskActivities(current, asyncTasks.tasks(), currentThreadId());
@@ -1057,6 +1071,34 @@ export function ChatPage() {
   };
   const userInputRequestDisabled = createMemo(() => conversationBusy() || compacting());
 
+  const loadHistoryActions = async (page: ThreadMessagesPayload) => {
+    if (!page.active_checkpoint_id || !page.messages.length) return;
+    const { signal } = historyActionsController ??= new AbortController();
+    const load = { page, failed: false };
+    setHistoryActionLoads(loads => [...loads.filter(previous => previous.page !== page), load]);
+    const isCurrent = () => !isUnmounting && !signal.aborted
+      && page.thread_id === currentThreadId() && page.active_checkpoint_id === activeCheckpointId()
+      && historyActionLoads().includes(load);
+    try {
+      const actions = await fetchThreadMessageActions(page, signal);
+      if (!isCurrent()) return;
+      const offset = page.next_before ?? 0;
+      const updates = Object.fromEntries(actions.map((action) => [
+        threadMessageKey(action.message_index, page.messages[action.message_index - offset].id),
+        { messageIndex: action.message_index, sourceCheckpointId: action.source_checkpoint_id,
+          parentCheckpointId: action.parent_checkpoint_id, branch: action.branch },
+      ]));
+      batch(() => {
+        setMessageActions(updates);
+        setHistoryActionLoads(loads => loads.filter(previous => previous !== load));
+      });
+    } catch {
+      if (isCurrent()) {
+        setHistoryActionLoads(loads => loads.map(previous => previous === load ? { ...load, failed: true } : previous));
+      }
+    }
+  };
+
   const loadThread = async (threadId: string, checkpointId = "") => {
     const requestId = threadLoadRequestId + 1;
     threadLoadRequestId = requestId;
@@ -1064,6 +1106,7 @@ export function ChatPage() {
     const requestController = new AbortController();
     threadLoadController = requestController;
     setEarlierMessagesLoad(null);
+    clearHistoryActions();
     setCurrentThreadId(threadId);
     if (threadData()?.thread_id !== threadId) setThreadData(undefined);
     setThreadError("");
@@ -1078,13 +1121,14 @@ export function ChatPage() {
 
     try {
       const payload = await apiFetch<ThreadMessagesPayload>(
-        threadApiPath(threadId, checkpointId),
+        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages" }),
         { signal: requestController.signal },
       );
       if (isUnmounting || requestId !== threadLoadRequestId) {
         return;
       }
       applyThreadPayload(payload);
+      void loadHistoryActions(payload);
       if (payload.thread_id !== threadId && routeThreadId() === threadId) {
         loadedThreadId = payload.thread_id;
         const checkpointQuery = checkpointId
@@ -1112,12 +1156,13 @@ export function ChatPage() {
     setEarlierMessagesLoad(null);
     try {
       const payload = await apiFetch<ThreadMessagesPayload>(
-        threadApiPath(threadId, checkpointId),
+        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages" }),
         { signal: requestController.signal },
       );
       if (!isUnmounting && requestId === threadLoadRequestId
         && payload.thread_id === currentThreadId() && !streaming()) {
         applyThreadPayload(payload, true);
+        void loadHistoryActions(payload);
       }
     } catch (err) {
       if (!isUnmounting && requestId === threadLoadRequestId && !requestController.signal.aborted) {
@@ -1133,12 +1178,13 @@ export function ChatPage() {
     const requestController = threadLoadController;
     setEarlierMessagesLoad("scroll");
     try {
-      const page = await fetchEarlierThreadPage(current, requestController?.signal);
+      const page = await fetchEarlierThreadPage(current, requestController?.signal, "messages");
       if (isUnmounting || requestId !== threadLoadRequestId || current !== threadData() || stopActive() || compacting()) return;
       preservePosition(() => applyThreadPayload({
         ...current, messages: [...page.messages, ...current.messages],
         has_more: page.has_more, next_before: page.next_before,
       }, true, true));
+      void loadHistoryActions(page);
     } catch (err) {
       if (!isUnmounting && requestId === threadLoadRequestId && !requestController?.signal.aborted) {
         showToast(err instanceof Error ? err.message : "Failed to load earlier messages", "error");
@@ -1202,6 +1248,7 @@ export function ChatPage() {
       threadLoadRequestId += 1;
       compactRequestId += 1;
       threadLoadController?.abort();
+      clearHistoryActions();
       clearAllAttachments();
       closeBackgroundStream();
       setBackgroundTask(null);
@@ -2070,14 +2117,16 @@ export function ChatPage() {
         ? -1 : currentItems.findIndex((item) => item.id === payload.itemId);
       if (targetIndex < 0 && payload?.messageIndex !== undefined) {
         targetIndex = currentItems.findIndex(
-          (item) => item.type === "message" && item.role === "assistant" && item.messageIndex === payload.messageIndex,
+          (item) => item.type === "message" && item.role === "assistant"
+            && (historyActionsFor(item.key)?.messageIndex ?? item.messageIndex) === payload.messageIndex,
         );
       }
       const searchSlice = targetIndex >= 0 ? currentItems.slice(0, targetIndex) : currentItems;
       for (let index = searchSlice.length - 1; index >= 0; index--) {
         const item = searchSlice[index];
-        if (item.type === "message" && item.role === "user"
-          && item.messageIndex !== undefined && item.sourceCheckpointId) return item;
+        if (item.type !== "message" || item.role !== "user") continue;
+        const action = historyActionsFor(item.key) ?? item;
+        if (action.messageIndex !== undefined && action.sourceCheckpointId) return { ...item, ...action };
       }
       return undefined;
     };
@@ -2295,6 +2344,7 @@ export function ChatPage() {
   });
   onCleanup(() => {
     isUnmounting = true;
+    historyActionsController?.abort();
     threadLoadRequestId += 1;
     threadLoadController?.abort();
     const activeTid = currentStreamThreadId();
@@ -2358,6 +2408,7 @@ export function ChatPage() {
           showToast("Failed to compact conversation: invalid server response.", "error");
           return;
         }
+        clearHistoryActions();
         setActiveCheckpointId(payload.active_checkpoint_id || "");
         setThreadData((current) => current ? {
           ...current, messages: payload.messages, active_checkpoint_id: payload.active_checkpoint_id,
@@ -2585,6 +2636,14 @@ export function ChatPage() {
                   <button type="button" onClick={() => void asyncTasks.refresh()}>Retry</button>
                 </div>
               </Show>
+              <Show when={historyActionLoads().some(load => load.failed)}>
+                <div class="thread-banner thread-banner-error chat-column" role="alert">
+                  <span>Could not load conversation actions.</span>
+                  <button type="button" onClick={() => {
+                    for (const load of historyActionLoads()) if (load.failed) void loadHistoryActions(load.page);
+                  }}>Retry</button>
+                </div>
+              </Show>
               <Show when={!threadLoading() && missingAsyncTasks(asyncTasks.tasks(), items()).length > 0}>
                 <section class="async-task-list chat-column" aria-label="Background tasks">
                   <For each={missingAsyncTasks(asyncTasks.tasks(), items())}>{(task) => <SubagentDetails activity={task} />}</For>
@@ -2608,8 +2667,9 @@ export function ChatPage() {
                 asyncTasks={asyncTasks.tasks()}
                 compacting={compacting()}
                 forkingItemId={forking() ? forkRequest()?.itemId : null}
+                messageActions={historyActionsFor}
                 onForkMessage={acpAgentSelected() ? undefined : (payload) => void handleForkMessage(payload)}
-                hideRegenerateAction={acpAgentSelected()}
+                hideRegenerateAction={acpAgentSelected() || historyActionLoads().length > 0}
                 showScrollToBottom={showScrollToBottom()}
                 turnAnchorSpacerHeight={turnAnchorSpacerHeight()}
                 turnAnchorItemId={scroll.turnAnchorItemId()}

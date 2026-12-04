@@ -212,6 +212,14 @@ try {
   await js('setItems(items => items.map(item => item.id === 2001 ? { ...item, text: item.text + "More streamed output. ".repeat(100) } : item)); scroll.scrollToBottom()');
   await delay(200);
   assert.equal(await js('transcript.scrollTop'), readingTop, 'offscreen output must not move a paused reader');
+  await js(`setItems(items => items.map(item => item.id === 2001
+    ? { ...item, text: item.text + 'Very long streamed text. '.repeat(11_000) } : item)); scroll.scrollToBottom()`);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(await js('transcript.scrollTop'), readingTop, 'a long preview must preserve a paused scroll position');
+  await js('scroll.handleScrollToBottomClick()');
+  await until(() => js('!!document.querySelector(".markdown-stream-preview")'), 'long preview after following the reply');
+  await js('setStreaming(false)');
+  await until(() => js('!document.querySelector(".markdown-stream-preview") && document.querySelector(\'[data-transcript-item-id="2001"] .message-markdown\')?.textContent.length > 250000'), 'complete Markdown after the long stream stops');
   await js('setStreaming(false); setThread("short"); setItems([{ id: 0, type: "message", role: "assistant", text: "Short thread" }]); scroll.clearTurnAnchor(); scroll.setAutoScroll(true); scroll.scrollToBottom(true)');
   await until(() => js('document.querySelectorAll(".transcript-virtual-row").length === 1 && transcript.scrollHeight <= transcript.clientHeight'), 'thread switch resets measurements');
   await js('setItems([{ id: 3000, type: "message", role: "error", text: "Replaced history", resumable: true }])');

@@ -3,13 +3,13 @@ import "@/styles/routes/markdown.css";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import {
-  batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, untrack,
+  batch, createEffect, createSignal, For, onCleanup, onMount, untrack,
   type Accessor, type Setter,
 } from "solid-js";
 
 import { highlightCode, languageFromName } from "@/lib/codeHighlight";
 import { rewriteGeneratedImagePaths } from "@/lib/generatedImages";
-import { createMarkdownBlocks, type MarkdownBlock, type MarkdownMermaidBlock } from "@/lib/markdownBlocks";
+import { createMarkdownBlocks, type MarkdownBlock, type MarkdownBlockUpdate, type MarkdownMermaidBlock } from "@/lib/markdownBlocks";
 import { createDarkMode } from "@/lib/theme";
 
 marked.setOptions({
@@ -38,6 +38,7 @@ interface MarkdownDomBlock {
 
 const DIAGRAM_FONT_FAMILY =
   'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const STREAM_MARKDOWN_LIMIT = 16_384;
 
 // Static Lucide icon geometry (ISC license), without a reactive root per icon.
 const MARKDOWN_ICON_SHAPES = {
@@ -123,6 +124,7 @@ export function Markdown(props: {
   class?: string;
   deferMermaid?: boolean;
   deferHighlight?: boolean;
+  streaming?: boolean;
   threadId?: string | null;
 }) {
   let containerRef: HTMLDivElement | undefined;
@@ -140,11 +142,11 @@ export function Markdown(props: {
   const renderBlocks = createMarkdownBlocks();
   let blockStates: (MarkdownBlockState | undefined)[] = [];
   const [blockRows, setBlockRows] = createSignal<MarkdownBlockState[]>([]);
-
-  const blockUpdate = createMemo(() => {
-    const source = rewriteGeneratedImagePaths(props.text || "", props.threadId);
-    return renderBlocks(source);
-  });
+  const [streamPreview, setStreamPreview] = createSignal<HTMLDivElement>();
+  let previewText: Text | undefined;
+  let formattedSource = "";
+  let previousSource = "";
+  let previousThreadId = props.threadId;
 
   const cleanupNode = (node: Node) => {
     nodeSlots.delete(node);
@@ -841,9 +843,8 @@ export function Markdown(props: {
     return [start, block.anchor];
   };
 
-  createEffect(() => {
-    const update = blockUpdate();
-    untrack(() => batch(() => {
+  const applyBlockUpdate = (update: MarkdownBlockUpdate) => {
+    batch(() => {
       let rowsChanged = blockStates.length !== update.length;
       const next = rowsChanged ? blockStates.slice(0, update.length) : blockStates;
       next.length = update.length;
@@ -865,6 +866,46 @@ export function Markdown(props: {
       });
       blockStates = next;
       if (rowsChanged) setBlockRows(next.filter((state): state is MarkdownBlockState => state !== undefined));
+    });
+  };
+
+  createEffect(() => {
+    const source = props.text || "";
+    const threadId = props.threadId;
+    const streaming = Boolean(props.streaming);
+    untrack(() => batch(() => {
+      const sameThread = threadId === previousThreadId;
+      const keepsFormattedPrefix = sameThread && source.startsWith(formattedSource);
+      const extendsPreview = previewText && keepsFormattedPrefix && source.startsWith(previousSource);
+      const parseLength = keepsFormattedPrefix
+        ? renderBlocks.pendingLength() + source.length - formattedSource.length
+        : source.length;
+      if (streaming && (extendsPreview || parseLength > STREAM_MARKDOWN_LIMIT)) {
+        // Keep the last formatted snapshot mounted. The pending text does not
+        // go through the Markdown parser, sanitizer or syntax highlighter.
+        if (!keepsFormattedPrefix) {
+          formattedSource = "";
+          applyBlockUpdate(renderBlocks(""));
+        }
+        if (!previewText) {
+          previewText = document.createTextNode(source.slice(formattedSource.length));
+          const element = document.createElement("div");
+          element.className = "markdown-stream-preview";
+          element.append(previewText);
+          setStreamPreview(element);
+        } else if (extendsPreview) {
+          previewText.appendData(source.slice(previousSource.length));
+        } else {
+          previewText.data = source.slice(formattedSource.length);
+        }
+      } else {
+        previewText = undefined;
+        setStreamPreview(undefined);
+        applyBlockUpdate(renderBlocks(rewriteGeneratedImagePaths(source, threadId)));
+        formattedSource = source;
+      }
+      previousSource = source;
+      previousThreadId = threadId;
     }));
   });
 
@@ -936,6 +977,7 @@ export function Markdown(props: {
       class={`markdown ${props.class || ""}`}
     >
       <For each={blockRows()}>{mountMarkdownBlock}</For>
+      {streamPreview()}
     </div>
   );
 }

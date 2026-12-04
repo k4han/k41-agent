@@ -25,6 +25,8 @@ from agent.modules.workflows.checkpoint.queries import (
     find_delegation_checkpoint,
     get_checkpoint_stats_batch,
     list_checkpoint_summaries,
+    list_root_checkpoint_links,
+    read_root_checkpoint_messages,
 )
 from agent.modules.workflows.prompt_builders import (
     build_llm_system_prompt,
@@ -229,6 +231,8 @@ __all__ = [
     "find_delegation_checkpoint",
     "get_checkpoint_stats_batch",
     "list_checkpoint_summaries",
+    "list_root_checkpoint_links",
+    "read_root_checkpoint_messages",
     "list_registered_workflows",
     "make_run_context",
     "make_run_config",

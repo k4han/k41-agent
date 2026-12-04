@@ -74,6 +74,28 @@ test('earlier pages leave the current transcript unchanged until the caller appl
   assert.deepEqual(current.messages.map(message => message.id), ['d', 'e']);
 });
 
+test('deferred actions are pinned to the exact content page and reject stale ranges', async () => {
+  const current = page(['d', 'e'], 3);
+  const controller = new AbortController();
+  const action = { message_index: 4, source_checkpoint_id: 'answer checkpoint' };
+  const response = { thread_id: threadId, active_checkpoint_id: current.active_checkpoint_id, start: 3, end: 5,
+    actions: [action] };
+  const { fetchThreadMessageActions } = history(async (path, init) => {
+    const url = new URL(path, 'http://localhost');
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      checkpoint_id: current.active_checkpoint_id, before: '5', view: 'actions', limit: '2',
+    });
+    assert.equal(init.signal, controller.signal);
+    return response;
+  });
+  assert.deepEqual(await fetchThreadMessageActions(current, controller.signal), [action]);
+  for (const invalid of [{ start: 2 }, { active_checkpoint_id: 'newer' }, { actions: [{ ...action, message_index: 5 }] }]) {
+    const stale = history(async () => ({ ...response, ...invalid }));
+    await assert.rejects(stale.fetchThreadMessageActions(current), /history changed/);
+  }
+  assert.equal(current.messages[1].source_checkpoint_id, undefined);
+});
+
 test('invalid page responses stop exports instead of downloading incomplete or mixed history', async () => {
   for (const invalid of [
     { active_checkpoint_id: 'changed' }, { thread_id: 'other' }, { messages: [] },

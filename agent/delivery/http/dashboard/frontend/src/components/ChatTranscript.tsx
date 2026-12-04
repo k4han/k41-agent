@@ -1,10 +1,10 @@
 import { ArrowDown, CirclePause, Loader2, Sparkles } from "lucide-solid";
 import { createVirtualizer, defaultRangeExtractor, type Range, type VirtualItem } from "@tanstack/solid-virtual";
-import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 
 import { TranscriptActivityGroup } from "@/components/TranscriptActivityGroup";
 import { StatusIndicator } from "@/components/StatusIndicator";
-import { TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptRole } from "@/components/Transcript";
+import { TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole } from "@/components/Transcript";
 import type { ChatTranscriptItem } from "@/lib/chatStreamStore";
 import { liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
 import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
@@ -48,6 +48,7 @@ export interface ChatTranscriptProps {
   compacting?: boolean;
   forkingItemId?: number | null;
   onForkMessage?: (payload: ForkMessagePayload) => void;
+  messageActions?: (key: string | undefined) => TranscriptMessageActions | undefined;
   showScrollToBottom: boolean;
   turnAnchorSpacerHeight: number;
   turnAnchorItemId?: number | null;
@@ -89,6 +90,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   let previousTouchY: number | undefined;
   let transcriptElement: HTMLDivElement | undefined;
   let previousScrollTop = 0;
+  const [historyAnchorPadding, setHistoryAnchorPadding] = createSignal(0);
   createEffect(on([() => props.currentThreadId, () => props.threadLoading], () => {
     previousScrollTop = 0;
   }));
@@ -113,6 +115,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     get count() { return activityView().keys.length; },
     getScrollElement: () => transcriptElement ?? null,
     get getItemKey() { return itemKey(); },
+    get scrollPaddingStart() { return historyAnchorPadding(); },
     estimateSize: () => 160,
     overscan: 5,
     // The list starts after the transcript's vertical padding.
@@ -174,9 +177,13 @@ export function ChatTranscript(props: ChatTranscriptProps) {
         return candidate?.kind === "activity" && candidate.items.some(item => itemIds.has(item.id));
       });
     }
-    // The virtualizer has rebuilt its measurements for the prepended rows.
-    const start = virtualizer.measurementsCache[index]?.start;
-    if (start !== undefined) virtualizer.scrollToOffset(start + offset);
+    if (index >= 0) {
+      // Target the surviving row so the virtualizer can refine the scroll
+      // position as the prepended rows replace estimates with measurements.
+      setHistoryAnchorPadding(-offset);
+      virtualizer.scrollToIndex(index, { align: "start" });
+      previousScrollTop = transcriptElement.scrollTop;
+    }
   };
 
   const handleScroll = (event: Event & { currentTarget: HTMLDivElement }) => {
@@ -317,6 +324,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                       {(row) => (
                         <TranscriptItemView
                           item={row()}
+                          messageActions={props.messageActions?.(row().key)}
                           itemId={row().id}
                           deferHighlight={isStreamingItem(row().id)}
                           streaming={isStreamingItem(row().id)}

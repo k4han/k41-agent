@@ -1,5 +1,6 @@
 """Bound dashboard message payloads while preserving checkpoint history semantics."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -7,6 +8,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.base import empty_checkpoint
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from agent.delivery.http.dashboard.routes import conversations
 from agent.modules.admin_auth import get_current_admin
@@ -214,3 +217,89 @@ def test_http_history_rejects_invalid_pagination(history_client, params):
 def test_http_history_missing_checkpoint_returns_404(history_client):
     response = history_client.get("/dashboard-api/chat-history/thread", params={"checkpoint_id": "missing"})
     assert response.status_code == 404
+
+
+def test_http_history_can_read_content_and_actions_separately(history_client, monkeypatch):
+    path = "/dashboard-api/chat-history/thread"
+    get_actions = AsyncMock(wraps=history._checkpoint_actions)
+    monkeypatch.setattr(history, "_checkpoint_actions", get_actions)
+    params = {"checkpoint_id": "saved", "before": 7, "limit": 4}
+    content = history_client.get(path, params={**params, "view": "messages"})
+    assert content.status_code == 200
+    get_actions.assert_not_awaited()
+    assert [message["id"] for message in content.json()["messages"]] == [
+        "assistant-1", "human-2", "assistant-2", "human-3",
+    ]
+    assert all("message_index" not in message for message in content.json()["messages"])
+
+    actions = history_client.get(path, params={**params, "view": "actions"})
+    assert actions.status_code == 200
+    assert actions.json() == {
+        "thread_id": "thread", "active_checkpoint_id": "saved", "start": 3, "end": 7,
+        "actions": [
+            {"message_index": index, "source_checkpoint_id": "saved", **({"parent_checkpoint_id": ""} if index % 2 == 0 else {})}
+            for index in range(3, 7)
+        ],
+    }
+    assert history_client.get(path, params={"view": "actions"}).status_code == 422
+    get_actions.side_effect = history.ConversationHistoryUnavailableError("Conversation actions are temporarily unavailable.")
+    assert history_client.get(path, params={**params, "view": "actions"}).status_code == 503
+    assert history_client.get(path, params={**params, "view": "messages"}).json() == content.json()
+
+
+@pytest.mark.asyncio
+async def test_long_sqlite_history_shares_action_builds_and_detects_new_branches(monkeypatch, request):
+    from agent.bootstrap import container
+    from agent.modules import workflows
+    from agent.shared.infrastructure.cache import InMemoryCache
+
+    cache = InMemoryCache()
+    request.addfinalizer(cache.clear)
+    monkeypatch.setattr(container, "get_active_container", lambda: SimpleNamespace(cache=cache))
+    # The real app has a container; enrichment is unrelated to these queries.
+    monkeypatch.setattr("agent.modules.agent_runtime.enrich_delegated_calls", AsyncMock(side_effect=lambda messages, _: messages))
+    project = AsyncMock(wraps=workflows.read_root_checkpoint_messages)
+    with monkeypatch.context() as patch:
+        patch.setattr(workflows, "read_root_checkpoint_messages", project)
+        async with AsyncSqliteSaver.from_conn_string(":memory:") as saver:
+            patch.setattr(history, "get_history_checkpointer", lambda: saver)
+            root = {"configurable": {"thread_id": "thread", "checkpoint_ns": ""}}
+
+            async def save(parent, checkpoint_id, messages):
+                return await saver.aput(parent, {**empty_checkpoint(), "id": checkpoint_id,
+                                                "channel_values": {"messages": messages}}, {}, {})
+
+            config = root
+            messages = []
+            for turn in range(400):
+                messages.extend((HumanMessage(content=f"Question {turn}", id=f"u-{turn}"),
+                                 AIMessage(content=f"Answer {turn}", id=f"a-{turn}")))
+                config = await save(config, f"{turn:04d}", messages)
+                if turn == 349:
+                    fork_parent = config
+
+            page = await history.get_thread_messages_page("thread")
+            assert len(page["messages"]) == 100
+            project.assert_not_awaited()
+
+            async def actions(before=None):
+                return await history.get_thread_message_actions_page("thread", checkpoint_id="0399", before=before)
+
+            latest, earlier = await asyncio.gather(actions(), actions(700))
+            assert [latest["start"], earlier["start"]] == [700, 600]
+            assert {entry["source_checkpoint_id"] for entry in latest["actions"][:2]} == {"0350"}
+            read_ids = [checkpoint_id for call in project.await_args_list for checkpoint_id in call.args[2]]
+            assert read_ids == [f"{turn:04d}" for turn in range(399)]
+
+            project.reset_mock()
+            assert await actions() == latest
+            project.assert_not_awaited()
+
+            sibling = [*messages[:700], HumanMessage(content="Edited question", id="u-350")]
+            other = await save(fork_parent, "0400", sibling)
+            await save(other, "0401", [*sibling, AIMessage(content="Edited answer", id="a-alternative")])
+            changed = await actions()
+            assert {option["checkpoint_id"] for option in changed["actions"][0]["branch"]["options"]} == {"0399", "0401"}
+            read_ids = {checkpoint_id for call in project.await_args_list for checkpoint_id in call.args[2]}
+            assert "0401" in read_ids
+            assert "0400" not in read_ids

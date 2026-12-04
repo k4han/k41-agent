@@ -103,16 +103,14 @@ export function useChatStreams(params: UseChatStreamsParams) {
       || ((!tid || tid === getCurrentThreadId()) && !getIsUnmounting() ? localTranscript : undefined);
   };
 
-  const flushPendingMessageChunks = () => {
-    if (flushTimer !== null) {
+  const flushPendingMessageChunks = (targetThreadId?: string) => {
+    const snapshot = Array.from(pendingChunksByThread.entries())
+      .filter(([threadKey]) => targetThreadId === undefined || targetThreadId === threadKey);
+    for (const [threadKey] of snapshot) pendingChunksByThread.delete(threadKey);
+    if (flushTimer !== null && pendingChunksByThread.size === 0) {
       window.clearTimeout(flushTimer);
       flushTimer = null;
     }
-    if (pendingChunksByThread.size === 0) {
-      return;
-    }
-    const snapshot = Array.from(pendingChunksByThread.entries());
-    pendingChunksByThread.clear();
     const viewedThreadId = getCurrentThreadId();
     for (const [threadKey, chunks] of snapshot) {
       transcriptFor(threadKey)?.[2](chunks);
@@ -141,7 +139,9 @@ export function useChatStreams(params: UseChatStreamsParams) {
     item: TranscriptItem,
     scrollMode: AppendScrollMode = "bottom",
     targetThreadId?: string,
-  ): number => {
+  ): number => batch(() => {
+    // Finish the previous row's text before a new row ends its live rendering.
+    flushPendingMessageChunks(resolveThreadKey(targetThreadId));
     const id = allocItemId();
     transcriptFor(targetThreadId)?.[3]({ ...item, id } as ChatTranscriptItem);
 
@@ -157,7 +157,7 @@ export function useChatStreams(params: UseChatStreamsParams) {
       }
     }
     return id;
-  };
+  });
 
   const updateMessage = (id: number, chunk: string, targetThreadId?: string) => {
     if (!chunk) {

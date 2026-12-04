@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -27,6 +27,7 @@ from agent.shared.thread_ids import resolve_thread_id
 
 logger = logging.getLogger(__name__)
 CHECKPOINT_STATS_CONCURRENCY = 4
+_ACTION_CHECKPOINT_BATCH_SIZE = 32
 
 
 class ConversationHistoryUnavailableError(RuntimeError):
@@ -44,6 +45,13 @@ class ThreadMessagesPage(TypedDict):
     total_user_messages: int
     has_more: bool
     next_before: int | None
+
+
+class ThreadMessageActionsPage(TypedDict):
+    active_checkpoint_id: str
+    start: int
+    end: int
+    actions: list[dict[str, Any]]
 
 
 def get_history_checkpointer():
@@ -428,14 +436,30 @@ def checkpoint_messages(checkpoint_tuple: Any) -> list[Any]:
 
 def _message_content_key(msg: Any) -> str:
     if isinstance(msg, HumanMessage):
-        attachments = _serialize_message_attachments(msg)
-        return _human_content_text(msg.content, has_attachments=bool(attachments))
+        attachments = msg.additional_kwargs.get("attachments")
+        has_attachments = isinstance(attachments, list) and any(isinstance(item, dict) for item in attachments)
+        return _human_content_text(msg.content, has_attachments=has_attachments)
     if isinstance(msg, (AIMessage, ToolMessage)):
         return extract_final_text_content(getattr(msg, "content", None)) or ""
     return str(getattr(msg, "content", ""))
 
 
-def _message_signature(msg: Any) -> tuple[str, str, str, str]:
+_MessageSignature = tuple[str, str, str, str]
+_MessageSources = dict[int, tuple[str, str]]
+_MessageBranches = dict[int, dict[str, Any]]
+_CheckpointMessages = dict[str, tuple[str, list[Any]]]
+_ActionMetadata = tuple[_MessageSources, _MessageBranches]
+_action_builds: dict[tuple[str, tuple[tuple[str, str], ...]], asyncio.Task[_ActionMetadata]] = {}
+
+
+class _BranchLeaf(NamedTuple):
+    timestamp: str
+    checkpoint_id: str
+    shared_prefix: int
+    alternative: _MessageSignature | None
+
+
+def _message_signature(msg: Any) -> _MessageSignature:
     return (
         str(getattr(msg, "type", "") or msg.__class__.__name__),
         str(getattr(msg, "id", "") or ""),
@@ -444,155 +468,158 @@ def _message_signature(msg: Any) -> tuple[str, str, str, str]:
     )
 
 
-def _message_prefix_key(messages: list[Any], end_index: int) -> tuple[tuple[str, str, str, str], ...]:
-    return tuple(_message_signature(message) for message in messages[:end_index])
-
-
-async def _list_checkpoint_tuples(thread_id: str) -> list[Any]:
-    thread_id = resolve_thread_id(thread_id)
-    checkpointer = get_history_checkpointer()
+async def _list_checkpoint_messages(checkpointer, thread_id: str) -> tuple[dict[str, str], _CheckpointMessages]:
+    """Support checkpoint savers that do not expose the native queries."""
     config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-    tuples: list[Any] = []
-    try:
-        async for checkpoint_tuple in checkpointer.alist(config):
-            configurable = _checkpoint_configurable(
-                getattr(checkpoint_tuple, "config", None)
-            )
-            if str(configurable.get("checkpoint_ns", "") or ""):
-                continue
-            tuples.append(checkpoint_tuple)
-    except Exception as exc:
-        logger.warning("Failed to list checkpoints for thread %s: %s", thread_id, exc)
-    return tuples
+    links: dict[str, str] = {}
+    messages: _CheckpointMessages = {}
+    async for checkpoint_tuple in checkpointer.alist(config):
+        configurable = _checkpoint_configurable(getattr(checkpoint_tuple, "config", None))
+        timestamp, checkpoint_id = _checkpoint_sort_key(checkpoint_tuple)
+        if checkpoint_id and not configurable.get("checkpoint_ns"):
+            links[checkpoint_id] = _parent_checkpoint_id(checkpoint_tuple)
+            messages[checkpoint_id] = (timestamp, _checkpoint_messages(checkpoint_tuple))
+    return links, messages
 
 
-def _leaf_checkpoint_tuples(checkpoint_tuples: list[Any]) -> list[Any]:
-    parent_ids = {
-        _parent_checkpoint_id(checkpoint_tuple)
-        for checkpoint_tuple in checkpoint_tuples
-        if _parent_checkpoint_id(checkpoint_tuple)
-    }
-    leaves = [
-        checkpoint_tuple
-        for checkpoint_tuple in checkpoint_tuples
-        if _checkpoint_id_from_tuple(checkpoint_tuple)
-        and _checkpoint_id_from_tuple(checkpoint_tuple) not in parent_ids
-        and _checkpoint_messages(checkpoint_tuple)
-    ]
-    return sorted(leaves, key=_checkpoint_sort_key)
-
-
-def _checkpoint_path_to_active(
-    checkpoint_tuples: list[Any],
-    active_checkpoint_id: str,
-) -> list[Any]:
-    by_id = {
-        _checkpoint_id_from_tuple(checkpoint_tuple): checkpoint_tuple
-        for checkpoint_tuple in checkpoint_tuples
-        if _checkpoint_id_from_tuple(checkpoint_tuple)
-    }
-    path: list[Any] = []
+def _checkpoint_path_to_active(links: dict[str, str], active_checkpoint_id: str) -> list[str]:
+    path: list[str] = []
     current_id = active_checkpoint_id
     visited: set[str] = set()
-    while current_id and current_id not in visited:
+    while current_id in links and current_id not in visited:
         visited.add(current_id)
-        checkpoint_tuple = by_id.get(current_id)
-        if checkpoint_tuple is None:
-            break
-        path.append(checkpoint_tuple)
-        current_id = _parent_checkpoint_id(checkpoint_tuple)
+        path.append(current_id)
+        current_id = links[current_id]
     path.reverse()
     return path
 
 
-def _message_source_by_index(
-    *,
-    active_messages: list[Any],
-    active_path: list[Any],
-    start: int = 0,
-    end: int | None = None,
-) -> dict[int, tuple[str, str]]:
-    sources: dict[int, tuple[str, str]] = {}
-    for checkpoint_tuple in active_path:
-        checkpoint_messages = _checkpoint_messages(checkpoint_tuple)
-        checkpoint_id = _checkpoint_id_from_tuple(checkpoint_tuple)
-        parent_id = _parent_checkpoint_id(checkpoint_tuple)
-        max_index = min(
-            len(active_messages), len(checkpoint_messages),
-            end if end is not None else len(active_messages),
-        )
-        for index in range(start, max_index):
-            if index in sources:
+def _branch_options(signatures: list[_MessageSignature], leaves: list[_BranchLeaf]) -> _MessageBranches:
+    branches: _MessageBranches = {}
+    leaves.sort()
+    # A leaf can offer a different prompt only at its first mismatch. Leaves
+    # sharing that prompt farther into history still supply its branch target.
+    for index in {leaf.shared_prefix for leaf in leaves if leaf.alternative is not None}:
+        options: dict[_MessageSignature, dict[str, Any]] = {}
+        active_signature = signatures[index]
+        for leaf in leaves:
+            if index < leaf.shared_prefix:
+                signature = active_signature
+            elif index == leaf.shared_prefix:
+                signature = leaf.alternative
+            else:
                 continue
-            if _message_prefix_key(checkpoint_messages, index + 1) != _message_prefix_key(
-                active_messages,
-                index + 1,
-            ):
-                continue
-            sources[index] = (checkpoint_id, parent_id)
-    return sources
-
-
-def _branch_metadata_by_index(
-    *,
-    active_messages: list[Any],
-    active_checkpoint_id: str,
-    leaf_tuples: list[Any],
-    start: int = 0,
-    end: int | None = None,
-) -> dict[int, dict[str, Any]]:
-    branches: dict[int, dict[str, Any]] = {}
-    for index in range(start, end if end is not None else len(active_messages)):
-        active_message = active_messages[index]
-        if not isinstance(active_message, HumanMessage):
-            continue
-        prefix_key = _message_prefix_key(active_messages, index)
-        options_by_signature: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-        for leaf_tuple in leaf_tuples:
-            leaf_messages = _checkpoint_messages(leaf_tuple)
-            if len(leaf_messages) <= index:
-                continue
-            leaf_message = leaf_messages[index]
-            if not isinstance(leaf_message, HumanMessage):
-                continue
-            if _message_prefix_key(leaf_messages, index) != prefix_key:
-                continue
-            checkpoint_id = _checkpoint_id_from_tuple(leaf_tuple)
-            if not checkpoint_id:
-                continue
-            attachments = _serialize_message_attachments(leaf_message)
-            signature = _message_signature(leaf_message)
-            options_by_signature[signature] = {
-                "checkpoint_id": checkpoint_id,
-                "message": _human_content_text(
-                    leaf_message.content,
-                    has_attachments=bool(attachments),
-                ),
+            if signature is not None:
+                options[signature] = {"checkpoint_id": leaf.checkpoint_id, "message": signature[-1]}
+        if len(options) > 1:
+            branches[index] = {
+                "current": list(options).index(active_signature) + 1 if active_signature in options else 1,
+                "total": len(options),
+                "options": list(options.values()),
             }
-
-        options = list(options_by_signature.values())
-        if len(options) <= 1:
-            continue
-
-        active_signature = _message_signature(active_message)
-        current_option = options_by_signature.get(active_signature)
-        current_index = 0
-        if current_option is not None:
-            current_index = next(
-                (
-                    option_index
-                    for option_index, option in enumerate(options)
-                    if option["checkpoint_id"] == current_option["checkpoint_id"]
-                ),
-                0,
-            )
-
-        branches[index] = {
-            "current": current_index + 1,
-            "total": len(options),
-            "options": options,
-        }
     return branches
+
+
+async def _build_checkpoint_actions(
+    checkpointer, thread_id: str, selected, messages: list[Any],
+    links: dict[str, str], fallback: _CheckpointMessages | None,
+) -> _ActionMetadata:
+    from agent.modules.workflows import read_root_checkpoint_messages
+
+    timestamp, selected_id = _checkpoint_sort_key(selected)
+    path = _checkpoint_path_to_active(links, selected_id)
+    path_ids = set(path)
+    leaf_ids = links.keys() - set(links.values())
+    if len(leaf_ids) < 2:
+        leaf_ids.clear()
+    required = [*path, *sorted(leaf_ids - path_ids)]
+    signatures = await asyncio.to_thread(lambda: [_message_signature(message) for message in messages])
+    sources: _MessageSources = {}
+    leaves: list[_BranchLeaf] = []
+
+    def collect(ids: list[str], states: _CheckpointMessages) -> None:
+        for checkpoint_id in ids:
+            saved_timestamp, saved = (timestamp, messages) if checkpoint_id == selected_id else states[checkpoint_id]
+            on_path = checkpoint_id in path_ids
+            is_leaf = checkpoint_id in leaf_ids and bool(saved)
+            if not is_leaf and (not on_path or len(saved) <= len(sources)):
+                continue
+            shared = 0
+            for message, signature in zip(saved, signatures):
+                if _message_signature(message) != signature:
+                    break
+                shared += 1
+            if on_path:
+                source = (checkpoint_id, links[checkpoint_id])
+                for index in range(len(sources), shared):
+                    sources[index] = source
+            if is_leaf:
+                alternative = None
+                if (shared < min(len(messages), len(saved))
+                        and isinstance(messages[shared], HumanMessage)
+                        and isinstance(saved[shared], HumanMessage)):
+                    alternative = _message_signature(saved[shared])
+                leaves.append(_BranchLeaf(saved_timestamp, checkpoint_id, shared, alternative))
+
+    for start in range(0, len(required), _ACTION_CHECKPOINT_BATCH_SIZE):
+        ids = required[start:start + _ACTION_CHECKPOINT_BATCH_SIZE]
+        other_ids = [checkpoint_id for checkpoint_id in ids if checkpoint_id != selected_id]
+        states = (await read_root_checkpoint_messages(checkpointer, thread_id, other_ids)
+                  if fallback is None else fallback)
+        if any(checkpoint_id not in states for checkpoint_id in other_ids):
+            raise ConversationHistoryUnavailableError("Conversation history changed. Try again.")
+        await asyncio.to_thread(collect, ids, states)
+    return sources, await asyncio.to_thread(_branch_options, signatures, leaves)
+
+
+def _is_acp_history(messages: list[Any]) -> bool:
+    return any(getattr(msg, "additional_kwargs", {}).get(ACP_LIVE_KWARG) for msg in messages)
+
+
+async def _checkpoint_actions(checkpointer, thread_id: str, selected, messages: list[Any]) -> _ActionMetadata:
+    if not messages or _is_acp_history(messages):
+        return {}, {}
+    from agent.bootstrap.container import get_active_container
+    from agent.modules.workflows import list_root_checkpoint_links
+
+    try:
+        links = await list_root_checkpoint_links(checkpointer, thread_id)
+        fallback = None
+        if links is None:
+            links, fallback = await _list_checkpoint_messages(checkpointer, thread_id)
+        selected_id = _checkpoint_id_from_tuple(selected)
+        links.setdefault(selected_id, _parent_checkpoint_id(selected))
+        if fallback is not None:
+            return await _build_checkpoint_actions(checkpointer, thread_id, selected, messages, links, fallback)
+
+        cache = getattr(get_active_container(), "cache", None)
+        cache_key = f"conversation-actions:{id(checkpointer)}:{thread_id}:{selected_id}"
+        revision = tuple(links.items())
+        cached = cache.get(cache_key) if cache is not None else None
+        if cached is not None and cached[0] == revision:
+            return cached[1]
+
+        build_key = (cache_key, revision)
+        task = _action_builds.get(build_key)
+        if task is None:
+            async def build_and_cache() -> _ActionMetadata:
+                result = await _build_checkpoint_actions(checkpointer, thread_id, selected, messages, links, None)
+                if cache is not None:
+                    cache.set(cache_key, (revision, result))
+                return result
+
+            def forget(finished: asyncio.Task[_ActionMetadata]) -> None:
+                _action_builds.pop(build_key, None)
+                if not finished.cancelled():
+                    finished.exception()
+
+            task = asyncio.create_task(build_and_cache())
+            _action_builds[build_key] = task
+            task.add_done_callback(forget)
+        return await asyncio.shield(task)
+    except Exception as exc:
+        logger.warning("Failed to read conversation actions for %s: %s", thread_id, exc)
+        raise ConversationHistoryUnavailableError("Conversation actions are temporarily unavailable.") from exc
 
 
 def forkable_message_indices(messages: list[Any]) -> set[int]:
@@ -621,6 +648,21 @@ def forkable_message_indices(messages: list[Any]) -> set[int]:
     return answers
 
 
+def _message_action_fields(
+    msg: Any, index: int, sources: _MessageSources, branches: _MessageBranches, forkable: set[int],
+) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    source = sources.get(index)
+    if isinstance(msg, HumanMessage):
+        if source and source[0]:
+            fields.update(message_index=index, source_checkpoint_id=source[0], parent_checkpoint_id=source[1])
+        if index in branches:
+            fields["branch"] = branches[index]
+    elif index in forkable and source:
+        fields.update(message_index=index, source_checkpoint_id=source[0])
+    return fields
+
+
 def _serialize_thread_messages(
     messages: list[Any],
     *,
@@ -632,11 +674,10 @@ def _serialize_thread_messages(
     sources = sources or {}
     branches = branches or {}
     # ACP sessions cannot rewind, so their messages expose no edit or fork points.
-    is_acp_thread = any(getattr(msg, "additional_kwargs", {}).get(ACP_LIVE_KWARG) for msg in messages)
-    if is_acp_thread:
+    if (sources or branches) and _is_acp_history(messages):
         sources = {}
         branches = {}
-    forkable = set() if is_acp_thread else forkable_message_indices(messages)
+    forkable = forkable_message_indices(messages) if sources else set()
 
     result = []
     from agent.shared.async_subagents import async_wakeup_references
@@ -662,16 +703,6 @@ def _serialize_thread_messages(
                 entry["content"] = f"Background task {status}: {name}"
             if attachments:
                 entry["attachments"] = attachments
-            source_checkpoint_id, parent_checkpoint_id = sources.get(
-                message_index,
-                ("", ""),
-            )
-            if source_checkpoint_id:
-                entry["message_index"] = message_index
-                entry["source_checkpoint_id"] = source_checkpoint_id
-                entry["parent_checkpoint_id"] = parent_checkpoint_id
-            if message_index in branches:
-                entry["branch"] = branches[message_index]
         elif isinstance(msg, AIMessage):
             content = extract_final_text_content(getattr(msg, "content", None))
             entry["role"] = "assistant"
@@ -679,9 +710,6 @@ def _serialize_thread_messages(
             thinking = extract_message_thinking(msg).strip()
             if thinking:
                 entry["thinking"] = thinking
-            if message_index in forkable and message_index in sources:
-                entry["message_index"] = message_index
-                entry["source_checkpoint_id"] = sources[message_index][0]
             tool_calls = getattr(msg, "tool_calls", None)
             if tool_calls:
                 entry["tool_calls"] = [
@@ -707,9 +735,56 @@ def _serialize_thread_messages(
             entry["role"] = "system"
             entry["content"] = str(getattr(msg, "content", ""))
 
+        if sources or branches:
+            entry.update(_message_action_fields(msg, message_index, sources, branches, forkable))
         result.append(entry)
 
     return result
+
+
+async def _read_history_checkpoint(thread_id: str, checkpoint_id: str | None):
+    checkpointer = get_history_checkpointer()
+    config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+    if checkpoint_id:
+        config["configurable"]["checkpoint_id"] = checkpoint_id
+    try:
+        selected = await checkpointer.aget_tuple(config)
+    except Exception as exc:
+        logger.warning("Failed to get checkpoint for thread %s: %s", thread_id, exc)
+        if checkpoint_id:
+            raise CheckpointNotFoundError("Checkpoint not found.") from exc
+        selected = None
+    if selected is None and checkpoint_id:
+        raise CheckpointNotFoundError("Checkpoint not found.")
+    return checkpointer, selected
+
+
+def _history_bounds(size: int, limit: int | None, before: int | None) -> tuple[int, int]:
+    if limit is not None and limit < 1:
+        raise ValueError("Message limit must be positive.")
+    if before is not None and before < 0:
+        raise ValueError("Message boundary must not be negative.")
+    end = min(before, size) if before is not None else size
+    return (max(0, end - limit) if limit is not None else 0), end
+
+
+async def get_thread_message_actions_page(
+    thread_id: str, *, checkpoint_id: str, limit: int = 100, before: int | None = None,
+) -> ThreadMessageActionsPage:
+    """Read action metadata for the same absolute range as a message page."""
+    thread_id = resolve_thread_id(thread_id)
+    checkpointer, checkpoint = await _read_history_checkpoint(thread_id, checkpoint_id)
+    messages = _checkpoint_messages(checkpoint)
+    start, end = _history_bounds(len(messages), limit, before)
+    actions = []
+    if start < end:
+        sources, branches = await _checkpoint_actions(checkpointer, thread_id, checkpoint, messages)
+        forkable = forkable_message_indices(messages) if sources else set()
+        for index in range(start, end):
+            fields = _message_action_fields(messages[index], index, sources, branches, forkable)
+            if fields:
+                actions.append({"message_index": index, **fields})
+    return {"active_checkpoint_id": _checkpoint_id_from_tuple(checkpoint), "start": start, "end": end, "actions": actions}
 
 
 async def get_thread_messages_page(
@@ -727,38 +802,11 @@ async def get_thread_messages_page(
     Only the selected page is serialized and enriched.
     Raises CheckpointNotFoundError when an explicit checkpoint_id cannot be loaded.
     """
-    if limit is not None and limit < 1:
-        raise ValueError("Message limit must be positive.")
-    if before is not None and before < 0:
-        raise ValueError("Message boundary must not be negative.")
-    empty_page: ThreadMessagesPage = {
-        "messages": [], "active_checkpoint_id": "", "total_messages": 0,
-        "total_user_messages": 0,
-        "has_more": False, "next_before": None,
-    }
     thread_id = resolve_thread_id(thread_id)
-    checkpointer = get_history_checkpointer()
-    config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-    if checkpoint_id:
-        config["configurable"]["checkpoint_id"] = checkpoint_id
-
-    try:
-        checkpoint_tuple = await checkpointer.aget_tuple(config)
-    except Exception as exc:
-        logger.warning("Failed to get checkpoint for thread %s: %s", thread_id, exc)
-        if checkpoint_id:
-            raise CheckpointNotFoundError("Checkpoint not found.") from exc
-        return empty_page
-
-    if checkpoint_tuple is None:
-        if checkpoint_id:
-            raise CheckpointNotFoundError("Checkpoint not found.")
-        return empty_page
-
-    active_checkpoint_id = _checkpoint_id_from_tuple(checkpoint_tuple)
-    messages = _checkpoint_messages(checkpoint_tuple)
-    end = min(before, len(messages)) if before is not None else len(messages)
-    start = max(0, end - limit) if limit is not None else 0
+    checkpointer, checkpoint = await _read_history_checkpoint(thread_id, checkpoint_id)
+    active_checkpoint_id = _checkpoint_id_from_tuple(checkpoint)
+    messages = _checkpoint_messages(checkpoint)
+    start, end = _history_bounds(len(messages), limit, before)
     page: ThreadMessagesPage = {
         "messages": [], "active_checkpoint_id": active_checkpoint_id,
         "total_messages": len(messages), "has_more": start > 0,
@@ -768,42 +816,16 @@ async def get_thread_messages_page(
     if start == end:
         return page
     from agent.modules.agent_runtime import enrich_delegated_calls
-    if not include_branch_metadata:
-        page["messages"] = await enrich_delegated_calls(
-            _serialize_thread_messages(messages, start=start, end=end), thread_id,
-        )
-        return page
 
-    checkpoint_tuples = await _list_checkpoint_tuples(thread_id)
-    checkpoint_ids = {
-        _checkpoint_id_from_tuple(existing_tuple)
-        for existing_tuple in checkpoint_tuples
-    }
-    if active_checkpoint_id not in checkpoint_ids:
-        checkpoint_tuples.append(checkpoint_tuple)
-    active_path = _checkpoint_path_to_active(checkpoint_tuples, active_checkpoint_id)
-    sources = _message_source_by_index(
-        active_messages=messages,
-        active_path=active_path,
-        start=start,
-        end=end,
-    )
-    branches = _branch_metadata_by_index(
-        active_messages=messages,
-        active_checkpoint_id=active_checkpoint_id,
-        leaf_tuples=_leaf_checkpoint_tuples(checkpoint_tuples),
-        start=start,
-        end=end,
-    )
+    sources, branches = {}, {}
+    if include_branch_metadata:
+        try:
+            sources, branches = await _checkpoint_actions(checkpointer, thread_id, checkpoint, messages)
+        except ConversationHistoryUnavailableError:
+            # Full history remains readable if the action metadata cannot be resolved.
+            pass
     page["messages"] = await enrich_delegated_calls(
-        _serialize_thread_messages(
-            messages,
-            sources=sources,
-            branches=branches,
-            start=start,
-            end=end,
-        ),
-        thread_id,
+        _serialize_thread_messages(messages, sources=sources, branches=branches, start=start, end=end), thread_id,
     )
     return page
 

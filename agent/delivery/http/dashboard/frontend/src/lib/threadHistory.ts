@@ -1,17 +1,38 @@
 import { apiFetch } from "@/lib/api";
-import type { ThreadMessagesPayload } from "@/lib/chatThreads";
+import type { ThreadMessage, ThreadMessagesPayload } from "@/lib/chatThreads";
 import { API_PATHS } from "@/lib/endpoints";
+
+type ThreadMessageAction = Pick<ThreadMessage, "source_checkpoint_id" | "parent_checkpoint_id" | "branch">
+  & { message_index: number };
+
+export async function fetchThreadMessageActions(page: ThreadMessagesPayload, signal?: AbortSignal) {
+  const start = page.next_before ?? 0;
+  const limit = page.messages.length;
+  const end = start + limit;
+  if (!page.active_checkpoint_id || !limit) return [];
+  const result = await apiFetch<{
+    thread_id: string; active_checkpoint_id: string; start: number; end: number; actions: ThreadMessageAction[];
+  }>(API_PATHS.thread(page.thread_id, page.active_checkpoint_id, end, { view: "actions", limit }), { signal });
+  if (result.thread_id !== page.thread_id || result.active_checkpoint_id !== page.active_checkpoint_id
+    || result.start !== start || result.end !== end || !Array.isArray(result.actions)
+    || result.actions.some(({ message_index }) => !Number.isInteger(message_index)
+      || message_index < start || message_index >= end)) {
+    throw new Error("Conversation history changed. Reload the conversation.");
+  }
+  return result.actions;
+}
 
 export async function fetchEarlierThreadPage(
   current: ThreadMessagesPayload,
   signal?: AbortSignal,
+  view?: "messages",
 ): Promise<ThreadMessagesPayload> {
   const before = current.next_before;
   if (!current.has_more || !current.active_checkpoint_id || before == null || before <= 0) {
     throw new Error("Earlier conversation messages are unavailable. Reload the conversation.");
   }
   const page = await apiFetch<ThreadMessagesPayload>(
-    API_PATHS.thread(current.thread_id, current.active_checkpoint_id, before), { signal },
+    API_PATHS.thread(current.thread_id, current.active_checkpoint_id, before, view ? { view } : undefined), { signal },
   );
   if (page.thread_id !== current.thread_id || page.active_checkpoint_id !== current.active_checkpoint_id
     || !page.messages.length || (page.has_more

@@ -74,12 +74,14 @@ try {
           const [text, setText] = createSignal('');
           const [deferHighlight, setDeferHighlight] = createSignal(false);
           const [deferMermaid, setDeferMermaid] = createSignal(false);
-          Object.assign(window, { setText, setDeferHighlight, setDeferMermaid });
+          const [streaming, setStreaming] = createSignal(false);
+          Object.assign(window, { setText, setDeferHighlight, setDeferMermaid, setStreaming });
           window.disposeMarkdown = render(() => Markdown({
             class: 'message-markdown',
             get text() { return text(); },
             get deferHighlight() { return deferHighlight(); },
             get deferMermaid() { return deferMermaid(); },
+            get streaming() { return streaming(); },
           }), document.getElementById('app'));
         `;
         if (id.replaceAll('\\', '/').endsWith('/src/lib/codeHighlight.ts')) return `
@@ -526,6 +528,62 @@ try {
   assert.equal(await js('document.querySelector(".markdown .outer strong").textContent'), 'Nested content');
   assert.equal(await js('document.querySelector(".markdown img").hasAttribute("onerror")'), false);
   console.log('PASS: streamed blocks reuse sanitized output and DOM, late references update, and raw HTML retains nesting with unsafe attributes removed.');
+
+  for (const shape of ['paragraph', 'fence']) {
+    await js(`(() => {
+      setText('');
+      setStreaming(true);
+      window.longPrefix = '# Preserved heading\\n\\n' + (${JSON.stringify(shape)} === 'fence' ? '\`\`\`text\\n' : '');
+      window.longInitial = longPrefix + 'First line ';
+      setText(longInitial);
+      window.longHeading = document.querySelector('.markdown h1');
+    })()`);
+    const metrics = await js(`(async () => {
+      window.longTail = 'Streamed content with <em>literal markup</em> '.repeat(6000);
+      setText(longInitial + longTail);
+      const preview = document.querySelector('.markdown-stream-preview');
+      if (!preview || preview.textContent !== longTail || preview.children.length) throw new Error('Missing plain preview');
+      const node = preview.firstChild;
+      lexedLengths.length = 0;
+      sanitizedInputs.length = 0;
+      const timings = [];
+      for (let index = 0; index < 24; index++) {
+        const start = performance.now();
+        const delta = ' delta-' + index;
+        longTail += delta;
+        setText(longInitial + longTail);
+        if (preview.firstChild !== node || !node.data.endsWith(delta)) throw new Error('Preview did not append to its text node');
+        preview.getBoundingClientRect();
+        timings.push(performance.now() - start);
+        await new Promise(requestAnimationFrame);
+      }
+      timings.sort((left, right) => left - right);
+      return {
+        chars: longTail.length, lexes: lexedLengths.length, sanitizations: sanitizedInputs.length,
+        retained: longHeading === document.querySelector('.markdown h1'),
+        p95Ms: timings[Math.floor(timings.length * 0.95)],
+      };
+    })()`);
+    assert.ok(metrics.chars >= 250_000);
+    assert.equal(metrics.retained, true);
+    assert.equal(metrics.lexes, 0);
+    assert.equal(metrics.sanitizations, 0);
+    if (shape === 'fence') {
+      await js("setText(longInitial + longTail + '\\n\`\`\`'); setStreaming(false)");
+      assert.equal(await js("document.querySelector('.markdown pre code').textContent === 'First line ' + longTail + '\\n'"), true);
+      await js("document.querySelector('.markdown-code-copy').click()");
+      assert.equal(await js("copiedTexts.at(-1) === 'First line ' + longTail + '\\n'"), true);
+    } else {
+      await js("setText(longInitial + longTail + '**Final Markdown**'); setStreaming(false)");
+      assert.equal(await js("document.querySelector('.markdown strong')?.textContent"), "Final Markdown");
+    }
+    assert.equal(await js("document.querySelector('.markdown-stream-preview')"), null);
+    console.log(`PASS: a long streamed ${shape} appends plain text and finalizes Markdown (${JSON.stringify(metrics)}).`);
+  }
+  await js("setStreaming(true); setText('a'.repeat(250000)); setText('**Replacement**')");
+  assert.equal(await js("document.querySelector('.markdown strong')?.textContent"), "Replacement");
+  assert.equal(await js("document.querySelector('.markdown-stream-preview')"), null);
+  await js('setStreaming(false)');
 
   if (!realDiagrams) {
     const peleCount = await js('peleRequests.length');

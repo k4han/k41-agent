@@ -1,5 +1,5 @@
 import { handleProtocolEvent } from "@/lib/protocolStreamHandler";
-import { createSignal, onCleanup } from "solid-js";
+import { batch, createSignal, onCleanup } from "solid-js";
 
 import { API_PATHS } from "@/lib/endpoints";
 import type { ThreadMessagesPayload } from "@/lib/chatThreads";
@@ -11,10 +11,11 @@ import type { ActiveSession, BackgroundTask } from "@/types";
 export interface UseBackgroundStreamParams {
   applyThreadPayload: (payload: ThreadMessagesPayload) => void;
   streamCallbacks: StreamCallbacks;
+  flushPendingMessageChunks?: (threadId: string) => void;
 }
 
 export function useBackgroundStream(params: UseBackgroundStreamParams) {
-  const { applyThreadPayload, streamCallbacks } = params;
+  const { applyThreadPayload, streamCallbacks, flushPendingMessageChunks } = params;
 
   const [backgroundTask, setBackgroundTask] = createSignal<BackgroundTask | null>(null);
   const [backgroundLive, setBackgroundLive] = createSignal(false);
@@ -24,13 +25,18 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
   let backgroundEventSource: EventSource | null = null;
   let backgroundEventThreadId = "";
 
+  const finishBackgroundUpdates = () => batch(() => {
+    if (backgroundEventThreadId) flushPendingMessageChunks?.(backgroundEventThreadId);
+    setBackgroundLive(false);
+  });
+
   const closeBackgroundStream = () => {
     if (backgroundEventSource) {
       backgroundEventSource.close();
     }
     backgroundEventSource = null;
+    finishBackgroundUpdates();
     backgroundEventThreadId = "";
-    setBackgroundLive(false);
     setBackgroundStreamError("");
     setBackgroundSession(null);
   };
@@ -90,7 +96,7 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
       }
       const payload = JSON.parse(event.data) as { task?: BackgroundTask | null };
       setBackgroundTask(payload.task || null);
-      setBackgroundLive(false);
+      finishBackgroundUpdates();
       source.close();
       if (backgroundEventSource === source) {
         backgroundEventSource = null;
@@ -112,7 +118,7 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
       }
       setBackgroundStreamError("Live updates disconnected.");
       if (source.readyState === EventSource.CLOSED) {
-        setBackgroundLive(false);
+        finishBackgroundUpdates();
       }
     };
   };

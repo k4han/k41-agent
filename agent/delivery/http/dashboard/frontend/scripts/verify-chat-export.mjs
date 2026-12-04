@@ -113,18 +113,30 @@ const server = http.createServer(async (req, res) => {
       }
       const checkpointId = url.searchParams.get('checkpoint_id');
       const before = url.searchParams.get('before');
+      const view = url.searchParams.get('view');
+      let payload = checkpointId === 'older' ? older : history;
+      if (view === 'actions') {
+        const end = before === null ? payload.messages.length : Number(before);
+        const start = Math.max(0, end - Number(url.searchParams.get('limit') || 100));
+        const actions = payload.messages.slice(start, end).flatMap(({ message_index, source_checkpoint_id, parent_checkpoint_id, branch }) =>
+          message_index === undefined ? [] : [{ message_index, source_checkpoint_id, parent_checkpoint_id, branch }]);
+        res.end(JSON.stringify({ thread_id: threadId, active_checkpoint_id: payload.active_checkpoint_id, start, end, actions }));
+        return;
+      }
       historyRequests.push({ checkpointId, before });
       if (historyError) {
         res.writeHead(503).end(JSON.stringify({ detail: historyError }));
         return;
       }
-      let payload = checkpointId === 'older' ? older : history;
       payload = { ...payload, total_user_messages: payload.messages.filter(message => message.role === 'user').length };
       if (paginateHistory) {
         const end = before === null ? payload.messages.length : Number(before);
         const start = Math.max(0, end - historyPageSize);
         payload = { ...payload, messages: payload.messages.slice(start, end),
           total_messages: payload.messages.length, has_more: start > 0, next_before: start || null };
+      }
+      if (view === 'messages') {
+        payload = { ...payload, messages: payload.messages.map(({ message_index, source_checkpoint_id, parent_checkpoint_id, branch, ...message }) => message) };
       }
       if (holdHistory) { heldHistory = { res, payload }; return; }
       res.end(JSON.stringify(payload));
@@ -471,8 +483,12 @@ try {
   releaseHistory();
   await until(async () => {
     const group = await firstRow('.activity-group');
-    return group && Math.abs(group.top - toolPosition.top) <= 2 && (await transcriptPosition()).top > 1;
-  }, 'an activity group keeps its position across the page boundary');
+    return group && Math.abs(group.top - toolPosition.top) <= 2
+      && (await transcriptPosition()).top > 1 && !(await historyLoading());
+  }, 'an activity group keeps its position across the page boundary').catch(async error => {
+    throw new Error(`${error.message}: ${JSON.stringify({ before: toolPosition, after: await firstRow('.activity-group'),
+      position: await transcriptPosition(), loading: await historyLoading(), requests: historyRequests.slice(-4) })}`);
+  });
 
   holdHistory = true;
   await js('document.querySelector(".transcript").scrollTop = 0');

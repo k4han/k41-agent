@@ -13,6 +13,11 @@
   margin-bottom: 0;
 }
 
+.markdown-stream-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .message-markdown p {
   margin: 0 0 10px;
 }
