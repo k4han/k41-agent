@@ -304,7 +304,7 @@ def normalize_setting_value(key: str, value: Any | None) -> Any | None:
             raise HTTPException(400, "Select User only or User + bot for commit attribution.")
         return value
     if key == GIT_BOT_EMAIL_KEY:
-        from agent.modules.workspaces.git_attribution import normalize_git_bot_email
+        from agent.modules.workspaces import normalize_git_bot_email
 
         try:
             return normalize_git_bot_email(value)

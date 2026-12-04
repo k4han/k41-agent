@@ -55,7 +55,7 @@ def _has_tool(tools: Sequence[object] | None, tool_name: str) -> bool:
 def git_commit_attribution_context(tools: Sequence[object] | None, *, deferred: Iterable[str] = ()) -> str:
     if not _has_tool(tools, "bash") and "bash" not in deferred:
         return ""
-    from agent.modules.workspaces.git_attribution import get_git_commit_preferences
+    from agent.modules.workspaces import get_git_commit_preferences
 
     mode, bot_coauthor = get_git_commit_preferences()
     if mode != "user_and_bot":

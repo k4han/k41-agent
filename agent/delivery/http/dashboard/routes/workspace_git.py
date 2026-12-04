@@ -22,14 +22,26 @@ from agent.delivery.http.dashboard.routes.helpers.workspace import workspace_htt
 from agent.modules.agent_runtime import get_active_session_registry
 from agent.modules.conversations import ConversationThread, THREAD_KIND_USER
 from agent.modules.github import get_github_automation_service
-from agent.modules.projects import ProjectWorkspaceError, get_project_workspace_service, source_key
-from agent.modules.projects.runtime_switch import transition_state
-from agent.modules.workspaces import WorkspaceBinding, WorkspaceRef, WorkspaceUnavailableError, is_no_workspace
-from agent.modules.workspaces.git import GitRemoteState, GitState, WorkspaceGit, WorkspaceGitError, github_repository
-from agent.modules.workspaces.git_attribution import GitCommitAttribution, get_git_commit_preferences
-from agent.modules.workspaces.host_mirror import mirror_state, thread_storage_key, transition_active, workspace_is_running
-from agent.modules.workspaces.models import ThreadWorkspace
-from agent.modules.workspaces.reads import provider_read_error
+from agent.modules.projects import ProjectWorkspaceError, get_project_workspace_service, source_key, transition_state
+from agent.modules.workspaces import (
+    GitCommitAttribution,
+    GitRemoteState,
+    GitState,
+    ThreadWorkspace,
+    WorkspaceBinding,
+    WorkspaceGit,
+    WorkspaceGitError,
+    WorkspaceRef,
+    WorkspaceUnavailableError,
+    get_git_commit_preferences,
+    github_repository,
+    is_no_workspace,
+    mirror_state,
+    provider_read_error,
+    thread_storage_key,
+    transition_active,
+    workspace_is_running,
+)
 from agent.shared.infrastructure.db.session import get_async_session
 from agent.shared.thread_ids import resolve_thread_id
 
