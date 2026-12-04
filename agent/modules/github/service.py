@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import os
 import re
 from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass
@@ -166,19 +167,25 @@ class GitHubAutomationService:
             return
         await self.store.link_workspace(source_key(workspace), repository_id)
 
-    async def resolve_chat_cli_token(self, context: InvocationContext) -> str | None:
-        if not await self.webhook_enabled():
+    async def resolve_chat_cli_token(self, context: InvocationContext, *, allow_host_token: bool = False) -> str | None:
+        host_token = ""
+        if allow_host_token and context.backend == "local":
+            host_token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
+        app_enabled = await self.webhook_enabled()
+        if not app_enabled and not host_token:
             return None
         from agent.modules.projects import get_project_workspace_service
 
         keys = await get_project_workspace_service().chat_workspace_source_keys(context)
-        repository_id = await self.store.workspace_repository_id(keys)
-        if repository_id is None:
+        if not keys:
             return None
-        binding = await self.store.get_binding_by_repository_id(repository_id)
-        if binding is None:
-            return None
-        return await self.client.get_repository_read_token(int(binding.installation_id), repository_id)
+        if app_enabled:
+            repository_id = await self.store.workspace_repository_id(keys)
+            if repository_id is not None:
+                binding = await self.store.get_binding_by_repository_id(repository_id)
+                if binding is not None:
+                    return await self.client.get_repository_read_token(int(binding.installation_id), repository_id)
+        return host_token or None
 
     async def prune_orphaned_worktrees(self, *, candidate_paths: set[Path] | None = None) -> int:
         """Remove leftover task worktrees from interrupted runs."""

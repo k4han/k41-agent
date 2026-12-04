@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any
 
 from agent.modules.tools.permissions.models import PermissionRule
@@ -14,6 +15,8 @@ from agent.shared.config.constants import DEFAULT_WORKSPACE_ROOT
 
 
 logger = logging.getLogger(__name__)
+
+_GITHUB_CLI_COMMAND = re.compile(r'''^\s*(?:&\s*)?(["']?)gh(?:\.exe)?\1(?:\s|$)''', re.IGNORECASE)
 
 
 def get_workspace(runtime: Any) -> WorkspaceRef:
@@ -102,7 +105,7 @@ async def resolve_invocation_context(runtime: Any, *, skill_overrides=None) -> I
     return invocation_context(runtime, skill_overrides=skill_overrides)
 
 
-async def resolve_process_secrets(context: InvocationContext) -> dict[str, str]:
+async def resolve_process_secrets(context: InvocationContext, *, command: str = "") -> dict[str, str]:
     from agent.bootstrap.container import get_active_container
     from agent.modules.projects import resolve_execution_secrets
 
@@ -115,7 +118,9 @@ async def resolve_process_secrets(context: InvocationContext) -> dict[str, str]:
         if repository_id is not None:
             secrets["GH_TOKEN"] = await container.github_service.resolve_task_cli_token(repository_id, webhook=webhook)
         elif context.project_workspace_id and "GH_TOKEN" not in secrets and "GITHUB_TOKEN" not in secrets:
-            token = await container.github_service.resolve_chat_cli_token(context)
+            token = await container.github_service.resolve_chat_cli_token(
+                context, allow_host_token=bool(_GITHUB_CLI_COMMAND.match(command)),
+            )
             if token:
                 secrets["GH_TOKEN"] = token
     except Exception as exc:

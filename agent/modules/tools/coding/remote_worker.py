@@ -69,7 +69,7 @@ class WorkerEngine(CodingEngine):
         self.shell = resolve_shell()
         self._execution_secrets = execution_secrets or {}
 
-    async def resolve_process_secrets(self, context):
+    async def resolve_process_secrets(self, context, *, command=""):
         return self._execution_secrets
 
 

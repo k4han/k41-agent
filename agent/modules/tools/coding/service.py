@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 
 
 class CodingService(CodingEngine):
-    async def resolve_process_secrets(self, context: InvocationContext) -> dict[str, str]:
-        return await resolve_process_secrets(context)
+    async def resolve_process_secrets(self, context: InvocationContext, *, command: str = "") -> dict[str, str]:
+        return await resolve_process_secrets(context, command=command)
 
     async def resolve_project_secrets(self, context: InvocationContext) -> dict[str, str]:
         """Project secrets of the main workspace, for tools that are not processes."""

@@ -28,6 +28,8 @@ DESCRIPTIONS = {
         "Windows normally uses PowerShell. Specify workdir explicitly because directory and environment changes "
         "end with each call. Use dedicated file tools for reading, searching, and editing. "
         "Run each verification command directly in its own tool call, without piping its output through filters. "
+        "For GitHub operations, run gh directly in its own tool call. "
+        "Use gh pr create when you are responsible for opening a pull request. "
         "If the result is still running, use read_process_output with its process_id and cursor until it finishes. "
         "Start a dependent step only after the check exits with code 0. "
         "timeout_seconds limits the process tree lifetime. yield_time_ms only limits the initial wait. "

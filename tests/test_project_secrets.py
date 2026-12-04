@@ -352,6 +352,63 @@ async def test_chat_shell_uses_only_the_github_connection_from_workspace_selecti
 
 
 @pytest.mark.asyncio
+async def test_local_chat_gh_uses_server_cli_credentials(secret_projects, isolated_container, tmp_path, monkeypatch):
+    from agent.modules.tools.coding.service import CodingService
+
+    (context, _), maker, _, _ = secret_projects
+    background = replace(context, thread_id="background-task")
+    async with maker.begin() as session:
+        for thread, kind in ((context, "user"), (background, "background")):
+            session.add(ConversationThread(thread_id=thread.thread_id, kind=kind))
+            session.add(ThreadWorkspace(thread_id=thread.thread_id, project_id=thread.project_id,
+                                        project_workspace_id=thread.project_workspace_id))
+
+    github = isolated_container.github_service
+    monkeypatch.setattr(github, "webhook_enabled", AsyncMock(return_value=False))
+    monkeypatch.setenv("GH_TOKEN", "configured-cli-token")
+    monkeypatch.setenv("GITHUB_TOKEN", "secondary-cli-token")
+    coding = CodingService(tmp_path / "outputs")
+    command = "gh pr create --title Example --body Example"
+    start = coding.processes.start
+
+    async def run_fake_gh(context, shell_command, cwd, timeout_seconds, shell, *, execution_secrets=None):
+        assert shell_command == command
+        return await start(context, python_command("import os; print(os.environ['GH_TOKEN'])"),
+                           cwd, timeout_seconds, shell, execution_secrets=execution_secrets)
+
+    monkeypatch.setattr(coding.processes, "start", run_fake_gh)
+    try:
+        result = await coding.execute("bash", {"command": command, "workdir": ".", "timeout_seconds": 30,
+                                               "yield_time_ms": 30000}, context)
+        assert result.status == "success", result.content
+        assert "[REDACTED]" in result.content and "configured-cli-token" not in result.content
+        assert await coding.resolve_process_secrets(context, command=command) == {"GH_TOKEN": "configured-cli-token"}
+        assert await coding.resolve_process_secrets(context) == {}
+        assert await coding.resolve_process_secrets(context, command="echo gh pr create") == {}
+        assert await coding.resolve_process_secrets(background, command=command) == {}
+        assert await coding.resolve_process_secrets(replace(context, auxiliary=True), command=command) == {}
+
+        await secrets.create_project_secret(context.project_id, "GITHUB_TOKEN", "explicit-project-token")
+        assert await coding.resolve_process_secrets(context, command=command) == {"GITHUB_TOKEN": "explicit-project-token"}
+        await secrets.delete_project_secret(context.project_id, "GITHUB_TOKEN")
+        monkeypatch.delenv("GH_TOKEN")
+        assert await coding.resolve_process_secrets(context, command='& "gh.exe" auth status') == {"GH_TOKEN": "secondary-cli-token"}
+
+        switched = WorkspaceRef(backend="modal", locator="sandbox", metadata={"root": "/workspace"})
+        async with maker.begin() as session:
+            runtime = await session.scalar(select(WorkspaceRuntime).where(
+                WorkspaceRuntime.project_workspace_id == context.project_workspace_id,
+            ))
+            runtime.execution_json = switched.model_dump_json()
+            runtime.generation = 2
+        remote = replace(context, backend="modal", locator="sandbox", workspace="/workspace", runtime_generation=2)
+        assert await coding.resolve_process_secrets(remote, command=command) == {}
+    finally:
+        await coding.processes.close()
+        await coding.storage.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("webhook", [True, False], ids=["webhook", "manual"])
 async def test_repository_task_credential_is_scoped_to_the_active_shell_thread(
     secret_projects, isolated_container, tmp_path, monkeypatch, webhook,

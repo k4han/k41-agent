@@ -317,6 +317,8 @@ Webhook tasks and manual tasks started from the GitHub dashboard receive a short
 
 Chats opened from a connected repository in the GitHub workspace picker also receive a read-only `GH_TOKEN` for that repository. The dashboard records the workspace connection when you select the repository. For an existing workspace, select the repository in the picker once to record the connection. An explicit project `GH_TOKEN` or `GITHUB_TOKEN` takes precedence in chats.
 
+For a local project chat without a GitHub App connection, standalone `gh` commands can use `GH_TOKEN` or `GITHUB_TOKEN` from the server environment. The runtime passes the token in that shell call's environment and redacts its value from tool output.
+
 Git commands launched through `bash` can use these credentials for HTTPS reads from `github.com`, including `git fetch` and `git pull`. The credential helper runs in the process environment and does not save the token in the checkout or a credential store.
 
 #### GitHub repo trong sandbox (Daytona / Modal)
