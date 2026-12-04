@@ -23,10 +23,9 @@ import { Markdown } from "@/components/Markdown";
 import { ChatThreadBadges } from "@/components/ChatThreadBadges";
 import { ChatTranscript } from "@/components/ChatTranscript";
 import { SubagentDetails } from "@/components/SubagentDetails";
-import { PLAN_MODE_TOOL_NAME, createTranscriptUserInputRequest, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole, type TranscriptUserInputRequest } from "@/components/Transcript";
+import { createTranscriptUserInputRequest, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole, type TranscriptUserInputRequest } from "@/components/Transcript";
 import type { UserInputRequestSubmitPayload } from "@/components/UserInputRequestCard";
 import type { WorkspaceSelectionDraft } from "@/components/WorkspaceSelector";
-import { DataGate } from "@/components/State";
 import { useToast } from "@/components/Toast";
 import { ProjectLocalSync } from "@/components/ProjectLocalSync";
 import type { TodoProgress } from "@/components/ChatTodos";
@@ -37,12 +36,13 @@ import { readChatModelPreference, writeChatModelPreference, type ChatModelPrefer
 import { resolveModelAndProvider } from "@/lib/modelSelection";
 import {
   chatThreadHref,
+  prependIndependentThreadPage,
   threadApiPath,
   threadMessageKey,
   toThreadTranscript,
 } from "@/lib/chatThreads";
 import type { NewChatNavigationState } from "@/lib/chatNavigation";
-import type { ThreadMessagesPayload } from "@/lib/chatThreads";
+import type { ThreadMessagesPayload, ThreadTranscriptItem } from "@/lib/chatThreads";
 import { fetchEarlierThreadPage, fetchThreadForRegeneration, fetchThreadMessageActions } from "@/lib/threadHistory";
 import type { ChatExportTarget } from "@/lib/chatExport";
 import {
@@ -86,7 +86,6 @@ import {
 } from "@/lib/chatStreamHandler";
 import { CUSTOM_DOM_EVENTS, recursionLimitStorageKey } from "@/lib/eventConstants";
 import { API_PATHS } from "@/lib/endpoints";
-import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
 import {
   type ChatAttachmentPayload,
   type ChatPayload,
@@ -124,9 +123,8 @@ import {
   type PermissionMode,
 } from "@/lib/permissionMode";
 import { useReasoningEffort } from "@/lib/useReasoningEffort";
-import { useShowThinking } from "@/lib/useShowThinking";
 import { useAcpSessionOptions } from "@/lib/useAcpSessionOptions";
-import { ASK_USER_TOOL_NAME, isPermissionDecision, normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
+import { isPermissionDecision, normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import {
   INITIALIZING_ENVIRONMENT_TEXT,
   THINKING_TEXT,
@@ -220,7 +218,8 @@ export function ChatPage() {
   const { showToast } = useToast();
 
   const [data, setData] = createSignal<AgentChatPayload>();
-  const [error, setError] = createSignal("");
+  const [chatOptionsError, setChatOptionsError] = createSignal("");
+  const chatOptionsReady = () => Boolean(data());
   const [threadData, setThreadData] = createSignal<ThreadMessagesPayload>();
   const [messageActions, setMessageActions] = createStore<Record<string, TranscriptMessageActions>>({});
   const [historyActionLoads, setHistoryActionLoads] = createSignal<{ page: ThreadMessagesPayload; failed: boolean }[]>([]);
@@ -299,6 +298,7 @@ export function ChatPage() {
   let threadLoadRequestId = 0;
   let threadLoadController: AbortController | undefined;
   let historyActionsController: AbortController | undefined;
+  let projectedHistory: { payload: ThreadMessagesPayload; rows: ThreadTranscriptItem[]; revision: number } | undefined;
   let compactRequestId = 0;
   let latestLocalStreamFinish: { threadId: string; finishedAt: number } | null = null;
   const selectionDrafts = new Map<string, ChatModelPreference & { agentName: string }>();
@@ -533,6 +533,8 @@ export function ChatPage() {
   });
   const {
     items,
+    layoutRevision,
+    composerItems,
     setItems,
     streaming,
     setStreaming,
@@ -580,26 +582,10 @@ export function ChatPage() {
 
   const [compacting, setCompacting] = createSignal(false);
 
-  const { showThinking } = useShowThinking();
-  const filteredItems = createMemo(() =>
-    items().filter(
-      (item) =>
-        !(item.type === "thinking" && !showThinking()) &&
-        !(
-          item.type === "tool" &&
-          (
-            item.name === "write_todos"
-            || item.name === PLAN_MODE_TOOL_NAME
-            || item.name === "plan_mode_respond"
-            || item.name === ASK_USER_TOOL_NAME
-            || item.name === GENERATE_IMAGE_TOOL_NAME
-          )
-        ) && item.type !== "user_input_request",
-    )
-  );
+  const composerRows = createMemo(composerItems);
 
   const pendingUserInputRequest = createMemo<TranscriptUserInputRequest | null>(() => {
-    const allItems = items();
+    const allItems = composerRows();
     for (let index = allItems.length - 1; index >= 0; index -= 1) {
       const item = allItems[index];
       if (item.type === "user_input_request" && item.status === "pending") {
@@ -610,7 +596,7 @@ export function ChatPage() {
   });
 
   const pendingPlanReview = createMemo(() => {
-    const allItems = items();
+    const allItems = composerRows();
     for (let index = allItems.length - 1; index >= 0; index -= 1) {
       const item = allItems[index];
       if (item.type === "plan_review" && item.status === "pending") {
@@ -626,7 +612,7 @@ export function ChatPage() {
   ));
 
   const currentTodos = createMemo(() => {
-    const allItems = items();
+    const allItems = composerRows();
     for (let i = allItems.length - 1; i >= 0; i--) {
       const item = allItems[i];
       if (item.type === "tool" && item.name === "write_todos") {
@@ -663,12 +649,17 @@ export function ChatPage() {
     return { current, total, activeText, activeStatus };
   });
 
-  const load = async () => {
-    setError("");
+  const loadChatOptions = async () => {
+    setChatOptionsError("");
     try {
-      setData(await fetchAgentChatOptions());
+      const options = await fetchAgentChatOptions();
+      if (isUnmounting) return;
+      batch(() => {
+        setData(options);
+        restoreSelection(threadData());
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load chat options");
+      if (!isUnmounting) setChatOptionsError(err instanceof Error ? err.message : "Failed to load chat options");
     }
   };
 
@@ -835,10 +826,16 @@ export function ChatPage() {
     setMessageActions(reconcile({}));
   };
 
-  const applyThreadPayload = (payload: ThreadMessagesPayload, preserveStreamError = false, showEarlier = false) => batch(() => {
+  const applyThreadPayload = (
+    payload: ThreadMessagesPayload,
+    preserveStreamError = false,
+    showEarlier = false,
+    earlierPage?: ThreadMessagesPayload,
+  ) => batch(() => {
     flushPendingMessageChunks();
     if (!showEarlier) clearHistoryActions();
-    const previous = threadData()?.thread_id === payload.thread_id ? items() : [];
+    const previousPayload = threadData();
+    const previous = previousPayload?.thread_id === payload.thread_id ? items() : [];
     const binding = currentThreadId() === payload.thread_id ? workspaceBinding() : null;
     const reportedWorkspace = payload.workspace ?? null;
     const keepBinding = binding?.project_id && reportedWorkspace
@@ -857,8 +854,13 @@ export function ChatPage() {
     setWorkspace(keepBinding ? binding : reportedWorkspace);
     if (showEarlier || !persistedStreams.has(payload.thread_id)) {
       updateBrowserHandoff(Boolean(payload.pending_browser_handoffs?.length), payload.thread_id);
+      const prepended = earlierPage && projectedHistory && projectedHistory.payload === previousPayload
+        && projectedHistory.revision === layoutRevision()
+        ? prependIndependentThreadPage(earlierPage, projectedHistory.payload, projectedHistory.rows)
+        : undefined;
+      const rows = prepended ?? toThreadTranscript(payload.messages, payload.thread_id, payload.next_before ?? 0);
       const historyItems = preserveTranscriptIds([
-        ...toThreadTranscript(payload.messages, payload.thread_id, payload.next_before ?? 0),
+        ...rows,
         ...(payload.pending_requests || []).map((value) => {
           const request = normalizeUserInputRequest(value);
           return createTranscriptUserInputRequest({ toolCallId: request.tool_call_id, interruptId: request.interrupt_id,
@@ -875,6 +877,9 @@ export function ChatPage() {
         resumable: true,
       }] : streamErrors;
       setItems([...historyItems, ...savedErrors]);
+      projectedHistory = { payload, rows, revision: layoutRevision() };
+    } else {
+      projectedHistory = undefined;
     }
     scroll.setAutoScroll(!showEarlier);
     if (!showEarlier) scroll.scrollToBottom(true);
@@ -983,9 +988,15 @@ export function ChatPage() {
 
   const background = useBackgroundStream({ applyThreadPayload, streamCallbacks, flushPendingMessageChunks });
   createEffect(() => {
+    const tasks = asyncTasks.tasks();
+    if (!tasks.length) return;
     const current = items();
-    const linked = attachAsyncTaskActivities(current, asyncTasks.tasks(), currentThreadId());
+    const linked = attachAsyncTaskActivities(current, tasks, currentThreadId());
     if (linked !== current) setItems(linked);
+  });
+  const missingTasks = createMemo(() => {
+    const tasks = asyncTasks.tasks();
+    return tasks.length ? missingAsyncTasks(tasks, items()) : [];
   });
   const {
     backgroundTask,
@@ -1038,7 +1049,7 @@ export function ChatPage() {
     conversationBusy() || hasPendingInterrupt() || compacting() || workspaceRuntime.busy()
   ));
   const permissionModeDisabled = createMemo(() => (
-    threadLoading() || earlierMessagesLoading() || forking() || compacting() || workspaceRuntime.busy()
+    !chatOptionsReady() || threadLoading() || earlierMessagesLoading() || forking() || compacting() || workspaceRuntime.busy()
     || (isBackgroundThread() && backgroundTaskActive())
   ));
   const inputDisabled = createMemo(() => (
@@ -1061,7 +1072,7 @@ export function ChatPage() {
     return Boolean(viewedQueueRun() || (streaming() && stream?.acceptsQueuedMessages));
   });
   const canSendQueuedMessage = createMemo(() => {
-    if (inputDisabled() || forking() || !supportsMessageQueue() || queue.state()?.status === "waiting") return false;
+    if (!chatOptionsReady() || inputDisabled() || forking() || !supportsMessageQueue() || queue.state()?.status === "waiting") return false;
     return viewedQueueRun() ? Boolean(queue.state()?.can_insert) : !conversationBusy();
   });
   const queueSendLabel = () => {
@@ -1069,7 +1080,7 @@ export function ChatPage() {
     if (!viewedQueueRun()) return "Send queued message now";
     return queue.state()?.can_insert ? "Insert before the next model call" : "Sends after the current turn";
   };
-  const userInputRequestDisabled = createMemo(() => conversationBusy() || compacting());
+  const userInputRequestDisabled = createMemo(() => !chatOptionsReady() || conversationBusy() || compacting());
 
   const loadHistoryActions = async (page: ThreadMessagesPayload) => {
     if (!page.active_checkpoint_id || !page.messages.length) return;
@@ -1183,7 +1194,7 @@ export function ChatPage() {
       preservePosition(() => applyThreadPayload({
         ...current, messages: [...page.messages, ...current.messages],
         has_more: page.has_more, next_before: page.next_before,
-      }, true, true));
+      }, true, true, page));
       void loadHistoryActions(page);
     } catch (err) {
       if (!isUnmounting && requestId === threadLoadRequestId && !requestController?.signal.aborted) {
@@ -1213,8 +1224,6 @@ export function ChatPage() {
       }),
     );
   };
-
-  createEffect(on(data, () => restoreSelection(threadData())));
 
   const handleAgentChange = (nextAgentName: string) => batch(() => {
     setAgentName(nextAgentName);
@@ -1256,6 +1265,7 @@ export function ChatPage() {
       setActiveSession(null);
       setThreadTitleOverride("");
       setActiveCheckpointId("");
+      projectedHistory = undefined;
       setThreadData(undefined);
       setThreadError("");
       setViewingMessage(null);
@@ -1368,6 +1378,7 @@ export function ChatPage() {
     queuedDraft?: QueuedMessage,
     permissionReply?: { interruptId?: string | null; onAccepted: (threadId: string) => void },
   ) => {
+    if (!chatOptionsReady()) return;
     isUnmounting = false;
     cleanupStaleStreams();
     if (forking()) {
@@ -1626,6 +1637,7 @@ export function ChatPage() {
   };
 
   const submitComposer = () => {
+    if (!chatOptionsReady()) return;
     if (!queueing()) {
       void sendMessage();
       return;
@@ -1811,6 +1823,7 @@ export function ChatPage() {
     plan: string;
     targetAgent: string;
   }) => {
+    if (!chatOptionsReady()) return;
     const targetAgent = payload.targetAgent.trim();
     if (!targetAgent) {
       showToast("Select a target agent.", "warning");
@@ -1858,6 +1871,7 @@ export function ChatPage() {
     plan: string;
     feedback: string;
   }) => {
+    if (!chatOptionsReady()) return;
     const feedback = payload.feedback.trim();
     if (!feedback) {
       showToast("Enter feedback before sending.", "warning");
@@ -1881,6 +1895,7 @@ export function ChatPage() {
   };
 
   const handleSubmitUserInputRequest = (payload: UserInputRequestSubmitPayload) => {
+    if (!chatOptionsReady()) return;
     if (conversationBusy() || compacting()) {
       showToast("Wait for the current response to finish.", "warning");
       return;
@@ -1935,7 +1950,7 @@ export function ChatPage() {
 
   const handleForkMessage = async (payload: ForkMessagePayload) => {
     const threadId = currentThreadId();
-    if (!threadId || forkRequest() || conversationBusy() || compacting() || workspaceRuntime.busy()) return;
+    if (!chatOptionsReady() || !threadId || forkRequest() || conversationBusy() || compacting() || workspaceRuntime.busy()) return;
     const loadRevision = threadLoadRequestId;
     setForkRequest({ threadId, itemId: payload.itemId });
     try {
@@ -1968,6 +1983,7 @@ export function ChatPage() {
     sourceCheckpointId: string;
     text: string;
   }) => {
+    if (!chatOptionsReady()) return;
     const threadId = currentThreadId();
     const nextText = payload.text.trim();
     if (!threadId || !nextText) {
@@ -2096,6 +2112,7 @@ export function ChatPage() {
     sourceCheckpointId?: string;
     text?: string;
   }) => {
+    if (!chatOptionsReady()) return;
     if (conversationBusy() || compacting()) {
       showToast("Wait for the current response to finish.", "warning");
       return;
@@ -2339,7 +2356,7 @@ export function ChatPage() {
     window.addEventListener(CUSTOM_DOM_EVENTS.SESSION_STOPPED, handleSessionStopped);
     window.addEventListener(CUSTOM_DOM_EVENTS.TRANSCRIPT_TOOL_TOGGLE, handleTranscriptToolToggle);
 
-    void load();
+    void loadChatOptions();
     void loadDefaultWorkspace();
   });
   onCleanup(() => {
@@ -2484,319 +2501,318 @@ export function ChatPage() {
       title={currentThreadId() ? "Thread Chat" : "Agent Chat"}
       noHeader={true}
     >
-      <DataGate data={data()} error={error()} onRetry={load}>
-        {(payload) => (
-          <div
-            ref={chatShellRef}
-            class={`chat-shell chat-shell-resizable ${explorer.open() ? "workspace-open" : "workspace-closed"} ${explorer.fullscreen() ? "workspace-fullscreen" : ""} ${explorer.resizing() ? "workspace-resizing" : ""}`}
-            style={{
-              "--workspace-explorer-width": `${explorer.width()}px`,
-              "--chat-panel-min-width": `${CHAT_PANEL_MIN_WIDTH}px`,
-              "--workspace-explorer-min-width": `${WORKSPACE_EXPLORER_MIN_WIDTH}px`,
-            }}
-            onClick={handleShellClick}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-          >
-            <section class="panel chat-panel">
-              <div class="chat-header">
-                <div class="chat-header-left">
-                  <Show when={isDrawerActive()}>
-                    <button
-                      class="chat-header-menu-toggle"
-                      type="button"
-                      onClick={() => {
-                        window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.OPEN_MOBILE_NAV));
-                      }}
-                      aria-label="Open navigation"
-                      data-shortcut-action="toggle-sidebar"
-                    >
-                      <Menu size={16} />
-                    </button>
-                  </Show>
-                  <div class="chat-header-title-wrap">
-                    <span class="chat-header-title" title={fullThreadTitle()}>
-                      {displayThreadTitle()}
-                    </span>
-                    <Show when={isBackgroundThread() || activeSession()}>
-                      <ChatThreadBadges
-                        isBackgroundThread={isBackgroundThread()}
-                        backgroundTask={backgroundTask()}
-                        backgroundLive={backgroundLive()}
-                        backgroundSession={backgroundSession()}
-                        activeSession={activeSession()}
-                      />
-                    </Show>
-                    <Show when={asyncTasks.count() > 0}>
-                      <span class="async-task-count">
-                        {asyncTasks.count()} background task(s)
-                        <button
-                          class="btn btn-sm btn-danger async-task-stop-btn"
-                          type="button"
-                          aria-label="Stop background tasks"
-                          onClick={() => void stopChat()}
-                        >
-                          Stop
-                        </button>
-                      </span>
-                    </Show>
-                  </div>
-                </div>
-                <div class="chat-header-right">
-                  <ComposerWorkspacePicker
-                    threadId={currentThreadId()}
-                    workingDir={workingDir()}
-                    defaultWorkingDir={defaultWorkingDir()}
-                    workspace={workspaceRef()}
-                    selection={workspaceSelection()}
-                    locked={workspaceLocked()}
-                    disabled={conversationBusy()}
-                    runtimePayload={workspaceRuntime.payload()}
-                    runtimeBusy={workspaceRuntime.busy()}
-                    runtimeError={workspaceRuntime.error()}
-                    draft={!currentThreadId() && Boolean(draftProjectId())}
-                    draftBackend={draftBackend()}
-                    onSwitchBackend={async (backend, token) => {
-                      if (!currentThreadId()) setDraftBackend(backend);
-                      else await workspaceRuntime.switchBackend(backend, token);
-                    }}
-                    onAbandonBackend={workspaceRuntime.abandon}
-                    onSelectionChange={setWorkspaceDraft}
-                  />
-                  <ChatActionsMenu
-                    threadId={currentThreadId()}
-                    actionsDisabled={!currentThreadId() || conversationBusy() || compacting() || threadData()?.thread_id !== currentThreadId()}
-                    userMessages={threadData()?.total_user_messages
-                      ?? items().filter((item) => item.type === "message" && item.role === "user").length}
-                    contextTokens={contextWindowData().hasReportedUsage || contextWindowData().estimated ? contextWindowData().totalTokens : null}
-                    usage={threadUsage()}
-                    backend={workspaceRef()?.backend}
-                    browserAvailable={Boolean(currentThreadId() && browserSessionThreadId() === currentThreadId())}
-                    onOpen={() => { if (currentThreadId()) void refreshThreadUsage(currentThreadId()); }}
-                    onRename={() => setRenameTarget({ thread_id: currentThreadId(), title: threadTitleOverride() || threadData()?.title })}
-                    onExport={() => setExportTarget({
-                      thread_id: currentThreadId(), title: threadTitleOverride() || threadData()?.title,
-                      checkpoint_id: activeCheckpointId() || undefined,
-                    })}
-                    onOpenBrowser={openBrowserWorkspace}
-                  />
-                  <Show when={!explorer.open()}>
-                    <button
-                      class="chat-header-workspace-btn"
-                      type="button"
-                      onClick={explorer.toggle}
-                      title="Open workspace"
-                      aria-label="Open workspace"
-                      aria-description={workspaceGit.attention() ? "Git changes available" : undefined}
-                      aria-expanded={false}
-                    >
-                      <PanelRightOpen size={19} />
-                      <Show when={workspaceGit.attention()}><span class="chat-workspace-git-indicator" aria-hidden="true" /></Show>
-                    </button>
-                  </Show>
-                </div>
-              </div>
-              <Show when={threadError() || backgroundStreamError()}>
-                <div class="thread-banner thread-banner-error chat-column">
-                  <Show when={threadError()}>
-                    <span>{threadError()}</span>
-                  </Show>
-                  <Show when={backgroundStreamError()}>
-                    <span>{backgroundStreamError()}</span>
-                  </Show>
-                </div>
-              </Show>
-              <Show when={runtimeDecision()}>
-                <div class="thread-banner chat-column" role="alert">
-                  <span>{runtimeRecoverMessage()}</span>
-                  <div class="thread-banner-actions">
-                    <Show when={decisionBackendEnabled()}>
-                      <button class="btn btn-primary" type="button" disabled={workspaceRuntime.busy()}
-                        onClick={() => void workspaceRuntime.confirmRecovery("restore")}>
-                        {`Restore on ${decisionBackendLabel()}`}
-                      </button>
-                    </Show>
-                    <Show when={workspaceRuntime.payload().sync_policy !== "manual_apply"}><button class="btn" type="button" disabled={workspaceRuntime.busy()}
-                      onClick={() => void workspaceRuntime.confirmRecovery("local")}>
-                      Move to local workspace
-                    </button></Show>
-                  </div>
-                  <Show when={workspaceRuntime.payload().sync_policy === "manual_apply"}>
-                    <ProjectLocalSync projectId={workspaceRuntime.payload().workspace?.project_id || undefined}
-                      workspaceId={workspaceRuntime.payload().workspace?.project_workspace_id}
-                      generation={workspaceRuntime.payload().workspace?.runtime_generation || 1}
-                      localLink={workspaceRuntime.payload().local_link} disabled={workspaceRuntime.busy()}
-                      onApplied={() => void workspaceRuntime.refresh()}
-                      onContinue={(token) => workspaceRuntime.confirmRecovery("local", token)} />
-                  </Show>
-                </div>
-              </Show>
-              <Show when={asyncTasks.error()}>
-                <div class="thread-banner thread-banner-error chat-column" role="alert">{asyncTasks.error()}
-                  <button type="button" onClick={() => void asyncTasks.refresh()}>Retry</button>
-                </div>
-              </Show>
-              <Show when={historyActionLoads().some(load => load.failed)}>
-                <div class="thread-banner thread-banner-error chat-column" role="alert">
-                  <span>Could not load conversation actions.</span>
-                  <button type="button" onClick={() => {
-                    for (const load of historyActionLoads()) if (load.failed) void loadHistoryActions(load.page);
-                  }}>Retry</button>
-                </div>
-              </Show>
-              <Show when={!threadLoading() && missingAsyncTasks(asyncTasks.tasks(), items()).length > 0}>
-                <section class="async-task-list chat-column" aria-label="Background tasks">
-                  <For each={missingAsyncTasks(asyncTasks.tasks(), items())}>{(task) => <SubagentDetails activity={task} />}</For>
-                </section>
-              </Show>
-              <ChatTranscript
-                setTranscriptRef={(el) => {
-                  transcriptRef = el;
-                  scroll.observeTranscript(el);
-                }}
-                onScroll={handleTranscriptScroll}
-                onUserScroll={scroll.handleUserScroll}
-                onLoadEarlierMessages={preservePosition => void loadEarlierMessages(preservePosition)}
-                loadingEarlierMessages={earlierMessagesLoad() === "scroll"}
-                items={items()}
-                filteredItems={filteredItems()}
-                threadLoading={threadLoading()}
-                currentThreadId={currentThreadId()}
-                streaming={streaming()}
-                backgroundLive={backgroundLive()}
-                asyncTasks={asyncTasks.tasks()}
-                compacting={compacting()}
-                forkingItemId={forking() ? forkRequest()?.itemId : null}
-                messageActions={historyActionsFor}
-                onForkMessage={acpAgentSelected() ? undefined : (payload) => void handleForkMessage(payload)}
-                hideRegenerateAction={acpAgentSelected() || historyActionLoads().length > 0}
-                showScrollToBottom={showScrollToBottom()}
-                turnAnchorSpacerHeight={turnAnchorSpacerHeight()}
-                turnAnchorItemId={scroll.turnAnchorItemId()}
-                onScrollToBottomClick={handleScrollToBottomClick}
-                conversationBusy={conversationBusy()}
-                agents={validCards()}
-                activeAgentName={agentName()}
-                onSelectPrompt={handleSelectPrompt}
-                onResume={handleResume}
-                onEditMessage={(payload) => void handleEditMessage(payload)}
-                onRegenerateMessage={handleRegenerateMessage}
-                onBranchSelect={handleBranchSelect}
-                onApprovePlanReview={handleApprovePlanReview}
-                onRevisePlanReview={handleRevisePlanReview}
-                onMessageClick={setViewingMessage}
-              />
-              <ChatComposer
-                workspace={workspaceRef() || localWorkspaceRef(workingDir())}
-                workspaceBinding={workspaceBinding()}
-                enableWorkspaceCommands={!acpAgentSelected()}
-                setChatPromptRef={setChatPromptRef}
-                prompt={prompt()}
-                onPromptChange={setPrompt}
-                onSend={submitComposer}
-                onStop={stopChat}
-                onResume={handleResume}
-                onAddFiles={addFiles}
-                onPasteAsAttachment={handlePasteAsAttachment}
-                onRemoveAttachment={removeAttachment}
-                stopActive={stopActive()}
-                composerDisabled={composerDisabled()}
-                inputDisabled={inputDisabled()}
-                submitDisabled={composerDisabled() && !queueing()}
-                queueing={queueing()}
-                queue={{
-                  messages: searchParams.checkpoint_id && !streaming() ? [] : queue.messages(),
-                  paused: queue.state()?.status === "paused",
-                  canSendNow: canSendQueuedMessage(),
-                  sendLabel: queueSendLabel(),
-                  onSendNow: (message) => void queue.sendNow(message, permissionMode()),
-                  onRemove: queue.remove,
-                  onEdit: queue.edit,
-                }}
-                backgroundTaskActive={backgroundTaskActive()}
-                currentThreadId={currentThreadId()}
-                attachments={attachments()}
-                attachmentAccept={attachmentAccept()}
-                agentName={agentName()}
-                agents={selectableCards()}
-                hideModelPicker={acpAgentSelected()}
-                acpOptions={acpOptions.options()}
-                acpOptionValues={acpOptions.values()}
-                onAcpOptionChange={acpOptions.setValue}
-                onAgentChange={handleAgentChange}
-                provider={provider()}
-                model={model()}
-                permissionMode={permissionMode()}
-                permissionModeDisabled={permissionModeDisabled()}
-                onPermissionModeChange={changePermissionMode}
-                reasoningEffort={reasoningEffort()}
-                reasoningEffortLevels={effortLevels()}
-                reasoningEffortDefault={selectedModelOption()?.reasoning_effort_default}
-                onReasoningEffortChange={setReasoningEffort}
-                onProviderModelChange={handleProviderModelChange}
-                payload={payload()}
-                recursionLimitReached={recursionLimitReached()}
-                currentTodos={currentTodos()}
-                todoProgress={todoProgress()}
-                todosExpanded={todosExpanded()}
-                onTodosToggle={() => setTodosExpanded(!todosExpanded())}
-                contextWindowData={contextWindowData()}
-                compacting={compacting()}
-                onCompactClick={acpAgentSelected() ? undefined : handleCompactConversation}
-                userInputRequest={pendingUserInputRequest()}
-                userInputRequestDisabled={userInputRequestDisabled()}
-                onSubmitUserInputRequest={handleSubmitUserInputRequest}
-              />
-            </section>
-            <div class={`workspace-drawer ${explorer.fullscreen() ? "workspace-drawer-fullscreen" : ""}`} aria-hidden={!explorer.open()}>
-              <Show when={!explorer.fullscreen()}>
+      <div
+        ref={chatShellRef}
+        class={`chat-shell chat-shell-resizable ${explorer.open() ? "workspace-open" : "workspace-closed"} ${explorer.fullscreen() ? "workspace-fullscreen" : ""} ${explorer.resizing() ? "workspace-resizing" : ""}`}
+        style={{
+          "--workspace-explorer-width": `${explorer.width()}px`,
+          "--chat-panel-min-width": `${CHAT_PANEL_MIN_WIDTH}px`,
+          "--workspace-explorer-min-width": `${WORKSPACE_EXPLORER_MIN_WIDTH}px`,
+        }}
+        onClick={handleShellClick}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        <section class="panel chat-panel">
+          <div class="chat-header">
+            <div class="chat-header-left">
+              <Show when={isDrawerActive()}>
                 <button
-                  class="workspace-resize-handle"
+                  class="chat-header-menu-toggle"
                   type="button"
-                  onPointerDown={explorer.startResize}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.OPEN_MOBILE_NAV));
                   }}
-                  title="Resize workspace explorer"
-                  aria-label="Resize workspace explorer"
-                />
+                  aria-label="Open navigation"
+                  data-shortcut-action="toggle-sidebar"
+                >
+                  <Menu size={16} />
+                </button>
               </Show>
-              <Show when={explorerMounted()}>
-                <Suspense fallback={<div class="workspace-empty-view hint">Loading workspace...</div>}>
-                  <WorkspaceExplorer
-                    git={supportsMessageQueue() && !searchParams.checkpoint_id ? workspaceGit : undefined}
-                    browserSession={browserSession}
-                    onBrowserActiveChange={setBrowserActive}
-                    browserRequest={browserRequest()}
-                    onBrowserOpen={showBrowserWorkspace}
-                    onBrowserHandoffChange={updateBrowserHandoff}
-                    onBrowserResume={(payload) => { if (!conversationBusy()) void sendMessage(true, payload); }}
-                    binding={workspaceBinding()}
-                    visible={explorer.open()}
-                    fullscreen={explorer.fullscreen()}
-                    splitView={true}
-                    onToggleFullscreen={isDrawerActive() ? undefined : explorer.toggleFullscreen}
-                    running={conversationBusy()}
-                    threadId={currentThreadId()}
-                    workingDir={workingDir()}
-                    workspace={workspaceRef()}
-                    disabled={
-                      conversationBusy()
-                      || !workspaceRef()
-                      || !(workspaceRef()?.locator || workingDir()).trim()
-                      || !currentThreadId()
-                      || (workspaceLocked() && workspaceRef()?.backend !== "modal")
-                    }
-                    onWorkingDirChange={setWorkspace}
-                    onCollapse={explorer.toggle}
+              <div class="chat-header-title-wrap">
+                <span class="chat-header-title" title={fullThreadTitle()}>
+                  {displayThreadTitle()}
+                </span>
+                <Show when={isBackgroundThread() || activeSession()}>
+                  <ChatThreadBadges
+                    isBackgroundThread={isBackgroundThread()}
+                    backgroundTask={backgroundTask()}
+                    backgroundLive={backgroundLive()}
+                    backgroundSession={backgroundSession()}
+                    activeSession={activeSession()}
                   />
-                </Suspense>
+                </Show>
+                <Show when={asyncTasks.count() > 0}>
+                  <span class="async-task-count">
+                    {asyncTasks.count()} background task(s)
+                    <button
+                      class="btn btn-sm btn-danger async-task-stop-btn"
+                      type="button"
+                      aria-label="Stop background tasks"
+                      onClick={() => void stopChat()}
+                    >
+                      Stop
+                    </button>
+                  </span>
+                </Show>
+              </div>
+            </div>
+            <div class="chat-header-right">
+              <ComposerWorkspacePicker
+                threadId={currentThreadId()}
+                workingDir={workingDir()}
+                defaultWorkingDir={defaultWorkingDir()}
+                workspace={workspaceRef()}
+                selection={workspaceSelection()}
+                locked={workspaceLocked()}
+                disabled={conversationBusy()}
+                runtimePayload={workspaceRuntime.payload()}
+                runtimeBusy={workspaceRuntime.busy()}
+                runtimeError={workspaceRuntime.error()}
+                draft={!currentThreadId() && Boolean(draftProjectId())}
+                draftBackend={draftBackend()}
+                onSwitchBackend={async (backend, token) => {
+                  if (!currentThreadId()) setDraftBackend(backend);
+                  else await workspaceRuntime.switchBackend(backend, token);
+                }}
+                onAbandonBackend={workspaceRuntime.abandon}
+                onSelectionChange={setWorkspaceDraft}
+              />
+              <ChatActionsMenu
+                threadId={currentThreadId()}
+                actionsDisabled={!currentThreadId() || conversationBusy() || compacting() || threadData()?.thread_id !== currentThreadId()}
+                userMessages={threadData()?.total_user_messages
+                  ?? items().filter((item) => item.type === "message" && item.role === "user").length}
+                contextTokens={contextWindowData().hasReportedUsage || contextWindowData().estimated ? contextWindowData().totalTokens : null}
+                usage={threadUsage()}
+                backend={workspaceRef()?.backend}
+                browserAvailable={Boolean(currentThreadId() && browserSessionThreadId() === currentThreadId())}
+                onOpen={() => { if (currentThreadId()) void refreshThreadUsage(currentThreadId()); }}
+                onRename={() => setRenameTarget({ thread_id: currentThreadId(), title: threadTitleOverride() || threadData()?.title })}
+                onExport={() => setExportTarget({
+                  thread_id: currentThreadId(), title: threadTitleOverride() || threadData()?.title,
+                  checkpoint_id: activeCheckpointId() || undefined,
+                })}
+                onOpenBrowser={openBrowserWorkspace}
+              />
+              <Show when={!explorer.open()}>
+                <button
+                  class="chat-header-workspace-btn"
+                  type="button"
+                  onClick={explorer.toggle}
+                  title="Open workspace"
+                  aria-label="Open workspace"
+                  aria-description={workspaceGit.attention() ? "Git changes available" : undefined}
+                  aria-expanded={false}
+                >
+                  <PanelRightOpen size={19} />
+                  <Show when={workspaceGit.attention()}><span class="chat-workspace-git-indicator" aria-hidden="true" /></Show>
+                </button>
               </Show>
             </div>
           </div>
-        )}
-      </DataGate>
+          <Show when={threadError() || backgroundStreamError()}>
+            <div class="thread-banner thread-banner-error chat-column">
+              <Show when={threadError()}>
+                <span>{threadError()}</span>
+              </Show>
+              <Show when={backgroundStreamError()}>
+                <span>{backgroundStreamError()}</span>
+              </Show>
+            </div>
+          </Show>
+          <Show when={runtimeDecision()}>
+            <div class="thread-banner chat-column" role="alert">
+              <span>{runtimeRecoverMessage()}</span>
+              <div class="thread-banner-actions">
+                <Show when={decisionBackendEnabled()}>
+                  <button class="btn btn-primary" type="button" disabled={workspaceRuntime.busy()}
+                    onClick={() => void workspaceRuntime.confirmRecovery("restore")}>
+                    {`Restore on ${decisionBackendLabel()}`}
+                  </button>
+                </Show>
+                <Show when={workspaceRuntime.payload().sync_policy !== "manual_apply"}><button class="btn" type="button" disabled={workspaceRuntime.busy()}
+                  onClick={() => void workspaceRuntime.confirmRecovery("local")}>
+                  Move to local workspace
+                </button></Show>
+              </div>
+              <Show when={workspaceRuntime.payload().sync_policy === "manual_apply"}>
+                <ProjectLocalSync projectId={workspaceRuntime.payload().workspace?.project_id || undefined}
+                  workspaceId={workspaceRuntime.payload().workspace?.project_workspace_id}
+                  generation={workspaceRuntime.payload().workspace?.runtime_generation || 1}
+                  localLink={workspaceRuntime.payload().local_link} disabled={workspaceRuntime.busy()}
+                  onApplied={() => void workspaceRuntime.refresh()}
+                  onContinue={(token) => workspaceRuntime.confirmRecovery("local", token)} />
+              </Show>
+            </div>
+          </Show>
+          <Show when={asyncTasks.error()}>
+            <div class="thread-banner thread-banner-error chat-column" role="alert">{asyncTasks.error()}
+              <button type="button" onClick={() => void asyncTasks.refresh()}>Retry</button>
+            </div>
+          </Show>
+          <Show when={historyActionLoads().some(load => load.failed)}>
+            <div class="thread-banner thread-banner-error chat-column" role="alert">
+              <span>Could not load conversation actions.</span>
+              <button type="button" onClick={() => {
+                for (const load of historyActionLoads()) if (load.failed) void loadHistoryActions(load.page);
+              }}>Retry</button>
+            </div>
+          </Show>
+          <Show when={!threadLoading() && missingTasks().length > 0}>
+            <section class="async-task-list chat-column" aria-label="Background tasks">
+              <For each={missingTasks()}>{(task) => <SubagentDetails activity={task} />}</For>
+            </section>
+          </Show>
+          <ChatTranscript
+            setTranscriptRef={(el) => {
+              transcriptRef = el;
+              scroll.observeTranscript(el);
+            }}
+            onScroll={handleTranscriptScroll}
+            onUserScroll={scroll.handleUserScroll}
+            onLoadEarlierMessages={preservePosition => void loadEarlierMessages(preservePosition)}
+            loadingEarlierMessages={earlierMessagesLoad() === "scroll"}
+            items={items()}
+            layoutRevision={layoutRevision()}
+            threadLoading={threadLoading()}
+            currentThreadId={currentThreadId()}
+            streaming={streaming()}
+            backgroundLive={backgroundLive()}
+            asyncTasks={asyncTasks.tasks()}
+            compacting={compacting()}
+            forkingItemId={forking() ? forkRequest()?.itemId : null}
+            messageActions={historyActionsFor}
+            onForkMessage={!chatOptionsReady() || acpAgentSelected() ? undefined : (payload) => void handleForkMessage(payload)}
+            hideRegenerateAction={!chatOptionsReady() || acpAgentSelected() || historyActionLoads().length > 0}
+            showScrollToBottom={showScrollToBottom()}
+            turnAnchorSpacerHeight={turnAnchorSpacerHeight()}
+            turnAnchorItemId={scroll.turnAnchorItemId()}
+            onScrollToBottomClick={handleScrollToBottomClick}
+            conversationBusy={conversationBusy()}
+            turnActionsDisabled={!chatOptionsReady()}
+            agents={validCards()}
+            activeAgentName={agentName()}
+            onSelectPrompt={handleSelectPrompt}
+            onResume={chatOptionsReady() ? handleResume : undefined}
+            onEditMessage={(payload) => void handleEditMessage(payload)}
+            onRegenerateMessage={handleRegenerateMessage}
+            onBranchSelect={handleBranchSelect}
+            onApprovePlanReview={handleApprovePlanReview}
+            onRevisePlanReview={handleRevisePlanReview}
+            onMessageClick={setViewingMessage}
+          />
+          <ChatComposer
+            workspace={workspaceRef() || localWorkspaceRef(workingDir())}
+            workspaceBinding={workspaceBinding()}
+            enableWorkspaceCommands={!acpAgentSelected()}
+            setChatPromptRef={setChatPromptRef}
+            prompt={prompt()}
+            onPromptChange={setPrompt}
+            onSend={submitComposer}
+            onStop={stopChat}
+            onResume={handleResume}
+            onAddFiles={addFiles}
+            onPasteAsAttachment={handlePasteAsAttachment}
+            onRemoveAttachment={removeAttachment}
+            stopActive={stopActive()}
+            composerDisabled={composerDisabled()}
+            inputDisabled={inputDisabled()}
+            submitDisabled={!chatOptionsReady() || (composerDisabled() && !queueing())}
+            queueing={queueing()}
+            queue={{
+              messages: searchParams.checkpoint_id && !streaming() ? [] : queue.messages(),
+              paused: queue.state()?.status === "paused",
+              canSendNow: canSendQueuedMessage(),
+              sendLabel: queueSendLabel(),
+              onSendNow: (message) => { if (chatOptionsReady()) void queue.sendNow(message, permissionMode()); },
+              onRemove: queue.remove,
+              onEdit: queue.edit,
+            }}
+            backgroundTaskActive={backgroundTaskActive()}
+            currentThreadId={currentThreadId()}
+            attachments={attachments()}
+            attachmentAccept={attachmentAccept()}
+            agentName={agentName()}
+            agents={selectableCards()}
+            hideModelPicker={acpAgentSelected()}
+            acpOptions={acpOptions.options()}
+            acpOptionValues={acpOptions.values()}
+            onAcpOptionChange={acpOptions.setValue}
+            onAgentChange={handleAgentChange}
+            provider={provider()}
+            model={model()}
+            permissionMode={permissionMode()}
+            permissionModeDisabled={permissionModeDisabled()}
+            onPermissionModeChange={changePermissionMode}
+            reasoningEffort={reasoningEffort()}
+            reasoningEffortLevels={effortLevels()}
+            reasoningEffortDefault={selectedModelOption()?.reasoning_effort_default}
+            onReasoningEffortChange={setReasoningEffort}
+            onProviderModelChange={handleProviderModelChange}
+            payload={data()}
+            optionsError={chatOptionsError()}
+            onRetryOptions={loadChatOptions}
+            recursionLimitReached={recursionLimitReached()}
+            currentTodos={currentTodos()}
+            todoProgress={todoProgress()}
+            todosExpanded={todosExpanded()}
+            onTodosToggle={() => setTodosExpanded(!todosExpanded())}
+            contextWindowData={contextWindowData()}
+            compacting={compacting()}
+            onCompactClick={!chatOptionsReady() || acpAgentSelected() ? undefined : handleCompactConversation}
+            userInputRequest={pendingUserInputRequest()}
+            userInputRequestDisabled={userInputRequestDisabled()}
+            onSubmitUserInputRequest={handleSubmitUserInputRequest}
+          />
+        </section>
+        <div class={`workspace-drawer ${explorer.fullscreen() ? "workspace-drawer-fullscreen" : ""}`} aria-hidden={!explorer.open()}>
+          <Show when={!explorer.fullscreen()}>
+            <button
+              class="workspace-resize-handle"
+              type="button"
+              onPointerDown={explorer.startResize}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              title="Resize workspace explorer"
+              aria-label="Resize workspace explorer"
+            />
+          </Show>
+          <Show when={explorerMounted()}>
+            <Suspense fallback={<div class="workspace-empty-view hint">Loading workspace...</div>}>
+              <WorkspaceExplorer
+                git={supportsMessageQueue() && !searchParams.checkpoint_id ? workspaceGit : undefined}
+                browserSession={browserSession}
+                onBrowserActiveChange={setBrowserActive}
+                browserRequest={browserRequest()}
+                onBrowserOpen={showBrowserWorkspace}
+                onBrowserHandoffChange={updateBrowserHandoff}
+                onBrowserResume={(payload) => { if (!conversationBusy()) void sendMessage(true, payload); }}
+                binding={workspaceBinding()}
+                visible={explorer.open()}
+                fullscreen={explorer.fullscreen()}
+                splitView={true}
+                onToggleFullscreen={isDrawerActive() ? undefined : explorer.toggleFullscreen}
+                running={conversationBusy()}
+                threadId={currentThreadId()}
+                workingDir={workingDir()}
+                workspace={workspaceRef()}
+                disabled={
+                  conversationBusy()
+                  || !workspaceRef()
+                  || !(workspaceRef()?.locator || workingDir()).trim()
+                  || !currentThreadId()
+                  || (workspaceLocked() && workspaceRef()?.backend !== "modal")
+                }
+                onWorkingDirChange={setWorkspace}
+                onCollapse={explorer.toggle}
+              />
+            </Suspense>
+          </Show>
+        </div>
+      </div>
     </AppShell>
     <ExportChatDialog target={exportTarget()} onClose={() => setExportTarget(null)} />
     <RenameChatDialog target={renameTarget()} onClose={() => setRenameTarget(null)} />

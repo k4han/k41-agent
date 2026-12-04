@@ -12,13 +12,21 @@ export type TranscriptActivityEntry<T extends TranscriptActivitySource> =
   | { kind: "item"; key: string; item: T }
   | { kind: "activity"; key: string; items: T[] };
 
-export type TranscriptActivityView<T extends TranscriptActivitySource> = {
+export type TranscriptActivityLayout<T extends TranscriptActivitySource> = {
   /** Ordered row keys. A key stays stable while its row keeps its identity. */
   keys: string[];
   entries: Map<string, TranscriptActivityEntry<T>>;
+};
+
+export type TranscriptActivityView<T extends TranscriptActivitySource> = TranscriptActivityLayout<T> & {
   /** Key of the group that may receive more calls, even after results arrive. */
   liveKey: string | null;
 };
+
+export function transcriptRowKind(item: TranscriptItem): "hidden" | "item" | "activity" {
+  if (isEmptyTranscriptRow(item)) return "hidden";
+  return isTranscriptActivityBoundary(item) ? "item" : "activity";
+}
 
 /** Ignore assistant placeholders with no visible text or rich content. */
 export function isEmptyAssistantMessage(item: TranscriptItem): boolean {
@@ -143,8 +151,22 @@ export function buildTranscriptActivityView<T extends TranscriptActivitySource>(
   items: readonly T[],
   streaming: boolean,
 ): TranscriptActivityView<T> {
-  const keys: string[] = [];
-  const entries = new Map<string, TranscriptActivityEntry<T>>();
+  const layout: TranscriptActivityLayout<T> = { keys: [], entries: new Map() };
+  appendTranscriptActivityItems(layout, items, 0, transcriptRowKind);
+  return { ...layout, liveKey: streaming ? liveActivityKey(layout) : null };
+}
+
+export function liveActivityKey<T extends TranscriptActivitySource>(layout: TranscriptActivityLayout<T>): string | null {
+  const lastKey = layout.keys.at(-1);
+  return lastKey && layout.entries.get(lastKey)?.kind === "activity" ? lastKey : null;
+}
+
+export function appendTranscriptActivityItems<T extends TranscriptActivitySource>(
+  { keys, entries }: TranscriptActivityLayout<T>,
+  items: readonly T[],
+  start: number,
+  classify: (item: T) => ReturnType<typeof transcriptRowKind>,
+) {
   let buffer: T[] = [];
 
   const pushEntry = (entry: TranscriptActivityEntry<T>) => {
@@ -156,35 +178,25 @@ export function buildTranscriptActivityView<T extends TranscriptActivitySource>(
     if (buffer.length === 0) {
       return;
     }
-    const entry: TranscriptActivityEntry<T> = {
-      kind: "activity",
-      key: `activity-${buffer[0].id}`,
-      items: buffer,
-    };
+    const lastKey = keys.at(-1);
+    const previous = lastKey === undefined ? undefined : entries.get(lastKey);
+    if (previous?.kind === "activity") {
+      entries.set(previous.key, { ...previous, items: [...previous.items, ...buffer] });
+    } else {
+      pushEntry({ kind: "activity", key: `activity-${buffer[0].id}`, items: buffer });
+    }
     buffer = [];
-    pushEntry(entry);
   };
 
-  items.forEach((item) => {
-    if (isEmptyTranscriptRow(item)) {
-      return;
-    }
-    if (isTranscriptActivityBoundary(item)) {
+  for (let index = start; index < items.length; index += 1) {
+    const item = items[index];
+    const kind = classify(item);
+    if (kind === "item") {
       flushActivity();
       pushEntry({ kind: "item", key: `item-${item.id}`, item });
-      return;
-    }
-    buffer.push(item);
-  });
-  flushActivity();
-
-  let liveKey: string | null = null;
-  if (streaming && keys.length > 0) {
-    // Keep the trailing group available for follow-up calls between results.
-    const lastEntry = entries.get(keys[keys.length - 1]);
-    if (lastEntry?.kind === "activity") {
-      liveKey = lastEntry.key;
+    } else if (kind === "activity") {
+      buffer.push(item);
     }
   }
-  return { keys, entries, liveKey };
+  flushActivity();
 }

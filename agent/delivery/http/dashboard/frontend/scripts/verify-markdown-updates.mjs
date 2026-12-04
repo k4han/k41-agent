@@ -62,14 +62,21 @@ try {
           window.sanitizedInputs = [];
           window.lexedLengths = []; window.markdownRootQueries = [];
           const lex = marked.lexer;
-          marked.lexer = (source, ...args) => { window.lexedLengths.push(source.length); return lex(source, ...args); };
+          window.markdownWork = { lexMs: 0, parseMs: 0, sanitizeMs: 0 };
+          const time = (key, operation) => (...args) => {
+            const start = performance.now();
+            try { return operation(...args); }
+            finally { window.markdownWork[key] += performance.now() - start; }
+          };
+          marked.lexer = time('lexMs', (source, ...args) => { window.lexedLengths.push(source.length); return lex(source, ...args); });
+          marked.parser = time('parseMs', marked.parser);
           const queryAll = Element.prototype.querySelectorAll;
           Element.prototype.querySelectorAll = function(selector) {
             if (this.classList.contains('markdown')) window.markdownRootQueries.push(selector);
             return queryAll.call(this, selector);
           };
           const sanitize = DOMPurify.sanitize.bind(DOMPurify);
-          DOMPurify.sanitize = (...args) => { window.sanitizedInputs.push(String(args[0])); return sanitize(...args); };
+          DOMPurify.sanitize = time('sanitizeMs', (...args) => { window.sanitizedInputs.push(String(args[0])); return sanitize(...args); });
           window.escapeHtml = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
           const [text, setText] = createSignal('');
           const [deferHighlight, setDeferHighlight] = createSignal(false);
@@ -542,44 +549,80 @@ try {
       window.longTail = 'Streamed content with <em>literal markup</em> '.repeat(6000);
       setText(longInitial + longTail);
       const preview = document.querySelector('.markdown-stream-preview');
-      if (!preview || preview.textContent !== longTail || preview.children.length) throw new Error('Missing plain preview');
+      if (!preview || preview.textContent !== longTail || preview.children.length < 2
+        || Array.from(preview.children).some(block => block.children.length || block.textContent.length > 4096)) {
+        throw new Error('Missing bounded plain text blocks');
+      }
       const node = preview.firstChild;
       lexedLengths.length = 0;
       sanitizedInputs.length = 0;
       const timings = [];
+      const updateTimes = [];
+      const layoutTimes = [];
       for (let index = 0; index < 24; index++) {
         const start = performance.now();
         const delta = ' delta-' + index;
         longTail += delta;
         setText(longInitial + longTail);
-        if (preview.firstChild !== node || !node.data.endsWith(delta)) throw new Error('Preview did not append to its text node');
+        if (preview.firstChild !== node || !preview.lastChild.textContent.endsWith(delta)) {
+          throw new Error('Preview did not preserve completed blocks and append to the tail');
+        }
+        const updated = performance.now();
         preview.getBoundingClientRect();
-        timings.push(performance.now() - start);
+        const measured = performance.now();
+        updateTimes.push(updated - start);
+        layoutTimes.push(measured - updated);
+        timings.push(measured - start);
         await new Promise(requestAnimationFrame);
       }
-      timings.sort((left, right) => left - right);
+      const p95 = samples => samples.sort((left, right) => left - right)[Math.floor(samples.length * 0.95)];
+      if (preview.textContent !== longTail) throw new Error('Preview lost streamed text');
       return {
         chars: longTail.length, lexes: lexedLengths.length, sanitizations: sanitizedInputs.length,
         retained: longHeading === document.querySelector('.markdown h1'),
-        p95Ms: timings[Math.floor(timings.length * 0.95)],
+        p95Ms: p95(timings), updateP95Ms: p95(updateTimes), layoutP95Ms: p95(layoutTimes),
       };
     })()`);
     assert.ok(metrics.chars >= 250_000);
     assert.equal(metrics.retained, true);
     assert.equal(metrics.lexes, 0);
     assert.equal(metrics.sanitizations, 0);
+    const ending = shape === 'fence' ? '\n```' : '**Final Markdown**';
+    const finalize = await js(`(() => {
+      setText(longInitial + longTail + ${JSON.stringify(ending)});
+      Object.assign(markdownWork, { lexMs: 0, parseMs: 0, sanitizeMs: 0 });
+      const start = performance.now();
+      setStreaming(false);
+      const updated = performance.now();
+      document.querySelector('.markdown').getBoundingClientRect();
+      return { ...markdownWork, updateMs: updated - start, layoutMs: performance.now() - updated };
+    })()`);
     if (shape === 'fence') {
-      await js("setText(longInitial + longTail + '\\n\`\`\`'); setStreaming(false)");
       assert.equal(await js("document.querySelector('.markdown pre code').textContent === 'First line ' + longTail + '\\n'"), true);
       await js("document.querySelector('.markdown-code-copy').click()");
       assert.equal(await js("copiedTexts.at(-1) === 'First line ' + longTail + '\\n'"), true);
     } else {
-      await js("setText(longInitial + longTail + '**Final Markdown**'); setStreaming(false)");
       assert.equal(await js("document.querySelector('.markdown strong')?.textContent"), "Final Markdown");
     }
     assert.equal(await js("document.querySelector('.markdown-stream-preview')"), null);
-    console.log(`PASS: a long streamed ${shape} appends plain text and finalizes Markdown (${JSON.stringify(metrics)}).`);
+    console.log(`PASS: a long streamed ${shape} appends plain text and finalizes Markdown (${JSON.stringify({ ...metrics, finalize })}).`);
   }
+  assert.equal(await js(`(() => {
+    setStreaming(true);
+    const source = 'a'.repeat(4095) + '😀' + 'b'.repeat(20000);
+    setText(source);
+    const preview = document.querySelector('.markdown-stream-preview');
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const clipboardData = new DataTransfer();
+    preview.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    selection.removeAllRanges();
+    return preview.textContent === source && preview.children[1].textContent.startsWith('😀')
+      && clipboardData.getData('text/plain') === source;
+  })()`), true, 'block boundaries preserve Unicode and plain-text copying');
   await js("setStreaming(true); setText('a'.repeat(250000)); setText('**Replacement**')");
   assert.equal(await js("document.querySelector('.markdown strong')?.textContent"), "Replacement");
   assert.equal(await js("document.querySelector('.markdown-stream-preview')"), null);

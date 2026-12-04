@@ -24,9 +24,13 @@ function loadModule(path, dependencies = {}) {
 
 function createFixture(t, { streaming = true, payload, provider = '', model = '', card } = {}) {
   const utils = loadModule('../src/lib/utils.ts');
+  const toolCallStatus = loadModule('../src/lib/toolCallStatus.ts');
   const store = loadModule('../src/lib/chatStreamStore.ts', {
     'solid-js': solid, 'solid-js/store': solidStore, '@/lib/utils': utils,
-    '@/lib/toolCallStatus': loadModule('../src/lib/toolCallStatus.ts'),
+    '@/lib/toolCallStatus': toolCallStatus,
+    '@/lib/transcriptActivity': loadModule('../src/lib/transcriptActivity.ts', {
+      '@/lib/toolCallStatus': toolCallStatus, '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
+    }),
     '@/components/Transcript': {},
   });
   const types = loadModule('../src/types.ts');

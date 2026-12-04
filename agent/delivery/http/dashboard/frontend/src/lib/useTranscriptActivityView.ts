@@ -1,32 +1,81 @@
-import { createMemo, mapArray, untrack, type Accessor } from "solid-js";
+import { createMemo, untrack, type Accessor } from "solid-js";
 
 import {
-  buildTranscriptActivityView,
-  isEmptyTranscriptRow,
-  isTranscriptActivityBoundary,
+  appendTranscriptActivityItems,
+  liveActivityKey,
+  transcriptRowKind,
+  type TranscriptActivityLayout,
   type TranscriptActivitySource,
 } from "@/lib/transcriptActivity";
 
-/** Track row classification separately from the text that determines it. */
 export function useTranscriptActivityView<T extends TranscriptActivitySource>(
   items: Accessor<T[]>,
   streaming: Accessor<boolean>,
+  layoutRevision: Accessor<number>,
+  includeItem?: Accessor<(item: T) => boolean>,
 ) {
-  const rows = mapArray(items, (item) => ({
-    item,
-    kind: createMemo(() => isEmptyTranscriptRow(item)
-      ? "hidden"
-      : isTranscriptActivityBoundary(item) ? "item" : "activity"),
-  }));
-  const visibleItems = createMemo(() => rows()
-    .filter((row) => row.kind() !== "hidden")
-    .map((row) => row.item));
-
-  return createMemo(() => {
-    const visible = visibleItems();
-    const active = streaming();
-    // The per-row memos above already track all structural dependencies,
-    // including empty-to-visible transitions and rich-content boundaries.
-    return untrack(() => buildTranscriptActivityView(visible, active));
+  const classifier = createMemo(() => {
+    const include = includeItem?.();
+    return (item: T) => include && !include(item) ? "hidden" as const : transcriptRowKind(item);
   });
+  // Track the classification, so adding more text to a visible row does not
+  // rebuild the layout. The store invalidates changes to earlier rows.
+  const tailKind = createMemo(() => {
+    const transcript = items();
+    const last = transcript[transcript.length - 1];
+    return last ? classifier()(last) : "hidden";
+  });
+  let previous: {
+    items: T[];
+    length: number;
+    revision: number;
+    classify: ReturnType<typeof classifier>;
+    tailKind: ReturnType<typeof tailKind>;
+  } | undefined;
+
+  const layout = createMemo<TranscriptActivityLayout<T>>((current) => {
+    const transcript = items();
+    const length = transcript.length;
+    const revision = layoutRevision();
+    const classify = classifier();
+    const kind = tailKind();
+    const before = previous;
+    previous = { items: transcript, length, revision, classify, tailKind: kind };
+    return untrack(() => {
+      if (!current || !before || before.items !== transcript || before.revision !== revision
+        || before.classify !== classify || length < before.length) {
+        const next: TranscriptActivityLayout<T> = { keys: [], entries: new Map() };
+        appendTranscriptActivityItems(next, transcript, 0, classify);
+        return next;
+      }
+
+      let start = before.length;
+      const oldTailChanged = start > 0 && classify(transcript[start - 1]) !== before.tailKind;
+      if (!oldTailChanged && (start === length || (start + 1 === length && kind === "hidden"))) return current;
+
+      const next = { keys: current.keys.slice(), entries: new Map(current.entries) };
+      if (oldTailChanged) {
+        start -= 1;
+        if (before.tailKind !== "hidden") {
+          const key = next.keys[next.keys.length - 1];
+          const entry = next.entries.get(key);
+          if (entry?.kind === "activity" && entry.items.length > 1) {
+            next.entries.set(key, { ...entry, items: entry.items.slice(0, -1) });
+          } else {
+            next.keys.pop();
+            next.entries.delete(key);
+          }
+        }
+      }
+      appendTranscriptActivityItems(next, transcript, start, classify);
+      // Only the last existing key can change. Preserve the key list when a
+      // group grows without changing the number or order of virtual rows.
+      if (next.keys.length === current.keys.length && next.keys.at(-1) === current.keys.at(-1)) {
+        next.keys = current.keys;
+      }
+      return next;
+    });
+  });
+  const liveKey = createMemo(() => streaming() ? liveActivityKey(layout()) : null);
+  return { layout, liveKey };
 }

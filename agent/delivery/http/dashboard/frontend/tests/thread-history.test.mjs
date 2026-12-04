@@ -74,6 +74,34 @@ test('earlier pages leave the current transcript unchanged until the caller appl
   assert.deepEqual(current.messages.map(message => message.id), ['d', 'e']);
 });
 
+test('plain earlier pages reuse the saved rows and tool pages require the combined projection', () => {
+  const { prependIndependentThreadPage, toThreadTranscript } = loadModule('chatThreads', {
+    '@/components/Transcript': {},
+    '@/lib/userInputRequest': {},
+    '@/lib/generatedImages': {},
+    '@/lib/thinkingDurations': {},
+    '@/lib/toolCallDisplay': {},
+    '@/lib/workspaceConstants': {},
+    '@/lib/workspace': {},
+  });
+  const current = page(['c', 'd'], 2);
+  const earlier = page(['a', 'b']);
+  const currentRows = toThreadTranscript(current.messages, threadId, 2);
+  const prepended = prependIndependentThreadPage(earlier, current, currentRows);
+  assert.deepEqual(prepended, toThreadTranscript([...earlier.messages, ...current.messages], threadId));
+  assert.equal(prepended[2], currentRows[0]);
+  assert.equal(prependIndependentThreadPage(page(['b']), current, currentRows), undefined);
+  assert.equal(prependIndependentThreadPage({ ...earlier, active_checkpoint_id: 'different' }, current, currentRows), undefined);
+  for (const dependent of [
+    { role: 'tool', tool_call_id: 'call' },
+    { tool_calls: [{ id: 'call', name: 'read' }] },
+    { source: 'async_subagent', async_wakeup: { wakeup_id: 'wake', agent_names: ['test'] } },
+  ]) {
+    assert.equal(prependIndependentThreadPage({ ...earlier, messages: [earlier.messages[0],
+      { ...earlier.messages[1], ...dependent }] }, current, currentRows), undefined);
+  }
+});
+
 test('deferred actions are pinned to the exact content page and reject stale ranges', async () => {
   const current = page(['d', 'e'], 3);
   const controller = new AbortController();

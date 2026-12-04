@@ -72,20 +72,20 @@ try {
           function Harness() {
             let element;
             const scroll = useChatScroll(() => element);
-            const [items, setItems] = createTranscriptItems(Array.from({ length: 2000 }, (_, index) => ({
+            const [items, setItems, appendChunks, appendItem, , , , metadata] = createTranscriptItems(Array.from({ length: 2000 }, (_, index) => ({
               id: index, type: 'message', role: index % 2 ? 'assistant' : 'user',
               messageIndex: index, sourceCheckpointId: 'checkpoint',
               text: 'Message ' + index + '. ' + 'Variable height content. '.repeat(1 + index % 12),
             })));
             const [thread, setThread] = createSignal('large');
             const [streaming, setStreaming] = createSignal(false);
-            Object.assign(window, { scroll, setItems, setThread, setStreaming, items });
+            Object.assign(window, { scroll, setItems, setThread, setStreaming, items, appendChunks, appendItem });
             window.showHistory = messages => setItems(toThreadTranscript(messages, thread())
               .map((item, id) => ({ ...item, id })));
             return <ChatTranscript
               setTranscriptRef={el => { element = el; window.transcript = el; scroll.observeTranscript(el); }}
               onScroll={scroll.handleTranscriptScroll} onUserScroll={scroll.handleUserScroll}
-              items={items()} filteredItems={items()} currentThreadId={thread()}
+              items={items()} layoutRevision={metadata.layoutRevision()} currentThreadId={thread()}
               streaming={streaming()} backgroundLive={false} threadLoading={false}
               showScrollToBottom={scroll.showScrollToBottom()}
               turnAnchorItemId={scroll.turnAnchorItemId()}
@@ -346,10 +346,13 @@ try {
 
   await js(`setStreaming(true); setItems([{ id: 3000, type: 'tool', name: 'search_tools', args: { query: 'web' }, result: null }])`);
   await until(() => js('document.querySelector(".activity-group-toggle[aria-expanded=true] .activity-group-detail")?.textContent === "search_tools web"'), 'live search tool');
+  assert.equal(await js('!!document.querySelector(".activity-group.is-live .activity-group-icon .spin-icon")'), true);
   await js('document.querySelector(".tool-call > summary").click()');
   await js('setItems(current => current.map(item => ({ ...item, result: "web_fetch" })))');
   await until(() => js('document.querySelector(".tool-call pre:last-child")?.textContent === "web_fetch"'), 'live search names');
-  await js('setStreaming(false)');
+  await js('window.liveToolGroup = document.querySelector(".activity-group"); setStreaming(false)');
+  await until(() => js('!!document.querySelector(".activity-group:not(.is-live) .activity-group-check-icon")'), 'tool group completion');
+  assert.equal(await js('window.liveToolGroup === document.querySelector(".activity-group")'), true, 'completion retains the virtual row');
   console.log('PASS: Search tools use ordinary tool rows and display only names for successful matches.');
 
   await js(`
@@ -384,6 +387,46 @@ try {
   const escaped = await js('highlightCode("<script>alert(1)</script>", "text", false)');
   assert.ok(escaped.includes('&lt;script&gt;'));
   assert.equal(await js('workerCount'), 1);
+  if (process.argv.includes('--measure-updates')) {
+    const metrics = await js(`(async () => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const p95 = samples => {
+        samples.sort((left, right) => left - right);
+        return Number(samples[Math.floor(samples.length * 0.95)].toFixed(2));
+      };
+      const metrics = [];
+      for (const size of [100, 2000, 5000]) {
+        setStreaming(false);
+        setThread('measured-' + size);
+        setItems(Array.from({ length: size }, (_, id) => ({
+          id, type: 'message', role: id % 2 ? 'assistant' : 'user',
+          text: 'Message ' + id + '. ' + 'Variable height content. '.repeat(5),
+        })));
+        setStreaming(true);
+        await frame();
+        scroll.scrollToBottom(true);
+        await frame();
+        await frame();
+        const deltas = [];
+        const appends = [];
+        for (let index = 0; index < 42; index++) {
+          await frame();
+          const started = performance.now();
+          appendChunks(new Map([[size - 1, ' New text.']]));
+          if (index >= 2) deltas.push(performance.now() - started);
+        }
+        for (let index = 0; index < 42; index++) {
+          await frame();
+          const started = performance.now();
+          appendItem({ id: size + index, type: 'message', role: 'assistant', text: 'New row ' + index });
+          if (index >= 2) appends.push(performance.now() - started);
+        }
+        metrics.push({ size, deltaP95Ms: p95(deltas), appendP95Ms: p95(appends) });
+      }
+      return metrics;
+    })()`);
+    console.log('Transcript update timings: ' + JSON.stringify(metrics));
+  }
   await js('disposeTranscript()');
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
   console.log('PASS: Shiki highlights through a lazy module worker without WASM; plain text is escaped safely.');

@@ -4,17 +4,22 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 
 import { TranscriptActivityGroup } from "@/components/TranscriptActivityGroup";
 import { StatusIndicator } from "@/components/StatusIndicator";
-import { TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole } from "@/components/Transcript";
+import { PLAN_MODE_TOOL_NAME, TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole } from "@/components/Transcript";
 import type { ChatTranscriptItem } from "@/lib/chatStreamStore";
 import { liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
 import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
 import { THINKING_TEXT } from "@/lib/chatStatus";
+import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
 import { useShowThinking } from "@/lib/useShowThinking";
 import { useStreamingTranscriptItem } from "@/lib/useStreamingTranscriptItem";
 import { useTranscriptActivityView } from "@/lib/useTranscriptActivityView";
+import { ASK_USER_TOOL_NAME } from "@/lib/userInputRequest";
 import type { AgentCard } from "@/types";
 
 const HISTORY_START_THRESHOLD = 1;
+const HIDDEN_TOOL_NAMES = new Set([
+  "write_todos", PLAN_MODE_TOOL_NAME, "plan_mode_respond", ASK_USER_TOOL_NAME, GENERATE_IMAGE_TOOL_NAME,
+]);
 
 export function ChatWelcomeHero() {
   return (
@@ -39,7 +44,7 @@ export interface ChatTranscriptProps {
   onLoadEarlierMessages?: (preservePosition: (apply: () => void) => void) => void;
   loadingEarlierMessages?: boolean;
   items: ChatTranscriptItem[];
-  filteredItems: ChatTranscriptItem[];
+  layoutRevision: number;
   threadLoading: boolean;
   currentThreadId: string;
   streaming: boolean;
@@ -54,6 +59,7 @@ export interface ChatTranscriptProps {
   turnAnchorItemId?: number | null;
   onScrollToBottomClick: () => void;
   conversationBusy: boolean;
+  turnActionsDisabled?: boolean;
   agents: AgentCard[];
   activeAgentName: string;
   onSelectPrompt?: (promptText: string) => void;
@@ -95,24 +101,33 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     previousScrollTop = 0;
   }));
   const streamActive = () => props.streaming || props.backgroundLive;
+  const { showThinking } = useShowThinking();
   const isStreamingItem = useStreamingTranscriptItem(
     () => props.items,
     streamActive,
   );
-  const activityView = useTranscriptActivityView(
-    () => props.filteredItems,
+  const includeItem = createMemo(() => {
+    const thinkingVisible = showThinking();
+    return (item: ChatTranscriptItem) => (item.type !== "thinking" || thinkingVisible)
+      && item.type !== "user_input_request" && (item.type !== "tool" || !HIDDEN_TOOL_NAMES.has(item.name ?? ""));
+  });
+  const { layout: activityView, liveKey } = useTranscriptActivityView(
+    () => props.items,
     streamActive,
+    () => props.layoutRevision,
+    includeItem,
   );
+  const activityKeys = createMemo(() => activityView().keys);
   // Keep a newly submitted prompt mounted until the scroll controller anchors it.
   const anchorIndex = createMemo(() => props.turnAnchorItemId == null
-    ? -1 : activityView().keys.indexOf(`item-${props.turnAnchorItemId}`));
+    ? -1 : activityKeys().indexOf(`item-${props.turnAnchorItemId}`));
   const itemKey = createMemo(() => {
-    const keys = activityView().keys;
+    const keys = activityKeys();
     const threadId = props.currentThreadId;
     return (index: number) => `${threadId}:${keys[index]}`;
   });
   const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
-    get count() { return activityView().keys.length; },
+    get count() { return activityKeys().length; },
     getScrollElement: () => transcriptElement ?? null,
     get getItemKey() { return itemKey(); },
     get scrollPaddingStart() { return historyAnchorPadding(); },
@@ -133,10 +148,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     virtualizer.getVirtualItems().map((row) => [String(row.key), row]),
   ));
   const virtualKeys = createMemo(() => Array.from(virtualRows().keys()));
-  const answerItemId = createMemo(() => findTranscriptAnswerId(props.filteredItems));
+  const answerItemId = createMemo(() => findTranscriptAnswerId(props.items));
   const completedAnswerIds = createMemo(() => streamActive() ? new Set<number>() : findTranscriptCompletedAnswerIds(props.items));
   const resumeItemId = createMemo(() => findTranscriptResumeId(props.items));
-  const { showThinking } = useShowThinking();
   // Hidden reasoning still means the model is working on its reply.
   const thinkingHidden = createMemo(() => streamActive() && !showThinking()
     && props.items[props.items.length - 1]?.type === "thinking");
@@ -264,6 +278,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             <For each={virtualKeys()}>
               {(key) => {
                 const virtualRow = createMemo<VirtualItem>((previous) => virtualRows().get(key) ?? previous!);
+                const rowIndex = createMemo(() => virtualRow().index);
                 const entryKey = key.slice(key.lastIndexOf(":") + 1);
                 // Retain the outgoing row until the virtualizer unmounts it.
                 // Store reconciliation can replace all keys in the same batch.
@@ -287,10 +302,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 return (
                   <div
                     class="transcript-virtual-row chat-column"
-                    data-index={virtualRow().index}
+                    data-index={rowIndex()}
                     ref={(element) => {
                       createEffect(() => {
-                        virtualRow().index;
+                        rowIndex();
                         virtualizer.measureElement(element);
                       });
                       onCleanup(() => virtualizer.measureElement(null));
@@ -304,7 +319,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           {(groupRows) => (
                             <TranscriptActivityGroup
                               rows={groupRows()}
-                              live={activityView().liveKey === entryKey}
+                              live={liveKey() === entryKey}
                               isItemStreaming={isStreamingItem}
                               agents={props.agents}
                               activeAgentName={props.activeAgentName}
@@ -335,9 +350,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           onResume={props.currentThreadId && resumeItemId() === row().id ? props.onResume : undefined}
                           agents={props.agents}
                           activeAgentName={props.activeAgentName}
-                          actionsDisabled={props.conversationBusy || props.compacting || props.threadLoading}
+                          actionsDisabled={props.conversationBusy || props.compacting || props.threadLoading
+                            || (props.turnActionsDisabled && row().type === "plan_review")}
                           threadId={props.currentThreadId}
-                          onEditMessage={props.onEditMessage}
+                          onEditMessage={props.turnActionsDisabled ? undefined : props.onEditMessage}
                           onRegenerateMessage={props.onRegenerateMessage}
                           onBranchSelect={props.onBranchSelect}
                           onApprovePlanReview={props.onApprovePlanReview}

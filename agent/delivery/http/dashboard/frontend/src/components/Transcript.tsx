@@ -429,7 +429,7 @@ export function TranscriptMessageView(props: {
   // Initialize the draft when editing starts instead of mirroring every delta.
   const [draft, setDraft] = createSignal("");
 
-  const hasEditSource = () => props.messageIndex !== undefined && !!props.sourceCheckpointId;
+  const hasEditSource = () => props.messageIndex !== undefined && !!props.sourceCheckpointId && !!props.onEdit;
   const canEdit = () => props.role === "user" && hasEditSource() && !props.actionsDisabled;
   const branch = () => props.branch;
   const branchCurrentIndex = () => Math.max(0, (branch()?.current || 1) - 1);

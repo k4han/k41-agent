@@ -4,6 +4,7 @@ import type { TranscriptItem } from "@/components/Transcript";
 import type { ContextBreakdown } from "@/types";
 import { cloneValue } from "@/lib/utils";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
+import { isEmptyTranscriptRow } from "@/lib/transcriptActivity";
 import type { ChatModelPreference } from "@/lib/chatModelPreference";
 
 export type ChatTranscriptItem = TranscriptItem & { id: number; key?: string };
@@ -19,6 +20,15 @@ export type TranscriptItemsUpdater =
   | ChatTranscriptItem[]
   | ((previous: ChatTranscriptItem[]) => ChatTranscriptItem[]);
 
+function isComposerItem(item: ChatTranscriptItem): boolean {
+  return item.type === "user_input_request" || item.type === "plan_review"
+    || (item.type === "tool" && item.name === "write_todos");
+}
+
+function composerItemIndices(items: ChatTranscriptItem[]): number[] {
+  return items.flatMap((item, index) => isComposerItem(item) ? [index] : []);
+}
+
 /** Keep row identities stable while retaining the existing accessor/setter API. */
 export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): [
   items: Accessor<ChatTranscriptItem[]>,
@@ -28,8 +38,13 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
   replaceMessage: (id: number, text: string) => void,
   setToolResult: (toolCallId: string, name: string, result: unknown) => boolean,
   finishThinking: (id: number, durationMs: number) => void,
+  metadata: { layoutRevision: Accessor<number>; composerItems: Accessor<ChatTranscriptItem[]> },
 ] {
-  const [state, setState] = createStore({ items: initialItems.map(copyTranscriptItem) });
+  const [state, setState] = createStore({
+    items: initialItems.map(copyTranscriptItem),
+    composerItemIndices: composerItemIndices(initialItems),
+  });
+  const [layoutRevision, setLayoutRevision] = createSignal(0);
   const indices = new Map<number, number>();
   const toolIndices = new Map<string, number>();
   const indexItem = (item: ChatTranscriptItem, index: number) => {
@@ -39,6 +54,18 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
     }
   };
   initialItems.forEach(indexItem);
+  const writeText = (index: number, update: (text: string) => string) => {
+    const item = state.items[index];
+    if (item.type !== "message" && item.type !== "thinking") return;
+    // The view tracks visibility at the tail itself. Earlier rows need an
+    // invalidation only when a text write makes the row appear or disappear.
+    const earlier = index < state.items.length - 1;
+    const wasEmpty = earlier && isEmptyTranscriptRow(item);
+    setState("items", index, produce((target) => {
+      if (target.type === "message" || target.type === "thinking") target.text = update(target.text);
+    }));
+    if (earlier && wasEmpty !== isEmptyTranscriptRow(item)) setLayoutRevision((revision) => revision + 1);
+  };
   return [
     () => state.items,
     (update) => {
@@ -56,11 +83,13 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
       next.forEach(indexItem);
       batch(() => {
         setState("items", reconcile(snapshots, { key: "id" }));
+        setState("composerItemIndices", composerItemIndices(next));
         next.forEach((item, index) => {
           if (item.type === "tool") setState("items", index, produce((row) => {
             if (row.type === "tool") row.result = item.result;
           }));
         });
+        setLayoutRevision((revision) => revision + 1);
       });
       return state.items;
     },
@@ -68,24 +97,21 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
       for (const [id, chunk] of chunks) {
         const index = indices.get(id);
         if (index === undefined || !chunk) continue;
-        setState("items", index, produce((item) => {
-          if (item.type === "message" || item.type === "thinking") item.text += chunk;
-        }));
+        writeText(index, (text) => text + chunk);
       }
     })),
-    (item) => untrack(() => {
+    (item) => untrack(() => batch(() => {
       const index = state.items.length;
       indexItem(item, index);
       // Append through the store path without copying or reconciling history.
       setState("items", index, copyTranscriptItem(item));
-    }),
-    (id, text) => untrack(() => {
+      if (isComposerItem(item)) setState("composerItemIndices", state.composerItemIndices.length, index);
+    })),
+    (id, text) => untrack(() => batch(() => {
       const index = indices.get(id);
       if (index === undefined) return;
-      setState("items", index, produce((item) => {
-        if (item.type === "message" || item.type === "thinking") item.text = text;
-      }));
-    }),
+      writeText(index, () => text);
+    })),
     (toolCallId, name, result) => untrack(() => {
       let index = toolCallId ? toolIndices.get(toolCallId) : undefined;
       if (index === undefined && name) {
@@ -116,6 +142,7 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
         if (item.type === "thinking") item.durationMs = durationMs;
       }));
     }),
+    { layoutRevision, composerItems: () => state.composerItemIndices.map((index) => state.items[index]) },
   ];
 }
 

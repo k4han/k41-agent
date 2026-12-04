@@ -447,3 +447,18 @@ export function toThreadTranscript(
 
   return items;
 }
+
+export function prependIndependentThreadPage(
+  page: ThreadMessagesPayload,
+  current: ThreadMessagesPayload,
+  currentItems: ThreadTranscriptItem[],
+): ThreadTranscriptItem[] | undefined {
+  const offset = page.next_before ?? 0;
+  if (page.thread_id !== current.thread_id || page.active_checkpoint_id !== current.active_checkpoint_id
+    || offset + page.messages.length !== current.next_before) return undefined;
+  // Tool calls, their results, and wakeup markers can change how the next
+  // page is projected. Normalize the combined history for those pages.
+  if (page.messages.some((message) => message.role === "tool" || message.tool_calls?.length
+    || message.source === "async_subagent")) return undefined;
+  return [...toThreadTranscript(page.messages, page.thread_id, offset), ...currentItems];
+}

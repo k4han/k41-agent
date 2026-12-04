@@ -161,7 +161,7 @@ try {
   await call('Runtime.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: base + '/chat?thread_id=failed-turn' });
-  await until(() => js(`document.querySelector('.chat-prompt-input')?.disabled === false`), 'loaded conversation');
+  await until(() => js(`document.querySelector('.chat-prompt-input')?.disabled === false && !!document.querySelector('.agent-model-picker-wrapper')`), 'loaded conversation and chat options');
   await js(`(() => {
     const input = document.querySelector('.chat-prompt-input');
     input.value = 'Finish the original task';

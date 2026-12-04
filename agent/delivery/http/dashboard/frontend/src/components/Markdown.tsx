@@ -39,6 +39,54 @@ interface MarkdownDomBlock {
 const DIAGRAM_FONT_FAMILY =
   'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const STREAM_MARKDOWN_LIMIT = 16_384;
+const STREAM_PREVIEW_BLOCK_SIZE = 4096;
+
+interface MarkdownStreamPreview {
+  element: HTMLDivElement;
+  tail: Text;
+}
+
+function appendPreviewBlock(element: HTMLDivElement): Text {
+  const block = document.createElement("div");
+  const text = document.createTextNode("");
+  block.append(text);
+  element.append(block);
+  return text;
+}
+
+function appendStreamPreview(preview: MarkdownStreamPreview, text: string) {
+  if (preview.tail.length + text.length <= STREAM_PREVIEW_BLOCK_SIZE) {
+    preview.tail.appendData(text);
+    return;
+  }
+
+  const source = preview.tail.data + text;
+  let start = 0;
+  while (source.length - start > STREAM_PREVIEW_BLOCK_SIZE) {
+    const block = source.slice(start, start + STREAM_PREVIEW_BLOCK_SIZE);
+    const minimum = STREAM_PREVIEW_BLOCK_SIZE / 2;
+    const newline = block.lastIndexOf("\n");
+    const space = block.lastIndexOf(" ");
+    let end = start + (newline >= minimum ? newline + 1 : space >= minimum ? space + 1 : block.length);
+    // Do not put the halves of a surrogate pair in separate layout blocks.
+    const lastCodeUnit = source.charCodeAt(end - 1);
+    if (lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) end -= 1;
+    preview.tail.data = source.slice(start, end);
+    preview.tail = appendPreviewBlock(preview.element);
+    start = end;
+  }
+  preview.tail.data = source.slice(start);
+}
+
+function copyStreamPreview(event: ClipboardEvent) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed || !event.clipboardData) return;
+  const range = selection.getRangeAt(0);
+  const preview = event.currentTarget as HTMLDivElement;
+  if (!preview.contains(range.startContainer) || !preview.contains(range.endContainer)) return;
+  event.clipboardData.setData("text/plain", range.cloneContents().textContent ?? "");
+  event.preventDefault();
+}
 
 // Static Lucide icon geometry (ISC license), without a reactive root per icon.
 const MARKDOWN_ICON_SHAPES = {
@@ -143,7 +191,7 @@ export function Markdown(props: {
   let blockStates: (MarkdownBlockState | undefined)[] = [];
   const [blockRows, setBlockRows] = createSignal<MarkdownBlockState[]>([]);
   const [streamPreview, setStreamPreview] = createSignal<HTMLDivElement>();
-  let previewText: Text | undefined;
+  let preview: MarkdownStreamPreview | undefined;
   let formattedSource = "";
   let previousSource = "";
   let previousThreadId = props.threadId;
@@ -876,7 +924,7 @@ export function Markdown(props: {
     untrack(() => batch(() => {
       const sameThread = threadId === previousThreadId;
       const keepsFormattedPrefix = sameThread && source.startsWith(formattedSource);
-      const extendsPreview = previewText && keepsFormattedPrefix && source.startsWith(previousSource);
+      const extendsPreview = preview && keepsFormattedPrefix && source.startsWith(previousSource);
       const parseLength = keepsFormattedPrefix
         ? renderBlocks.pendingLength() + source.length - formattedSource.length
         : source.length;
@@ -887,19 +935,19 @@ export function Markdown(props: {
           formattedSource = "";
           applyBlockUpdate(renderBlocks(""));
         }
-        if (!previewText) {
-          previewText = document.createTextNode(source.slice(formattedSource.length));
-          const element = document.createElement("div");
+        if (!preview || !extendsPreview) {
+          const element = preview?.element ?? document.createElement("div");
           element.className = "markdown-stream-preview";
-          element.append(previewText);
+          if (!preview) element.addEventListener("copy", copyStreamPreview);
+          element.replaceChildren();
+          preview = { element, tail: appendPreviewBlock(element) };
+          appendStreamPreview(preview, source.slice(formattedSource.length));
           setStreamPreview(element);
-        } else if (extendsPreview) {
-          previewText.appendData(source.slice(previousSource.length));
         } else {
-          previewText.data = source.slice(formattedSource.length);
+          appendStreamPreview(preview, source.slice(previousSource.length));
         }
       } else {
-        previewText = undefined;
+        preview = undefined;
         setStreamPreview(undefined);
         applyBlockUpdate(renderBlocks(rewriteGeneratedImagePaths(source, threadId)));
         formattedSource = source;

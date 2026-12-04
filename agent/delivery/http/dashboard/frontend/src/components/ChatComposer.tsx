@@ -69,7 +69,9 @@ export interface ChatComposerProps {
   reasoningEffortLevels: ReasoningEffort[];
   reasoningEffortDefault?: string | null;
   onReasoningEffortChange: (effort: ReasoningEffort) => void;
-  payload: AgentChatPayload;
+  payload: AgentChatPayload | undefined;
+  optionsError: string;
+  onRetryOptions: () => void;
   recursionLimitReached: boolean;
   currentTodos: Array<{ content: string; status: "pending" | "in_progress" | "completed" }> | null;
   todoProgress: TodoProgress;
@@ -283,6 +285,14 @@ export function ChatComposer(props: ChatComposerProps) {
           </div>
         </div>
       </Show>
+      <Show when={props.optionsError}>
+        {(error) => (
+          <div class="thread-banner thread-banner-error" role="alert">
+            <span>{error()}</span>
+            <button class="btn" type="button" onClick={props.onRetryOptions}>Retry</button>
+          </div>
+        )}
+      </Show>
       <ChatTodos
         todos={props.currentTodos}
         progress={props.todoProgress}
@@ -308,6 +318,7 @@ export function ChatComposer(props: ChatComposerProps) {
           <button
             class="chat-recursion-warning-btn"
             type="button"
+            disabled={!props.payload}
             onClick={props.onResume}
           >
             Continue running
@@ -560,35 +571,43 @@ export function ChatComposer(props: ChatComposerProps) {
               </Portal>
             </Show>
           </div>
-          <AgentModelPicker
-            hideModel={props.hideModelPicker}
-            acpOptions={props.acpOptions}
-            acpOptionValues={props.acpOptionValues}
-            onAcpOptionChange={props.onAcpOptionChange}
-            externalOptions={
-              <AcpSessionOptions
-                options={props.acpOptions ?? []}
-                values={props.acpOptionValues ?? {}}
-                onChange={(id, value) => props.onAcpOptionChange?.(id, value)}
+          <Show when={props.payload} fallback={
+            <Show when={!props.optionsError}>
+              <span class="hint" role="status">Loading chat options...</span>
+            </Show>
+          }>
+            {(payload) => (
+              <AgentModelPicker
+                hideModel={props.hideModelPicker}
+                acpOptions={props.acpOptions}
+                acpOptionValues={props.acpOptionValues}
+                onAcpOptionChange={props.onAcpOptionChange}
+                externalOptions={
+                  <AcpSessionOptions
+                    options={props.acpOptions ?? []}
+                    values={props.acpOptionValues ?? {}}
+                    onChange={(id, value) => props.onAcpOptionChange?.(id, value)}
+                    disabled={props.composerDisabled}
+                  />
+                }
+                agentName={props.agentName}
+                agents={props.agents}
+                onAgentChange={props.onAgentChange}
+                provider={props.provider}
+                model={props.model}
+                onProviderModelChange={props.onProviderModelChange}
+                catalogs={payload().model_catalogs}
+                providerNames={payload().provider_names}
+                defaultProvider={payload().default_provider}
+                defaultModel={payload().default_model}
+                reasoningEffort={props.reasoningEffort}
+                reasoningEffortLevels={props.reasoningEffortLevels}
+                reasoningEffortDefault={props.reasoningEffortDefault}
+                onReasoningEffortChange={props.onReasoningEffortChange}
                 disabled={props.composerDisabled}
               />
-            }
-            agentName={props.agentName}
-            agents={props.agents}
-            onAgentChange={props.onAgentChange}
-            provider={props.provider}
-            model={props.model}
-            onProviderModelChange={props.onProviderModelChange}
-            catalogs={props.payload.model_catalogs}
-            providerNames={props.payload.provider_names}
-            defaultProvider={props.payload.default_provider}
-            defaultModel={props.payload.default_model}
-            reasoningEffort={props.reasoningEffort}
-            reasoningEffortLevels={props.reasoningEffortLevels}
-            reasoningEffortDefault={props.reasoningEffortDefault}
-            onReasoningEffortChange={props.onReasoningEffortChange}
-            disabled={props.composerDisabled}
-          />
+            )}
+          </Show>
           <Show when={!awaitingToolApproval()}>
             <span class="agent-model-divider" aria-hidden="true" />
             {permissionPicker()}

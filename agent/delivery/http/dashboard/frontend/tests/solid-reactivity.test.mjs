@@ -18,6 +18,7 @@ function loadModule(path, dependencies = {}, globals = {}) {
       if (name === 'solid-js') return solid;
       if (name === 'solid-js/store') return store;
       if (name === '@/lib/toolCallStatus') return toolCallStatus;
+      if (name === '@/lib/transcriptActivity') return transcriptActivity;
       assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
       return dependencies[name];
     },
@@ -28,6 +29,9 @@ function loadModule(path, dependencies = {}, globals = {}) {
 }
 
 const toolCallStatus = loadModule('../src/lib/toolCallStatus.ts');
+const transcriptActivity = loadModule('../src/lib/transcriptActivity.ts', {
+  '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
+});
 
 function mount(t, callback) {
   let dispose;
@@ -302,12 +306,7 @@ test('ACP conversation choices stay isolated by card and runtime when storage is
 });
 
 function loadActivityView() {
-  const activity = loadModule('../src/lib/transcriptActivity.ts', {
-    '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
-  });
-  return loadModule('../src/lib/useTranscriptActivityView.ts', {
-    '@/lib/transcriptActivity': activity,
-  }).useTranscriptActivityView;
+  return loadModule('../src/lib/useTranscriptActivityView.ts').useTranscriptActivityView;
 }
 
 test('streamed text does not rebuild activity entries in a long transcript', t => {
@@ -319,9 +318,9 @@ test('streamed text does not rebuild activity entries in a long transcript', t =
     const history = Array.from({ length: 1000 }, (_, index) => ({
       id: index, type: 'message', role: 'assistant', text: 'history',
     }));
-    const [items, , appendChunks, appendItem, replaceMessage] = createTranscriptItems(history);
+    const [items, , appendChunks, appendItem, replaceMessage, , , metadata] = createTranscriptItems(history);
     const [streaming, setStreaming] = solid.createSignal(true);
-    const view = useTranscriptActivityView(items, streaming);
+    const { layout: view, liveKey } = useTranscriptActivityView(items, streaming, metadata.layoutRevision);
     let builds = 0;
     solid.createComputed(() => { view(); builds++; });
     const firstView = view();
@@ -331,21 +330,24 @@ test('streamed text does not rebuild activity entries in a long transcript', t =
     assert.equal(view().entries.get('item-999').item.text, 'history' + 'delta'.repeat(100));
 
     appendItem({ id: 1000, type: 'tool', name: 'read', result: null });
-    assert.equal(view().liveKey, 'activity-1000');
+    assert.equal(view().entries.get('item-0'), firstView.entries.get('item-0'));
+    assert.equal(liveKey(), 'activity-1000');
     appendItem({ id: 1001, type: 'message', role: 'assistant', text: '' });
-    assert.equal(view().liveKey, 'activity-1000');
+    assert.equal(liveKey(), 'activity-1000');
     appendChunks(new Map([[1001, '   ']]));
     assert.equal(view().keys.at(-1), 'activity-1000');
     appendChunks(new Map([[1001, 'answer']]));
     assert.equal(view().keys.at(-1), 'item-1001');
-    assert.equal(view().liveKey, null);
+    assert.equal(liveKey(), null);
     const visibleView = view();
     appendChunks(new Map([[1001, ' more']]));
     assert.equal(view(), visibleView);
     replaceMessage(1001, '');
-    assert.equal(view().liveKey, 'activity-1000');
+    assert.equal(liveKey(), 'activity-1000');
+    const lastLayout = view();
     setStreaming(false);
-    assert.equal(view().liveKey, null);
+    assert.equal(liveKey(), null);
+    assert.equal(view(), lastLayout);
   });
 });
 
@@ -355,11 +357,11 @@ test('activity classification tracks attachments, replacements, and rich tool bo
   });
   const useTranscriptActivityView = loadActivityView();
   mount(t, () => {
-    const [items, setItems] = createTranscriptItems([
+    const [items, setItems, , , , , , metadata] = createTranscriptItems([
       { id: 1, type: 'tool', name: 'read', result: null },
       { id: 2, type: 'message', role: 'assistant', text: '' },
     ]);
-    const view = useTranscriptActivityView(items, () => false);
+    const { layout: view } = useTranscriptActivityView(items, () => false, metadata.layoutRevision);
     assert.equal(view().keys.join(','), 'activity-1');
     setItems(current => current.map(item => item.id === 2 ? { ...item, attachments: [{ kind: 'image' }] } : item));
     assert.equal(view().keys.join(','), 'activity-1,item-2');
@@ -367,6 +369,36 @@ test('activity classification tracks attachments, replacements, and rich tool bo
     assert.equal(view().keys.join(','), 'item-1,item-2');
     setItems([]);
     assert.equal(view().keys.length, 0);
+  });
+});
+
+test('an earlier placeholder becoming visible splits the group at its original position', t => {
+  const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
+    '@/lib/utils': loadModule('../src/lib/utils.ts'),
+  });
+  const useTranscriptActivityView = loadActivityView();
+  mount(t, () => {
+    const [items, setItems, appendChunks, appendItem, replaceMessage, , , metadata] = createTranscriptItems([
+      { id: 1, type: 'tool', name: 'read' },
+      { id: 2, type: 'message', role: 'assistant', text: '' },
+    ]);
+    const { layout, liveKey } = useTranscriptActivityView(items, () => true, metadata.layoutRevision);
+    const originalKeys = layout().keys;
+    appendItem({ id: 3, type: 'tool', name: 'grep' });
+    assert.equal(layout().keys, originalKeys);
+    assert.deepEqual(layout().entries.get('activity-1').items.map(item => item.id), [1, 3]);
+    appendChunks(new Map([[2, 'Progress']]));
+    assert.deepEqual(layout().keys, ['activity-1', 'item-2', 'activity-3']);
+    assert.equal(liveKey(), 'activity-3');
+    solid.batch(() => {
+      replaceMessage(2, '');
+      appendItem({ id: 4, type: 'user_input_request', status: 'pending' });
+    });
+    assert.deepEqual(layout().keys, ['activity-1', 'item-4']);
+    assert.deepEqual(metadata.composerItems().map(item => item.id), [4]);
+    setItems(current => [current[3], current[0]]);
+    assert.deepEqual(layout().keys, ['item-4', 'activity-1']);
+    assert.deepEqual(metadata.composerItems().map(item => item.id), [4]);
   });
 });
 
@@ -592,17 +624,15 @@ test('tool completion updates waiting state without rebuilding groups or rematch
   const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
     '@/lib/utils': loadModule('../src/lib/utils.ts'),
   });
-  const { isTranscriptWaitingForModel } = loadModule('../src/lib/transcriptActivity.ts', {
-    '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
-  });
+  const { isTranscriptWaitingForModel } = transcriptActivity;
   const useTranscriptActivityView = loadActivityView();
   mount(t, () => {
-    const [items, , , appendItem, , setToolResult] = createTranscriptItems([
+    const [items, , , appendItem, , setToolResult, , metadata] = createTranscriptItems([
       { id: 1, type: 'tool', name: 'read', tool_call_id: 'first', result: null },
       { id: 2, type: 'tool', name: 'read', tool_call_id: 'second', result: null },
     ]);
     const [streaming, setStreaming] = solid.createSignal(true);
-    const view = useTranscriptActivityView(items, streaming);
+    const { layout: view, liveKey } = useTranscriptActivityView(items, streaming, metadata.layoutRevision);
     const waiting = solid.createMemo(() => isTranscriptWaitingForModel(items(), streaming()));
     const pendingTool = solid.createMemo(() => view().entries.get('activity-1').items
       .find(item => !toolCallStatus.hasToolCallResult(item)));
@@ -622,7 +652,7 @@ test('tool completion updates waiting state without rebuilding groups or rematch
     assert.equal(view(), groupView);
     appendItem({ id: 3, type: 'tool', name: 'read', tool_call_id: 'third', result: null });
     assert.equal(waiting(), false);
-    assert.equal(view().liveKey, 'activity-1');
+    assert.equal(liveKey(), 'activity-1');
     assert.equal(items()[0], firstRow);
     setToolResult('third', 'read', undefined);
     assert.equal(waiting(), true);

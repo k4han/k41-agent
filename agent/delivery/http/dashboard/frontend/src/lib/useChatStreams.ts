@@ -60,6 +60,8 @@ export function useChatStreams(params: UseChatStreamsParams) {
   const items = () => {
     return currentStream()?.items[0]() || localItems();
   };
+  const layoutRevision = () => (currentStream()?.items ?? localTranscript)[7].layoutRevision();
+  const composerItems = () => (currentStream()?.items ?? localTranscript)[7].composerItems();
 
   const setItems = (v: ItemsUpdater, targetThreadId?: string) => {
     transcriptFor(targetThreadId)?.[1](v);
@@ -409,6 +411,8 @@ export function useChatStreams(params: UseChatStreamsParams) {
 
   return {
     items,
+    layoutRevision,
+    composerItems,
     setItems,
     streaming,
     setStreaming,

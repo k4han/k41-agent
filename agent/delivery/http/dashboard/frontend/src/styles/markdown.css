@@ -18,6 +18,10 @@
   overflow-wrap: anywhere;
 }
 
+.markdown-stream-preview > div {
+  contain: layout;
+}
+
 .message-markdown p {
   margin: 0 0 10px;
 }

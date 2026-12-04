@@ -58,9 +58,12 @@ let pendingQueueResponse;
 let queueEditConflicts = 0;
 let delayedHistory;
 let holdHistory = false;
+let holdProviderOptions = false;
+let delayedProviderOptions;
 let holdActionsFor;
 let delayedActions;
 const deferredActionRequests = [];
+const pagedHistoryStarts = [];
 let workspaceResolution;
 let holdSessions = false;
 const delayedSessions = [];
@@ -206,6 +209,14 @@ const server = http.createServer(async (req, res) => {
         else res.end(JSON.stringify(payload));
         return;
       }
+      if (thread.thread_id === 'paged' && view === 'messages') {
+        const end = Number(url.searchParams.get('before') ?? thread.messages.length);
+        const start = Math.max(0, end - 60);
+        pagedHistoryStarts.push(start);
+        res.end(JSON.stringify({ ...thread, messages: thread.messages.slice(start, end),
+          has_more: start > 0, next_before: start || null }));
+        return;
+      }
       const payload = view === 'messages' ? {
         ...thread, messages: thread.messages.map(({ message_index, source_checkpoint_id, parent_checkpoint_id, branch, ...message }) => message),
       } : thread;
@@ -218,6 +229,8 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ threads: Object.values(history) }));
     } else if (url.pathname === '/dashboard-api/nav-projects') {
       res.end(JSON.stringify({ projects: [{ key: 'no-workspace', label: 'No workspace', threads: Object.values(history).slice(0, 4) }], has_more: false, next_cursor: null }));
+    } else if (holdProviderOptions && url.pathname === '/dashboard-api/agents/providers') {
+      delayedProviderOptions = res;
     } else {
       res.end(JSON.stringify(fixtures[url.pathname] || { sessions: [], threads: [], tools: [] }));
     }
@@ -286,7 +299,7 @@ try {
   const model = () => js('document.querySelector(".agent-model-badge-model")?.textContent');
   const threadRunning = id => js(`document.querySelector(${JSON.stringify(`a[href="/c/${id}"]`)})?.closest('.nav-history-item').classList.contains('running')`);
   const effort = () => js('document.querySelector(".agent-model-badge-effort")?.textContent');
-  const loaded = () => until(() => js('document.querySelector(".chat-prompt-input")?.disabled === false'), 'conversation loaded');
+  const loaded = () => until(() => js('document.querySelector(".chat-prompt-input")?.disabled === false && !!document.querySelector(".agent-model-picker-wrapper")'), 'conversation and chat options loaded');
   const completed = () => until(() => js('!!document.querySelector(".chat-composer-send") && document.querySelector(".chat-prompt-input")?.disabled === false'), 'response completed');
   const send = async message => {
     const count = sentMessages.length;
@@ -342,8 +355,33 @@ try {
 
   await call('Page.enable');
   await call('Runtime.enable');
+  holdProviderOptions = true;
   await call('Page.navigate', { url: base + '/c/legacy' });
+  await until(() => delayedProviderOptions && js(`document.querySelector('.transcript .message.user')?.textContent.includes('first original prompt')`), 'history before provider options');
+  const sendCountBeforeOptions = sentMessages.length;
+  assert.equal(await js(`(() => {
+    window.historyBeforeOptions = document.querySelector('.transcript .message.user');
+    const input = document.querySelector('.chat-prompt-input');
+    input.value = 'Draft while loading';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return document.querySelector('.chat-composer-send')?.disabled;
+  })()`), true, 'sending stays disabled while chat options load');
+  assert.equal(sentMessages.length, sendCountBeforeOptions);
+  delayedProviderOptions.statusCode = 503;
+  delayedProviderOptions.end(JSON.stringify({ detail: 'Chat options are temporarily unavailable.' }));
+  delayedProviderOptions = undefined;
+  const retryOptions = 'document.querySelector(".chat-composer .thread-banner-error button")';
+  await until(() => js(`!!${retryOptions}`), 'chat options retry');
+  assert.equal(await js('window.historyBeforeOptions === document.querySelector(".transcript .message.user")'), true);
+  await js(`${retryOptions}.click()`);
+  await until(() => delayedProviderOptions, 'provider options retry request');
+  holdProviderOptions = false;
+  delayedProviderOptions.end(JSON.stringify(fixtures['/dashboard-api/agents/providers']));
+  delayedProviderOptions = undefined;
   await loaded();
+  assert.equal(await js('window.historyBeforeOptions === document.querySelector(".transcript .message.user")'), true);
+  assert.equal(await js('document.querySelector(".chat-prompt-input").value'), 'Draft while loading');
   assert.equal(await model(), 'model-a', 'an omitted model inherits the agent model before provider defaults');
   assert.equal(await effort(), 'Low', 'effort defaults belong to the effective agent model');
   assert.equal(await js('document.querySelector(".cw-tokens-value").textContent.includes("/ 64K tokens")'), true, 'context capacity belongs to the effective agent model');
@@ -1004,13 +1042,39 @@ try {
   await until(() => js(`!!${editPrompt}`), 'retry populates actions');
   assert.equal(await js('savedPrompt === document.querySelector(".transcript .message.user")'), true);
 
+  history.paged = { ...history.first, thread_id: 'paged', active_checkpoint_id: 'paged-checkpoint',
+    messages: Array.from({ length: 120 }, (_, index) => ({
+      id: 'paged-' + index, role: 'user', content: 'Paged message ' + index,
+    })) };
+  await navigate('/c/paged');
+  await until(() => js('document.querySelector(".transcript").scrollTop > 100'), 'latest page is scrolled to the bottom');
+  await js('document.querySelector(".transcript").scrollTop = 32');
+  await until(() => js(`Array.from(document.querySelectorAll('.message.user')).some(row => row.textContent.trim() === 'Paged message 60')`), 'first row of the latest page');
+  await js(`(() => {
+    const transcript = document.querySelector('.transcript');
+    const row = Array.from(transcript.querySelectorAll('.message.user')).find(row => row.textContent.trim() === 'Paged message 60');
+    transcript.scrollTop = 0;
+    window.pagedAnchorId = row.dataset.transcriptItemId;
+    window.pagedAnchorOffset = row.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
+    transcript.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+  })()`);
+  await until(() => pagedHistoryStarts.includes(0), 'fetch the previous page');
+  await until(() => js(`(() => {
+    const transcript = document.querySelector('.transcript');
+    const row = transcript.querySelector('[data-transcript-item-id="' + window.pagedAnchorId + '"]');
+    return transcript.scrollTop > 100 && row && Math.abs(
+      row.getBoundingClientRect().top - transcript.getBoundingClientRect().top - window.pagedAnchorOffset
+    ) < 4;
+  })()`), 'prepend preserves the reading position and ID');
+  assert.deepEqual(pagedHistoryStarts, [60, 0]);
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: chat switching, model preferences, branching, OpenCode options, message queue actions through a reload, live scheduler output, and live background task output.');
+  console.log('PASS: chat history loads before chat options and preserves position when paginated. Chat switching, model preferences, branching, OpenCode options, queued messages and live task output work.');
 } finally {
   pendingQueueResponse?.end();
   for (const response of responses.values()) response.end();
   workspaceResolution?.end();
   delayedHistory?.res.end();
+  delayedProviderOptions?.end();
   delayedActions?.res.end();
   for (const response of delayedSessions) response.end();
   for (const fork of pendingForks) fork.res.end();
