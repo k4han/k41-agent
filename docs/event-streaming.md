@@ -35,6 +35,10 @@ boundaries, live tool arguments, execution status, output deltas, and delegation
 scopes. Display text and tool results from these normalized application updates; native
 message events provide invocation identity and live tool arguments.
 
+During model backoff, the `model_retry` application event reports `retry`,
+`max_retries`, `delay_seconds` and `reason`. The dashboard shows the retry
+status until the model emits output or the run ends.
+
 Reconnect with `{"thread_id": "..."}` to replay from the beginning. To continue
 an existing transcript, supply both `run_id` and `after_seq`; only events with
 greater sequence numbers are returned. A replaced run returns `409 run_replaced`.

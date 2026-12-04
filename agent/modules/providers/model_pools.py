@@ -12,6 +12,9 @@ from threading import RLock
 from typing import Any, TypeVar
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import BaseMessage
+from langchain_core.runnables import Runnable, RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agent.modules.providers.models import ModelOption, ProviderModelCatalog, ResolvedChatModel
@@ -20,7 +23,10 @@ from agent.modules.providers.pool_errors import PoolFailure, classify_pool_failu
 POOL_PROVIDER = "@pool"
 POOL_PREFIX = "llm.model_pools."
 POOL_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+_DEFAULT_MODEL_RETRIES = 2
+_MAX_MODEL_RETRY_DELAY = 10.0
 T = TypeVar("T")
+ModelRetryCallback = Callable[[int, int, float, str], None]
 logger = logging.getLogger(__name__)
 
 
@@ -75,7 +81,7 @@ class ModelPoolConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     members: tuple[PoolMember, ...] = Field(min_length=1)
-    retry_count: int = Field(default=2, ge=0, le=5, strict=True)
+    retry_count: int = Field(default=_DEFAULT_MODEL_RETRIES, ge=0, le=5, strict=True)
     cooldown_seconds: int = Field(default=60, gt=0, strict=True)
     quota_cooldown_seconds: int = Field(default=3600, gt=0, strict=True)
 
@@ -146,28 +152,82 @@ class OutputGuard(BaseCallbackHandler):
         ):
             self.started = True
 
+    def on_stream_event(self, event: dict[str, Any], **kwargs: Any) -> None:
+        if self.started:
+            return
+        if event["event"] == "content-block-delta":
+            delta = event["delta"]
+            self.started = any(delta.get(key) for key in ("text", "reasoning", "args", "data", "fields"))
+        elif event["event"] in ("content-block-start", "content-block-finish"):
+            self.started = _has_stream_output([event["content"]])
+
 
 _attempt_context: ContextVar[tuple[str, OutputGuard] | None] = ContextVar("model_pool_attempt", default=None)
 
 
-def pool_call_config(config: dict | None) -> dict:
-    """Attach pool identity and output observation to each physical model call."""
-    current = _attempt_context.get()
-    result = dict(config or {})
-    if current is None:
-        return result
-    name, guard = current
+def _with_output_guard(config: RunnableConfig | None, guard: OutputGuard) -> RunnableConfig:
+    result = (config or {}).copy()
     callbacks = result.get("callbacks")
     if callbacks is not None and hasattr(callbacks, "add_handler"):
         callbacks = callbacks.copy()
         callbacks.add_handler(guard, inherit=True)
     elif isinstance(callbacks, BaseCallbackHandler):
-        callbacks = [callbacks, guard]
+        callbacks = [guard, callbacks]
     else:
-        callbacks = [*(callbacks or []), guard]
+        callbacks = [guard, *(callbacks or [])]
     result["callbacks"] = callbacks
+    return result
+
+
+def pool_call_config(config: dict | None) -> dict:
+    """Attach pool identity and output observation to each physical model call."""
+    current = _attempt_context.get()
+    if current is None:
+        return dict(config or {})
+    name, guard = current
+    result = _with_output_guard(config, guard)
     result["metadata"] = {**result.get("metadata", {}), "pool_name": name}
     return result
+
+
+def _retry_delay(failure: PoolFailure, retry: int) -> float | None:
+    if not failure.retryable:
+        return None
+    delay = failure.retry_after
+    if delay is None:
+        return min(float(2 ** retry), _MAX_MODEL_RETRY_DELAY)
+    return delay if delay <= _MAX_MODEL_RETRY_DELAY else None
+
+
+async def invoke_chat_model(
+    model: Runnable[LanguageModelInput, BaseMessage],
+    messages: list[BaseMessage],
+    *,
+    config: RunnableConfig,
+    on_retry: ModelRetryCallback | None = None,
+) -> BaseMessage:
+    """Retry direct model invocations before they produce stream output."""
+    if _attempt_context.get() is not None:
+        return await model.ainvoke(messages, config=config)
+
+    guard = OutputGuard()
+    config = _with_output_guard(config, guard)
+    for retry in range(_DEFAULT_MODEL_RETRIES):
+        try:
+            return await model.ainvoke(messages, config=config)
+        except Exception as exc:
+            if guard.started:
+                raise
+            failure = classify_pool_failure(exc)
+            delay = _retry_delay(failure, retry) if failure is not None else None
+            if delay is None:
+                raise
+            logger.warning("Retrying model call in %.2fs after %s (retry %d/%d)",
+                           delay, failure.code, retry + 1, _DEFAULT_MODEL_RETRIES)
+            if on_retry is not None:
+                on_retry(retry + 1, _DEFAULT_MODEL_RETRIES, delay, failure.code)
+        await asyncio.sleep(delay)
+    return await model.ainvoke(messages, config=config)
 
 
 def should_propagate_pool_error(exc: Exception) -> bool:
@@ -262,7 +322,7 @@ class ModelPoolService:
             return result
 
     async def execute(self, name: str, attempt: Callable[[ResolvedChatModel], Awaitable[T]],
-                      *, temperature: float | None = None) -> T:
+                      *, temperature: float | None = None, on_retry: ModelRetryCallback | None = None) -> T:
         pool = self.get(name)
         for member in pool.members:
             if not self._enabled(member):
@@ -296,9 +356,13 @@ class ModelPoolService:
                             from agent.modules.notifications import report_provider_limit
 
                             await report_provider_limit(exc)
-                        delay = failure.retry_after if failure.retry_after is not None else float(min(2 ** retry, 10))
-                        if not guard.started and failure.retryable and retry < pool.retry_count and delay <= 10:
-                            await self._sleep(max(0, delay))
+                        delay = _retry_delay(failure, retry)
+                        if not guard.started and retry < pool.retry_count and delay is not None:
+                            logger.warning("Retrying model pool %s member %s/%s in %.2fs after %s (retry %d/%d)",
+                                           *key, delay, failure.code, retry + 1, pool.retry_count)
+                            if on_retry is not None:
+                                on_retry(retry + 1, pool.retry_count, delay, failure.code)
+                            await self._sleep(delay)
                             continue
                         self._fail(key, state, failure, pool)
                         if guard.started:
@@ -357,11 +421,18 @@ def get_model_pool_service(container: Any = None) -> ModelPoolService:
     return require_active_container(container).model_pool_service
 
 
-async def execute_model_call(resolved: ResolvedChatModel, attempt: Callable[[ResolvedChatModel], Awaitable[T]]) -> T:
+async def execute_model_call(
+    resolved: ResolvedChatModel,
+    attempt: Callable[[ResolvedChatModel], Awaitable[T]],
+    *,
+    on_retry: ModelRetryCallback | None = None,
+) -> T:
     """Rebuild the complete call for each pool member; direct calls keep their behavior."""
     name = getattr(resolved, "pool_name", None)
     if name:
-        return await get_model_pool_service().execute(name, attempt, temperature=getattr(resolved, "pool_temperature", None))
+        return await get_model_pool_service().execute(
+            name, attempt, temperature=getattr(resolved, "pool_temperature", None), on_retry=on_retry,
+        )
     # Auxiliary direct calls (for example compaction) are independent of the
     # outer pool attempt and must not mark its output guard or usage identity.
     token = _attempt_context.set(None)

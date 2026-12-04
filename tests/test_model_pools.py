@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -117,6 +118,7 @@ def test_pool_catalog_uses_member_context_overrides(pool_setup):
 async def test_priority_retry_cooldown_and_recovery(pool_setup):
     setup = pool_setup
     calls = []
+    retries = []
 
     async def attempt(model):
         calls.append(model.provider_name)
@@ -124,9 +126,14 @@ async def test_priority_retry_cooldown_and_recovery(pool_setup):
             raise api_error()
         return model.model_name
 
-    assert await setup.service.execute("small", attempt) == "second"
+    def on_retry(retry, max_retries, delay, reason):
+        assert len(retries) == len(setup.sleeps)
+        retries.append((retry, max_retries, delay, reason))
+
+    assert await setup.service.execute("small", attempt, on_retry=on_retry) == "second"
     assert calls == ["a", "a", "a", "b"]
     assert setup.sleeps == [1, 2]
+    assert retries == [(1, 2, 1, "rate_limit"), (2, 2, 2, "rate_limit")]
     calls.clear()
     assert await setup.service.execute("small", attempt) == "second"
     assert calls == ["b"]
@@ -170,6 +177,47 @@ async def test_nested_direct_auxiliary_call_does_not_inherit_pool_guard(pool_set
         return "ok"
 
     assert await pool_setup.service.execute("small", attempt) == "ok"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, code, headers, delays", [
+    (503, "server_error", {}, [1, 2]),
+    (503, "server_error", {"x-should-retry": "false"}, []),
+    (429, "rate_limit_exceeded", {"retry-after-ms": "750"}, [0.75, 0.75]),
+    (429, "rate_limit_exceeded", {"retry-after": "11"}, []),
+    (429, "insufficient_quota", {}, []),
+    (401, "invalid_api_key", {}, []),
+])
+async def test_direct_retry_preserves_the_terminal_error(monkeypatch, status, code, headers, delays):
+    from agent.modules.providers import model_pools
+
+    error = api_error(status, code)
+    error.response.headers.update(headers)
+    model = SimpleNamespace(ainvoke=AsyncMock(side_effect=error))
+    sleep = AsyncMock()
+    monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        await model_pools.invoke_chat_model(model, [], config={})
+
+    assert raised.value is error
+    assert model.ainvoke.await_count == len(delays) + 1
+    assert [args.args[0] for args in sleep.await_args_list] == delays
+
+
+@pytest.mark.asyncio
+async def test_cancelling_direct_retry_backoff_skips_the_next_call(monkeypatch):
+    from agent.modules.providers import model_pools
+
+    model = SimpleNamespace(ainvoke=AsyncMock(side_effect=ConnectionError))
+    sleep = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+
+    with pytest.raises(asyncio.CancelledError):
+        await model_pools.invoke_chat_model(model, [], config={})
+
+    model.ainvoke.assert_awaited_once()
+    sleep.assert_awaited_once_with(1)
 
 
 @pytest.mark.asyncio
@@ -419,11 +467,13 @@ def test_pool_effort_validation():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("partial", [False, True])
-async def test_real_langgraph_stream_preserves_output_boundary_and_actual_usage(pool_setup, monkeypatch, partial):
+@pytest.mark.parametrize("protocol", [False, True], ids=["legacy-stream", "protocol-stream"])
+async def test_real_langgraph_stream_preserves_output_boundary_and_actual_usage(pool_setup, monkeypatch, partial, protocol):
     from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage, HumanMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
     from langgraph.graph import MessagesState, StateGraph, START, END
+    from agent.modules.agent_runtime.protocol import stream_graph
     from agent.modules.providers import get_resolved_chat_model, execute_model_call
     from agent.modules.providers.repository import ConfigProviderRepository
     from agent.modules.providers.service import ProviderService
@@ -488,7 +538,12 @@ async def test_real_langgraph_stream_preserves_output_boundary_and_actual_usage(
         output = []
 
         async def consume():
-            async for chunk, metadata in graph.astream({"messages": [HumanMessage(content="hi")]}, stream_mode="messages"):
+            state = {"messages": [HumanMessage(content="hi")]}
+            events = (
+                stream_graph(graph, state, config={}, stream_mode=["messages"])
+                if protocol else graph.astream(state, stream_mode=["messages"])
+            )
+            async for _, (chunk, _) in events:
                 output.append(chunk.content)
 
         if partial:

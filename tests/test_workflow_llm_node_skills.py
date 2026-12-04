@@ -25,7 +25,7 @@ class _FakeChatModel:
 
 
 def _fake_chat_model_factory(captured: dict):
-    def _factory(model: str | None = None, *, provider_name: str | None = None):
+    def _factory(model: str | None = None, *, provider_name: str | None = None, disable_retries: bool = False):
         captured["provider"] = provider_name
         captured["model"] = model
         return SimpleNamespace(

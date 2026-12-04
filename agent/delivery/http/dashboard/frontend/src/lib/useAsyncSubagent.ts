@@ -4,7 +4,7 @@ import type { SubagentActivity, TranscriptItem, TranscriptTool } from "@/compone
 import { apiFetch, fetchWithCsrf } from "@/lib/api";
 import { asyncTaskPath, liveAsyncTask, mergeAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
 import { readNDJSONStream, mergeToolActivity, type AssistantIdRef, type StreamCallbacks } from "@/lib/chatStreamHandler";
-import { handleProtocolEvent } from "@/lib/protocolStreamHandler";
+import { clearProtocolRetries, handleProtocolEvent } from "@/lib/protocolStreamHandler";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { SSE_RECONNECT_DELAY_MS } from "@/lib/uiConstants";
 
@@ -93,10 +93,12 @@ export function useAsyncSubagent(activity: Accessor<SubagentActivity>, opened: A
   createEffect(on(streamIdentity, () => {
     if (!opened() || !enabled() || currentTask()?.status !== "running") return;
     const controller = new AbortController();
+    const thread = { id: currentTask()!.thread_id, message: "" };
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     onCleanup(() => {
       controller.abort();
       if (retryTimer !== undefined) clearTimeout(retryTimer);
+      if (currentTask()?.status !== "running") clearProtocolRetries(refs, thread.id);
     });
     const patch = (id: number, change: (item: TranscriptItem & { id: number }) => TranscriptItem & { id: number }) => {
       setLiveItems((items) => items.map((item) => item.id === id ? change(item) : item));
@@ -113,7 +115,6 @@ export function useAsyncSubagent(activity: Accessor<SubagentActivity>, opened: A
       updateToolActivity: toolPatch, updatePlanReviewResult: () => {}, updateUserInputRequestResult: () => {},
       setRecursionLimitReached: () => {}, onThreadCreated: () => {},
     };
-    const thread = { id: currentTask()!.thread_id, message: "" };
     const connect = async () => {
       try {
         const response = await fetchWithCsrf("/v2/api/chat/events/reconnect", {
@@ -124,6 +125,7 @@ export function useAsyncSubagent(activity: Accessor<SubagentActivity>, opened: A
           if (controller.signal.aborted) return;
           const runId = String(event.event_id || "").split(":")[0];
           if (runId && streamRunId !== runId) {
+            clearProtocolRetries(refs, thread.id);
             streamRunId = runId;
             refs = { id: null };
             streamed = { received: false };

@@ -1,4 +1,4 @@
-"""Normalize structured provider errors for model pool availability decisions."""
+"""Normalize structured provider errors for retries and model availability."""
 
 from __future__ import annotations
 
@@ -12,6 +12,15 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
+from langchain_core.exceptions import ModelAPIError
+
+_NETWORK_ERRORS = (ConnectionError, httpx.NetworkError, httpx.RemoteProtocolError, httpx.ProxyError)
+try:
+    import httpx2
+except ImportError:
+    pass
+else:
+    _NETWORK_ERRORS += (httpx2.NetworkError, httpx2.RemoteProtocolError, httpx2.ProxyError)
 
 
 @dataclass(frozen=True)
@@ -93,7 +102,10 @@ def classify_pool_failure(error: BaseException) -> PoolFailure | None:
         headers = getattr(response, "headers", None) or getattr(current, "headers", {}) or {}
         headers = {str(k).lower(): v for k, v in headers.items()}
         now = time.time()
-        retry_after = _duration(headers.get("retry-after"), now=now)
+        retry_after_ms = _duration(headers.get("retry-after-ms"), now=now)
+        retry_after = (
+            retry_after_ms / 1000 if retry_after_ms is not None else _duration(headers.get("retry-after"), now=now)
+        )
         if retry_after is None:
             reset = payload.get("resets_at") or payload.get("reset_at") or body.get("resets_at")
             if reset is not None:
@@ -123,17 +135,21 @@ def classify_pool_failure(error: BaseException) -> PoolFailure | None:
         if "model_not_found" in codes or status == 404 and ("notfound" in name or "model" in str(payload.get("message", "")).lower()):
             return PoolFailure("model_not_found", retry_after=retry_after)
         if "invalid_request_error" in codes and not (
-            status in (408, 429, 504) or status is not None and status >= 500
+            status in (408, 409, 429, 504) or status is not None and status >= 500
             or codes & {"resource_exhausted", "rate_limit_exceeded", "rate_limit_error", "server_error", "internal_server_error", "overloaded_error"}
         ):
             return None
+        retryable = headers.get("x-should-retry") != "false"
         if status == 429 or "ratelimit" in name or codes & {"resource_exhausted", "rate_limit_exceeded", "rate_limit_error"}:
-            return PoolFailure("rate_limit", True, retry_after)
+            return PoolFailure("rate_limit", retryable, retry_after)
         if isinstance(current, TimeoutError) or status in (408, 504) or "timeout" in name:
-            return PoolFailure("timeout", True, retry_after)
-        if isinstance(current, (ConnectionError, httpx.NetworkError, httpx.RemoteProtocolError, httpx.ProxyError)) or "connection" in name:
-            return PoolFailure("connection", True, retry_after)
-        if status is not None and 500 <= status < 600 or codes & {"server_error", "internal_server_error", "overloaded_error"}:
-            return PoolFailure("upstream", True, retry_after)
+            return PoolFailure("timeout", retryable, retry_after)
+        if isinstance(current, _NETWORK_ERRORS) or "connection" in name:
+            return PoolFailure("connection", retryable, retry_after)
+        if (
+            isinstance(current, ModelAPIError) or status == 409 or status is not None and 500 <= status < 600
+            or codes & {"server_error", "internal_server_error", "overloaded_error"}
+        ):
+            return PoolFailure("upstream", retryable, retry_after)
         current = current.__cause__ or current.__context__
     return None

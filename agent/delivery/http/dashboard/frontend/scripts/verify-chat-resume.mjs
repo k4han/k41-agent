@@ -228,6 +228,15 @@ try {
     && document.querySelector('.message.error').textContent.includes('Provider timed out again')`), 'continuation enabled after another failure');
   await clickContinue();
   await until(() => Boolean(resumeResponse), 'second continuation request');
+  resumeResponse.write(JSON.stringify({
+    type: 'model_retry', retry: 1, max_retries: 2, delay_seconds: 1, reason: 'connection',
+  }) + '\n');
+  const retryStatus = `Array.from(document.querySelectorAll('[role="status"]'))
+    .some(row => row.textContent.includes('Retrying model (1/2) · 1s delay · Connection lost'))`;
+  await until(() => js(retryStatus), 'retry status visible before the model responds');
+  resumeResponse.write(JSON.stringify({ type: 'message', content: 'Task recovered successfully' }) + '\n');
+  await until(() => js(`document.body.textContent.includes('Task recovered successfully') && !(${retryStatus})`),
+    'model output replaces the retry status before the stream ends');
   const beforeSuccessRefresh = historyRefreshes;
   history.resume_error = null;
   history.messages.push({ id: 'recovered-answer', role: 'assistant', content: 'Task recovered successfully' });

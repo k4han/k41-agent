@@ -207,6 +207,7 @@ export type TranscriptItem =
   | TranscriptThinking
   | TranscriptTool
   | TranscriptAsyncWakeup
+  | { type: "model_retry"; text: string }
   | TranscriptPlanReview
   | TranscriptUserInputRequest;
 
@@ -1770,6 +1771,13 @@ export interface TranscriptItemViewProps {
 }
 
 export function TranscriptItemView(props: TranscriptItemViewProps) {
+  if (props.item.type === "model_retry") {
+    return (
+      <div class="message assistant transcript-thinking-indicator" data-transcript-item-id={props.itemId}>
+        <div class="message-bubble"><StatusIndicator text={props.item.text} /></div>
+      </div>
+    );
+  }
   if (props.item.type === "async_wakeup") {
     const wakeup = () => props.item as TranscriptAsyncWakeup;
     const label = () => wakeup().agentNames.length

@@ -76,9 +76,13 @@ cannot be deleted. Disabling a provider causes it to be skipped. Generic setting
 routes cannot edit pool definitions, so they cannot bypass these safeguards.
 
 Custom provider factories must honor `ModelConfig.disable_retries`, disabling
-both SDK retries and any adapter-specific retry loop for pool clients. Direct
-model clients retain the adapter's existing retry policy. Internal provider
-extensions are optional and maintained separately from the core repository.
+both SDK retries and any adapter-specific retry loop. The main chat LLM node
+also uses application-level retries for direct models. It can retry the same
+model twice on a transient error before content, reasoning or tool-call output
+has started. It waits one second and then two seconds by default, honoring
+provider-supplied delays of up to ten seconds. Other direct model clients retain
+the adapter's retry policy. Internal provider extensions are optional and
+maintained separately from the core repository.
 
 When no member is available, calls fail with `model_pool_exhausted` and the
 earliest known recovery time. Pools use their explicit member list as the whole

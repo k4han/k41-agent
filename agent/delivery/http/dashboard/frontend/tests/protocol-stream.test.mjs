@@ -69,8 +69,64 @@ function fixture(previous = [], replaying = false) {
     sendEvent(event);
     return event;
   };
-  return { items, errors, send, sendEvent, callbacks };
+  const close = () => protocol.clearProtocolRetries(refs, thread.id);
+  return { items, errors, send, sendEvent, callbacks, close };
 }
+
+test('model retry status replaces the pending row and leaves one recovered answer', () => {
+  const f = fixture();
+  const first = f.send('custom:k41', {
+    type: 'model_retry', retry: 1, max_retries: 2, delay_seconds: 1, reason: 'connection', projection: 'ui',
+  });
+  assert.equal(f.items.length, 1);
+  assert.equal(f.items[0].type, 'model_retry');
+  assert.equal(f.items[0].text, 'Retrying model (1/2) · 1s delay · Connection lost');
+  f.sendEvent(first);
+  assert.equal(f.items.length, 1);
+  f.send('custom:k41', {
+    type: 'model_retry', retry: 2, max_retries: 2, delay_seconds: 0.75, reason: 'rate_limit', projection: 'ui',
+  });
+  assert.deepEqual(f.items.map(item => item.text), ['Retrying model (2/2) · 750ms delay · Rate limit reached']);
+  f.send('messages', [{ event: 'message-start', id: 'recovery' }, { run_id: 'recovery' }]);
+  assert.equal(f.items[0].type, 'model_retry');
+  f.send('custom:k41', { type: 'message', message_id: 'recovery', content: 'Recovered', projection: 'ui' });
+  assert.deepEqual(f.items.map(({ type, text }) => [type, text]), [['message', 'Recovered']]);
+});
+
+test('failure and a closed stream each clear the retry status without removing previous output', () => {
+  for (const finish of [f => f.send('lifecycle', { event: 'failed' }), f => f.close()]) {
+    const prior = { id: 1, type: 'message', role: 'assistant', text: 'Prior output' };
+    const f = fixture([prior], true);
+    f.send('custom:k41', {
+      type: 'model_retry', retry: 1, max_retries: 2, delay_seconds: 2, reason: 'upstream', projection: 'ui',
+    });
+    assert.equal(f.items.at(-1).type, 'model_retry');
+    finish(f);
+    assert.deepEqual(f.items, [prior]);
+  }
+});
+
+test('a delegated retry indicator is removed when its stream fails with no output', () => {
+  const f = fixture();
+  const child = { delegation_id: 'd1', tool_call_id: 'call-1', agent_name: 'researcher' };
+  const namespace = ['researcher:d1'];
+  f.send('lifecycle', { ...child, event: 'started' }, namespace);
+  f.send('custom:k41', {
+    type: 'model_retry', retry: 1, max_retries: 2, delay_seconds: 2, reason: 'timeout', projection: 'ui',
+  }, namespace);
+  f.send('lifecycle', { ...child, event: 'running' }, namespace);
+  assert.equal(f.items[0].subagent.items[0].type, 'model_retry');
+  f.send('lifecycle', { ...child, event: 'failed' }, namespace);
+  assert.equal(f.items[0].subagent.items.length, 0);
+});
+
+test('a retried model invocation replaces the pending status after an empty attempt', () => {
+  const f = fixture();
+  f.send('messages', [{ event: 'message-start', id: 'first-attempt' }, { run_id: 'first-attempt' }]);
+  f.send('messages', [{ event: 'message-start', id: 'second-attempt' }, { run_id: 'second-attempt' }]);
+  f.send('custom:k41', { type: 'message', message_id: 'second-attempt', content: 'Recovered', projection: 'ui' });
+  assert.deepEqual(f.items.map(item => item.text), ['Recovered']);
+});
 
 test('a parent continuation retains both completed subagents while streaming its final answer', () => {
   const previous = [

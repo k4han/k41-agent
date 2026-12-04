@@ -8,8 +8,15 @@ from typing import TYPE_CHECKING
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.config import get_stream_writer
 
-from agent.modules.providers import DEFAULT_CONTEXT_WINDOW, get_resolved_chat_model, model_response_reserve, execute_model_call
+from agent.modules.providers import (
+    DEFAULT_CONTEXT_WINDOW,
+    execute_model_call,
+    get_resolved_chat_model,
+    invoke_chat_model,
+    model_response_reserve,
+)
 from agent.modules.workflows.model_effort import get_workflow_reasoning_effort_kwargs
 from agent.modules.usage import estimate_context_breakdown, with_usage_tracking
 from agent.modules.prompt_variables import get_runtime_prompt_variable_values
@@ -181,7 +188,20 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
     skill_error = await prepare_history()
     if skill_error is not None:
         return skill_error
-    resolved = get_resolved_chat_model(provider_name=provider, model=model)
+    resolved = get_resolved_chat_model(provider_name=provider, model=model, disable_retries=True)
+
+    def emit_retry(retry: int, max_retries: int, delay: float, reason: str) -> None:
+        try:
+            writer = get_stream_writer()
+        except RuntimeError:
+            return
+        writer({
+            "type": "model_retry",
+            "retry": retry,
+            "max_retries": max_retries,
+            "delay_seconds": delay,
+            "reason": reason,
+        })
 
     async def attempt(resolved):
         skill_error = await prepare_history()
@@ -210,8 +230,10 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
         )
         model_kwargs = get_workflow_reasoning_effort_kwargs(ctx, agent_config, resolved)
         llm = resolved.model.bind_tools(tools, **model_kwargs)
-        response = await llm.ainvoke(
+        response = await invoke_chat_model(
+            llm,
             messages,
+            on_retry=emit_retry,
             config=with_usage_tracking(
                 config,
                 agent_name=agent_name,
@@ -235,4 +257,4 @@ async def llm_node(state, config: RunnableConfig, runtime: Runtime[WorkflowConte
             updates.update(active_skills=active_skills, processed_skill_messages=processed_skill_messages)
         return updates
 
-    return await execute_model_call(resolved, attempt)
+    return await execute_model_call(resolved, attempt, on_retry=emit_retry)

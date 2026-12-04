@@ -29,6 +29,7 @@ from agent.modules.providers.model_pools import (
     PoolMember,
     execute_model_call,
     get_model_pool_service,
+    invoke_chat_model,
     pool_call_config,
     selected_pool_name,
     should_propagate_pool_error,
@@ -90,6 +91,7 @@ def get_resolved_chat_model(
     temperature: float | None = None,
     *,
     provider_name: str | None = None,
+    disable_retries: bool = False,
 ) -> ResolvedChatModel:
     """Get a cached chat model plus resolved provider/model metadata."""
     service = _get_provider_service()
@@ -98,6 +100,7 @@ def get_resolved_chat_model(
         provider_name=provider_name,
         model=model,
         temperature=temperature,
+        disable_retries=disable_retries,
     )
 
 
@@ -193,6 +196,7 @@ __all__ = [
     "get_resolved_chat_model",
     "execute_model_call",
     "get_model_pool_service",
+    "invoke_chat_model",
     "selected_pool_name",
     "validate_pool_effort",
     "pool_call_config",

@@ -1,4 +1,4 @@
-import { handleProtocolEvent } from "@/lib/protocolStreamHandler";
+import { clearProtocolRetries, handleProtocolEvent } from "@/lib/protocolStreamHandler";
 import { batch, createSignal, onCleanup } from "solid-js";
 
 import { API_PATHS } from "@/lib/endpoints";
@@ -24,8 +24,11 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
 
   let backgroundEventSource: EventSource | null = null;
   let backgroundEventThreadId = "";
+  let backgroundProjection: AssistantIdRef | undefined;
 
   const finishBackgroundUpdates = () => batch(() => {
+    if (backgroundProjection) clearProtocolRetries(backgroundProjection, backgroundEventThreadId);
+    backgroundProjection = undefined;
     if (backgroundEventThreadId) flushPendingMessageChunks?.(backgroundEventThreadId);
     setBackgroundLive(false);
   });
@@ -53,6 +56,7 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
   const openBackgroundStream = (threadId: string) => {
     closeBackgroundStream();
     const assistantIdRef: AssistantIdRef = { id: null };
+    backgroundProjection = assistantIdRef;
     const streamedRef = { received: false };
     const source = new EventSource(API_PATHS.backgroundTaskStream(threadId));
     backgroundEventSource = source;
@@ -63,6 +67,7 @@ export function useBackgroundStream(params: UseBackgroundStreamParams) {
       if (backgroundEventSource !== source || backgroundEventThreadId !== threadId) {
         return;
       }
+      clearProtocolRetries(assistantIdRef, threadId);
       assistantIdRef.id = null;
       assistantIdRef.protocol = undefined;
       assistantIdRef.thinkingId = null;

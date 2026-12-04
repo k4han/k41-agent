@@ -108,6 +108,106 @@ async def test_v3_tokens_arrive_before_completion_and_close_cancels_node():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [
+    None,
+    {"content": "partial"},
+    {"reasoning_content": "partial"},
+    {"tool_calls": [{"index": 0, "id": "call-1", "type": "function",
+                     "function": {"name": "read", "arguments": '{"path":'}}]},
+], ids=["no-output", "text", "reasoning", "tool-call"])
+async def test_llm_node_retries_openai_stream_before_output(monkeypatch, isolated_container, tmp_path, partial):
+    from langchain_openai.chat_models.base import OpenAIConnectionError
+
+    from agent.modules.agents import FilesystemAgentRepository
+    from agent.modules.providers import ResolvedChatModel, model_pools
+    from agent.modules.providers.openai_compatible.chat_model import OpenAICompatibleChatModel
+    from agent.modules.workflows.nodes import llm as llm_module
+    from agent.modules.workflows.run_config import WorkflowContext
+
+    requests, waits = [], []
+    retry_events = []
+    continue_retry = asyncio.Queue()
+    headers = {"content-type": "text/event-stream"}
+
+    def frame(delta, finish_reason=None):
+        body = {"id": f"test-{len(requests)}", "object": "chat.completion.chunk", "created": 1,
+                "model": "mock-model", "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
+        return f"data: {json.dumps(body)}\n\n".encode()
+
+    class InterruptedStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield frame({"role": "assistant", **(partial or {})})
+            raise httpx.ReadError("Stream disconnected")
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1 and partial is None:
+            raise httpx.ConnectError("Connection failed", request=request)
+        if len(requests) == (2 if partial is None else 1):
+            return httpx.Response(200, headers=headers, stream=InterruptedStream())
+        return httpx.Response(200, headers=headers,
+                              content=frame({"content": "Recovered"}) + frame({}, "stop") + b"data: [DONE]\n\n")
+
+    async def sleep(delay):
+        waits.append(delay)
+        await continue_retry.get()
+
+    isolated_container._agent_repository = FilesystemAgentRepository(tmp_path / "agents")
+    isolated_container.agent_catalog_service.reload_agents()
+    monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+    graph = StateGraph(MessagesState, context_schema=WorkflowContext)
+    graph.add_node("llm", llm_module.llm_node).add_edge(START, "llm").add_edge("llm", END)
+    compiled = graph.compile(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "retry-stream"}}
+    context = WorkflowContext(working_dir=str(tmp_path), provider="mock-provider", model="mock-model",
+                              allowed_tool_names=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        def resolve(*, provider_name, model, disable_retries):
+            assert disable_retries
+            chat_model = OpenAICompatibleChatModel(model=model, api_key="mock-key", max_retries=0,
+                                                   base_url="https://gateway.example/v1", http_async_client=client)
+            return ResolvedChatModel(chat_model, provider_name, "openai_compatible", model)
+
+        monkeypatch.setattr(llm_module, "get_resolved_chat_model", resolve)
+        events = stream_graph(compiled, {"messages": [HumanMessage(content="hi")]}, config=config,
+                              stream_mode=["messages"], protocol_events=True, context=context)
+
+        async def consume():
+            output = []
+            async with asyncio.timeout(10), aclosing(events):
+                async for mode, data in events:
+                    if mode == "protocol":
+                        update = application_event(data)
+                        if update and update.get("type") == "model_retry":
+                            assert len(requests) == update["retry"]
+                            retry_events.append(update)
+                            continue_retry.put_nowait(None)
+                    elif mode == "messages" and data[0].content:
+                        output.append(data[0].content)
+            return output
+
+        if partial is not None:
+            with pytest.raises(OpenAIConnectionError, match="Connection error"):
+                await consume()
+            assert len(requests) == 1
+            assert not waits
+            assert not retry_events
+        else:
+            assert await consume() == ["Recovered"]
+            assert len(requests) == 3
+            assert requests[0] == requests[1] == requests[2]
+            assert waits == [1, 2]
+            assert retry_events == [
+                {"type": "model_retry", "retry": retry, "max_retries": 2,
+                 "delay_seconds": retry, "reason": "connection"}
+                for retry in (1, 2)
+            ]
+            snapshot = await compiled.aget_state(config)
+            assert [message.text for message in snapshot.values["messages"]] == ["hi", "Recovered"]
+
+
+@pytest.mark.asyncio
 async def test_v3_whole_messages_are_serializable_and_not_replayed_from_values():
     graph = compile_graph(lambda state: {"messages": [AIMessage(content="done", id="answer")]})
     events = [event async for mode, event in stream_graph(graph,

@@ -1,7 +1,7 @@
 import "@/styles/routes/chat.css";
 import "@/styles/routes/workspace.css";
 
-import { handleProtocolEvent } from "@/lib/protocolStreamHandler";
+import { clearProtocolRetries, handleProtocolEvent } from "@/lib/protocolStreamHandler";
 import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   Menu,
@@ -1617,6 +1617,7 @@ export function ChatPage() {
         }, "bottom", streamThreadIdRef.id);
       }
     } finally {
+      clearProtocolRetries(assistantIdRef, streamThreadIdRef.id);
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
       const finishedTid = streamThreadIdRef.id;
       queue.holdUnboundDrafts(finishedTid, finishedTid.startsWith("__pending__") ? draftScope : finishedTid);
@@ -1708,6 +1709,7 @@ export function ChatPage() {
         }, "bottom", streamThreadIdRef.id);
       }
     } finally {
+      clearProtocolRetries(assistantIdRef, streamThreadIdRef.id);
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
       const finishedTid = streamThreadIdRef.id;
       finishLocalStream(finishedTid);
@@ -2089,6 +2091,7 @@ export function ChatPage() {
         }, "bottom", streamThreadIdRef.id);
       }
     } finally {
+      clearProtocolRetries(assistantIdRef, streamThreadIdRef.id);
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
       const finishedTid = streamThreadIdRef.id;
       queue.holdUnboundDrafts(finishedTid, finishedTid);

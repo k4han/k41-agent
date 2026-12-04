@@ -32,7 +32,7 @@ class _FakeChatModel:
 
 
 def _fake_chat_model_factory(captured: dict):
-    def _factory(model: str | None = None, *, provider_name: str | None = None):
+    def _factory(model: str | None = None, *, provider_name: str | None = None, disable_retries: bool = False):
         return SimpleNamespace(
             model=_FakeChatModel(captured),
             provider_name=provider_name or "default",
@@ -581,7 +581,7 @@ async def test_legacy_context_migrates_once_even_when_model_attempt_retries(cach
             raise OSError("Retry this provider")
         return response
 
-    async def retry(resolved, operation):
+    async def retry(resolved, operation, *, on_retry=None):
         try:
             return await operation(resolved)
         except OSError:

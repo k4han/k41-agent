@@ -72,7 +72,8 @@ export function isTranscriptWaitingForModel(
  * Interactive requests and rich results also remain separate rows.
  */
 export function isTranscriptActivityBoundary(item: TranscriptItem): boolean {
-  if (item.type === "plan_review" || item.type === "user_input_request" || item.type === "async_wakeup") {
+  if (item.type === "plan_review" || item.type === "user_input_request" || item.type === "async_wakeup"
+    || item.type === "model_retry") {
     return true;
   }
   if (item.type === "tool") {

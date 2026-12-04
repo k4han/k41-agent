@@ -81,7 +81,8 @@ export function createReplayCallbacks(callbacks: StreamCallbacks, previous: read
           status: finished && ["started", "running"].includes(change.subagent.status)
             ? saved.subagent.status : change.subagent.status,
           ...(saved.subagent.items || change.subagent.items ? {
-            items: mergeSubagentTranscript(saved.subagent.items || [], change.subagent.items || []),
+            items: mergeSubagentTranscript(saved.subagent.items?.filter((item) => item.type !== "model_retry") || [],
+              change.subagent.items || []),
           } : {}),
         };
       }

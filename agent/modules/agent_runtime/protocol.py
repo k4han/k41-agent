@@ -253,7 +253,7 @@ async def stream_graph(
                         },
                     }
                 native.append(child)
-            elif method == "custom" and isinstance(data, dict) and data.get("type") == "async_wakeup":
+            elif method == "custom" and isinstance(data, dict) and data.get("type") in ("async_wakeup", "model_retry"):
                 native.append({**event, "method": "custom:k41", "params": {
                     **params, "data": {**data, "projection": "ui"},
                 }})

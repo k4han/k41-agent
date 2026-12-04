@@ -43,13 +43,18 @@ export function mergeToolActivity<T extends TranscriptTool>(item: T, patch: Part
   const staleSubagent = item.subagent?.execution_mode === "async"
     && patch.subagent?.delegation_id === item.subagent.delegation_id
     && (patch.subagent.version ?? 0) < (item.subagent.version ?? 0);
+  const receivedItems = patch.subagent?.items;
+  const previousItems = item.subagent?.items;
+  const activityItems = receivedItems?.length === 0
+    ? previousItems?.filter((row) => row.type !== "model_retry") ?? receivedItems
+    : receivedItems ?? previousItems;
   return {
     ...item,
     ...patch,
     subagent: staleSubagent ? item.subagent : patch.subagent ? {
       ...item.subagent,
       ...patch.subagent,
-      items: patch.subagent.items?.length ? patch.subagent.items : item.subagent?.items ?? patch.subagent.items,
+      items: activityItems,
     } : item.subagent,
   };
 }

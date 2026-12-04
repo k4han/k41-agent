@@ -21,6 +21,7 @@ type Scope = {
   items: Array<TranscriptItem & { id: number }>;
   descriptor?: SubagentActivity;
   currentMessage: string;
+  retryItemId?: number;
   messages: Map<string, { refs: AssistantIdRef; streamed: StreamedRef }>;
   toolBlocks: Map<string, { id: string; name: string; args: string }>;
   outputDeltas: Map<string, unknown[]>;
@@ -35,6 +36,44 @@ export type ProtocolState = {
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? value as Record<string, unknown> : {};
+
+const RETRY_REASONS = new Map([
+  ["connection", "Connection lost"],
+  ["timeout", "Request timed out"],
+  ["rate_limit", "Rate limit reached"],
+  ["upstream", "Provider error"],
+]);
+
+function clearModelRetry(scope: Scope, threadId: string): boolean {
+  if (scope.retryItemId === undefined) return false;
+  scope.callbacks.removeItem?.(scope.retryItemId, threadId);
+  scope.retryItemId = undefined;
+  return true;
+}
+
+export function clearProtocolRetries(refs: AssistantIdRef, threadId: string): void {
+  if (!refs.protocol) return;
+  for (const scope of Array.from(refs.protocol.scopes.values()).reverse()) {
+    if (clearModelRetry(scope, threadId)) scope.commit();
+  }
+}
+
+function showModelRetry(scope: Scope, threadId: string, data: Record<string, unknown>): void {
+  const { retry, max_retries: maxRetries, delay_seconds: delay, reason } = data;
+  if (typeof retry !== "number" || !Number.isSafeInteger(retry) || retry < 1
+    || typeof maxRetries !== "number" || !Number.isSafeInteger(maxRetries) || maxRetries < retry
+    || typeof delay !== "number" || !Number.isFinite(delay) || delay < 0) return;
+
+  clearModelRetry(scope, threadId);
+  if (scope.refs.id !== null && !scope.streamed.received) {
+    scope.callbacks.removeItem?.(scope.refs.id, threadId);
+    scope.refs.id = null;
+  }
+  const detail = RETRY_REASONS.get(String(reason)) ?? "Temporary model error";
+  const duration = delay > 0 && delay < 1 ? `${Math.round(delay * 1000)}ms` : `${Number(delay.toFixed(2))}s`;
+  const text = `Retrying model (${retry}/${maxRetries}) · ${duration} delay · ${detail}`;
+  scope.retryItemId = scope.callbacks.appendItem({ type: "model_retry", text }, "bottom", threadId);
+}
 
 function childScope(parent: Scope, descriptor: SubagentActivity, thread: StreamThreadIdRef): Scope {
   let nextId = -1;
@@ -99,6 +138,7 @@ export function handleProtocolEvent(
   const runId = eventId.split(":")[0];
   let state = refs.protocol;
   if (!state || (runId && state.runId && state.runId !== runId)) {
+    clearProtocolRetries(refs, thread.id);
     const root: Scope = { refs, streamed, callbacks, tools: new Map(), wakeups: new Set(), items: [],
       currentMessage: "", messages: new Map(), toolBlocks: new Map(), outputDeltas: new Map(), commit: () => {} };
     refs.protocol = state = { runId, seq: 0, scopes: new Map([["[]", root]]) };
@@ -113,6 +153,10 @@ export function handleProtocolEvent(
   }
   scope ??= state.scopes.get("[]")!;
   const dispatch = (data: Record<string, unknown>, target = scope!, argsState: "streaming" | "complete" | "invalid" = "complete") => {
+    if (target.retryItemId !== undefined
+      && ["tool_call", "plan_review", "user_input_request", "error"].includes(String(data.type))) {
+      clearModelRetry(target, thread.id);
+    }
     if (data.type === "async_wakeup") {
       const id = String(data.wakeup_id || "");
       if (target.wakeups.has(id)) return;
@@ -144,6 +188,7 @@ export function handleProtocolEvent(
   };
   if (event.method === "lifecycle") {
     const data = object(params.data);
+    const terminal = ["completed", "interrupted", "failed"].includes(String(data.event));
     if (namespace.length && data.delegation_id) {
       const key = JSON.stringify(namespace);
       let child = state.scopes.get(key);
@@ -160,13 +205,15 @@ export function handleProtocolEvent(
         state.scopes.set(key, child);
       }
       child.descriptor = { ...child.descriptor!, status: String(data.event), error: data.error ? String(data.error) : undefined };
+      if (terminal) clearModelRetry(child, thread.id);
       child.commit();
     } else if (!namespace.length) {
       if (data.event === "started" && data.thread_id && (!thread.id || thread.id.startsWith("__pending__"))) {
         callbacks.onThreadCreated(String(data.thread_id), thread);
       }
-      if (["completed", "interrupted", "failed"].includes(String(data.event))) {
+      if (terminal) {
         for (const child of Array.from(state.scopes.values()).reverse()) {
+          clearModelRetry(child, thread.id);
           settleStreamThinking(child.refs, thread, child.callbacks);
           if (child.descriptor && ["started", "running"].includes(child.descriptor.status)) {
             child.descriptor = { ...child.descriptor, status: data.event === "failed" ? "failed" : "completed" };
@@ -184,7 +231,7 @@ export function handleProtocolEvent(
     if (data.event === "message-start") {
       scope.currentMessage = id;
       if (!scope.messages.has(id)) scope.messages.set(id, {
-        refs: { id: scope.messages.size ? null : scope.refs.id }, streamed: { received: false },
+        refs: { id: null }, streamed: { received: false },
       });
       if (data.id) scope.messages.set(String(data.id), scope.messages.get(id)!);
     }
@@ -254,6 +301,10 @@ export function handleProtocolEvent(
   }
   if (event.method === "custom:k41") {
     const data = object(params.data);
+    if (data.type === "model_retry" && data.projection === "ui") {
+      showModelRetry(scope, thread.id, data);
+      return;
+    }
     if (!namespace.length && data.projection === "ui") {
       if (data.type === "chat_queue" && Array.isArray(data.messages)) {
         callbacks.onChatQueue?.(data as unknown as ChatQueueSnapshot, thread.id);
@@ -291,7 +342,12 @@ export function handleProtocolEvent(
     }
     if (data.projection === "ui" || data.type === "thread_created") {
       const message = scope.messages.get(String(data.message_id || scope.currentMessage));
-      if (message && ["message", "thinking", "final"].includes(String(data.type))) {
+      const messageUpdate = ["message", "thinking", "final"].includes(String(data.type));
+      if (messageUpdate && data.content) clearModelRetry(scope, thread.id);
+      if (message && messageUpdate) {
+        if (data.content && message.refs.id === null && !scope.streamed.received) {
+          message.refs.id = scope.refs.id;
+        }
         applyApplicationEvent(data, message.refs, message.streamed, thread, scope.callbacks);
         Object.assign(scope.refs, { id: message.refs.id, thinkingId: message.refs.thinkingId,
           thinkingStartedAt: message.refs.thinkingStartedAt });

@@ -167,6 +167,7 @@ def resolve_chat_model_info(
     model: str | None = None,
     temperature: float | None = None,
     api_key: str | None = None,
+    disable_retries: bool = False,
 ) -> ResolvedChatModel:
     """Resolve and cache a chat model instance.
 
@@ -190,6 +191,7 @@ def resolve_chat_model_info(
             model=model,
             temperature=temperature,
             api_key=api_key,
+            disable_retries=disable_retries,
         )
     except (RuntimeError, KeyError, ValueError) as primary_error:
         config = get_config_service()
@@ -205,6 +207,7 @@ def resolve_chat_model_info(
                 model=fallback_model or model,
                 temperature=temperature,
                 api_key=None,
+                disable_retries=disable_retries,
             )
             return replace(fallback, used_fallback=True)
         except (RuntimeError, KeyError, ValueError):
