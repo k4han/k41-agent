@@ -687,13 +687,6 @@ export function ChatPage() {
     setWorkspaceRef(value);
   };
 
-  const setWorkspaceDraft = (selection: WorkspaceSelectionDraft) => batch(() => {
-    setWorkspaceBinding(null);
-    setWorkspaceRef(null);
-    setWorkingDir(workspaceSelectionLocator(selection));
-    setWorkspaceSelection(selection);
-  });
-
   const draftProjectId = () => !currentThreadId() ? location.state?.projectId ?? undefined : undefined;
   const workspaceRuntime = useWorkspaceRuntime(currentThreadId, setWorkspace, draftProjectId, explorer.open);
 
@@ -788,10 +781,25 @@ export function ChatPage() {
       throw new Error("Resolved workspace is missing its execution reference.");
     }
     if (isCurrent()) {
-      if (selection) setDraftBackend(selection.backend);
-      setWorkspace(response.workspace);
+      batch(() => {
+        if (selection) setDraftBackend(selection.backend);
+        setWorkspace(response.workspace);
+      });
     }
     return execution;
+  };
+
+  const setWorkspaceDraft = (selection: WorkspaceSelectionDraft) => {
+    batch(() => {
+      setWorkspaceBinding(null);
+      setWorkspaceRef(null);
+      setWorkingDir(workspaceSelectionLocator(selection));
+      setWorkspaceSelection(selection);
+    });
+    if (currentThreadId() || !workspaceSelectionReady(selection)) return;
+    const isCurrent = () => !isUnmounting && !currentThreadId() && workspaceSelection() === selection;
+    // Keep the draft so the first message can retry if resolution fails.
+    void resolveChatWorkspace(isCurrent).catch(() => undefined);
   };
 
   createEffect(on([explorer.open, currentThreadId, workspaceSelection], ([open, threadId, selection]) => {
