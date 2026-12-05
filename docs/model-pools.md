@@ -13,18 +13,26 @@ are rejected. Pools support automatic reasoning effort only.
 
 ## Priority and recovery
 
-Each physical LLM call starts with the first available member. Rate limits,
-connection errors, timeouts and server errors allow two retries by default,
-waiting one second and then two seconds. Authentication failures, missing models
-and exhausted credit or quota switch immediately to the next member. Invalid
-requests, content-policy failures, application errors and cancellation stop the
-call without switching.
+Each model call starts with the first available member. Rate limits, connection
+errors, timeouts and server errors allow two retries per member by default. Full
+jitter samples a delay between zero and the capped exponential backoff, whose
+first two upper bounds are one and two seconds by default. Authentication
+failures, missing models and exhausted credit or quota switch immediately to the
+next member. Invalid requests, content-policy failures, application errors and
+cancellation stop the call without switching.
+
+The pool shares a 25-second retry budget by default, including time spent in
+attempts and backoff. If a retry wait would use up the budget, the pool moves to
+the next available member while time remains. Calls already underway can finish
+after the budget expires. A failure after expiry ends the pool call.
 
 Failed members are skipped for 60 seconds by default, or one hour when credit
-or quota is exhausted. Provider retry/reset information takes precedence. A
-`Retry-After` longer than 10 seconds skips retries and switches immediately.
-After the deadline, the next request can probe the preferred member again;
-only one recovery probe for a member is allowed at a time.
+or quota is exhausted. Provider retry/reset information takes precedence for
+the cooldown. A retryable rate limit waits at least as long as the provider
+requests, with up to 250 ms of extra jitter within the cap and remaining budget.
+Provider waits above the cap skip the retry. After the cooldown expires, the
+next request can probe the preferred member again. Each member allows one
+recovery probe at a time.
 
 If output has started, including reasoning or tool-call output, the call stops
 on error without retrying or switching models. Previously completed tool steps
@@ -64,25 +72,31 @@ Example creation body:
     {"provider": "backup", "model": "another-model"}
   ],
   "retry_count": 2,
+  "retry_base_delay_seconds": 1.0,
+  "retry_max_delay_seconds": 10.0,
+  "retry_backoff_multiplier": 2.0,
+  "retry_deadline_seconds": 25.0,
   "cooldown_seconds": 60,
   "quota_cooldown_seconds": 3600
 }
 ```
 
 Updates use the same body without `name`. Retry count accepts integers from
-zero to five; recovery delays must be positive integers. A pool referenced by
-an agent or the global default cannot be deleted; providers referenced by pools
-cannot be deleted. Disabling a provider causes it to be skipped. Generic settings
-routes cannot edit pool definitions, so they cannot bypass these safeguards.
+zero to five. Retry timing fields are optional. Values in seconds must be
+positive and finite, and the multiplier must be finite and at least one.
+Existing pools and new pools use the defaults shown above for absent timing
+fields. An update preserves the stored value for any omitted timing field.
+Recovery delays must be positive integers. References from agents or the global
+default prevent pool deletion. Pool membership prevents provider deletion. Pools
+skip disabled providers. Edit pool definitions through the pool management API.
 
 Custom provider factories must honor `ModelConfig.disable_retries`, disabling
 both SDK retries and any adapter-specific retry loop. The main chat LLM node
 also uses application-level retries for direct models. It can retry the same
 model twice on a transient error before content, reasoning or tool-call output
-has started. It waits one second and then two seconds by default, honoring
-provider-supplied delays of up to ten seconds. Other direct model clients retain
-the adapter's retry policy. Internal provider extensions are optional and
-maintained separately from the core repository.
+has started. It uses the default backoff, jitter and retry budget shown above.
+Other direct model clients use the adapter's retry policy. Internal provider
+extensions are optional and maintained separately from the core repository.
 
 When no member is available, calls fail with `model_pool_exhausted` and the
 earliest known recovery time. Pools use their explicit member list as the whole

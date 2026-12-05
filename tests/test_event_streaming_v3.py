@@ -155,6 +155,7 @@ async def test_llm_node_retries_openai_stream_before_output(monkeypatch, isolate
     isolated_container._agent_repository = FilesystemAgentRepository(tmp_path / "agents")
     isolated_container.agent_catalog_service.reload_agents()
     monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(model_pools, "uniform", lambda low, high: (low + high) / 2)
     graph = StateGraph(MessagesState, context_schema=WorkflowContext)
     graph.add_node("llm", llm_module.llm_node).add_edge(START, "llm").add_edge("llm", END)
     compiled = graph.compile(checkpointer=InMemorySaver())
@@ -197,11 +198,11 @@ async def test_llm_node_retries_openai_stream_before_output(monkeypatch, isolate
             assert await consume() == ["Recovered"]
             assert len(requests) == 3
             assert requests[0] == requests[1] == requests[2]
-            assert waits == [1, 2]
+            assert waits == [0.5, 1.0]
             assert retry_events == [
                 {"type": "model_retry", "retry": retry, "max_retries": 2,
-                 "delay_seconds": retry, "reason": "connection"}
-                for retry in (1, 2)
+                 "delay_seconds": delay, "reason": "connection"}
+                for retry, delay in enumerate(waits, start=1)
             ]
             snapshot = await compiled.aget_state(config)
             assert [message.text for message in snapshot.values["messages"]] == ["hi", "Recovered"]

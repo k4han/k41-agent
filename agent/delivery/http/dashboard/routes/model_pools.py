@@ -12,6 +12,12 @@ from agent.delivery.http.dashboard.routes.helpers.settings import delete_config_
 from agent.modules.providers import ModelPoolConfig, POOL_NAME_PATTERN, POOL_PREFIX
 
 router = APIRouter(prefix="/dashboard-api/model-pools")
+_RETRY_TIMING_FIELDS = (
+    "retry_base_delay_seconds",
+    "retry_max_delay_seconds",
+    "retry_backoff_multiplier",
+    "retry_deadline_seconds",
+)
 
 
 class CreateModelPoolBody(ModelPoolConfig):
@@ -62,7 +68,11 @@ async def create_model_pool(body: CreateModelPoolBody, request: Request) -> dict
 @router.put("/{name}")
 async def update_model_pool(name: str, body: ModelPoolConfig, request: Request) -> dict[str, str]:
     service = _require_pool(request, name)
-    pool = _validate_members(request, body)
+    existing = service.get(name)
+    preserved_timing = {
+        field: getattr(existing, field) for field in _RETRY_TIMING_FIELDS if field not in body.model_fields_set
+    }
+    pool = _validate_members(request, body.model_copy(update=preserved_timing))
     update_config_settings(get_request_config_service(request), {POOL_PREFIX + name: pool.model_dump(mode="json")}, require_writable=True)
     service.reset(name)
     invalidate_agent_provider_options_cache()

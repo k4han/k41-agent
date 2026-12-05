@@ -16,6 +16,7 @@ from langchain_core.outputs import ChatGenerationChunk
 from pydantic import ValidationError
 
 from agent.bootstrap.container import AppContainer
+from agent.modules.providers import model_pools
 from agent.modules.providers.model_pools import (
     ModelPoolConfig, ModelPoolExhausted, ModelPoolService, OutputGuard, POOL_PREFIX, pool_call_config,
 )
@@ -81,6 +82,7 @@ def pool_setup(monkeypatch):
     })
     config = ConfigService([DefaultConfigSource(), source])
     now = [1000.0]
+    elapsed = [0.0]
     sleeps = []
     providers = {name: ProviderConfig(name=name, provider_type=kind, base_url="", api_key="key",
                                      default_model=model)
@@ -89,7 +91,10 @@ def pool_setup(monkeypatch):
 
     async def sleep(delay):
         sleeps.append(delay)
+        elapsed[0] += delay
 
+    monkeypatch.setattr(model_pools, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(model_pools, "uniform", lambda low, high: (low + high) / 2)
     service = ModelPoolService(config, SimpleNamespace(get_provider=lambda name: providers[name]),
                                clock=lambda: now[0], sleep=sleep)
     resolutions = []
@@ -103,7 +108,7 @@ def pool_setup(monkeypatch):
 
     monkeypatch.setattr(service, "_resolve", resolve)
     return SimpleNamespace(service=service, config=config, source=source, now=now,
-                           sleeps=sleeps, providers=providers, resolutions=resolutions)
+                           elapsed=elapsed, sleeps=sleeps, providers=providers, resolutions=resolutions)
 
 
 def test_pool_catalog_uses_member_context_overrides(pool_setup):
@@ -132,8 +137,8 @@ async def test_priority_retry_cooldown_and_recovery(pool_setup):
 
     assert await setup.service.execute("small", attempt, on_retry=on_retry) == "second"
     assert calls == ["a", "a", "a", "b"]
-    assert setup.sleeps == [1, 2]
-    assert retries == [(1, 2, 1, "rate_limit"), (2, 2, 2, "rate_limit")]
+    assert setup.sleeps == [0.5, 1.0]
+    assert retries == [(1, 2, 0.5, "rate_limit"), (2, 2, 1.0, "rate_limit")]
     calls.clear()
     assert await setup.service.execute("small", attempt) == "second"
     assert calls == ["b"]
@@ -144,7 +149,9 @@ async def test_priority_retry_cooldown_and_recovery(pool_setup):
 
 @pytest.mark.asyncio
 async def test_maximum_configured_retries_use_capped_backoff(pool_setup):
-    pool_setup.source.values[POOL_PREFIX + "small"]["retry_count"] = 5
+    pool_setup.source.values[POOL_PREFIX + "small"].update(
+        retry_count=5, retry_base_delay_seconds=0.5, retry_max_delay_seconds=6, retry_backoff_multiplier=3,
+    )
     calls = []
 
     async def attempt(model):
@@ -155,7 +162,7 @@ async def test_maximum_configured_retries_use_capped_backoff(pool_setup):
 
     assert await pool_setup.service.execute("small", attempt) == "ok"
     assert calls == [*(["a"] * 6), "b"]
-    assert pool_setup.sleeps == [1, 2, 4, 8, 10]
+    assert pool_setup.sleeps == [0.25, 0.75, 2.25, 3.0, 3.0]
 
 
 @pytest.mark.asyncio
@@ -181,21 +188,20 @@ async def test_nested_direct_auxiliary_call_does_not_inherit_pool_guard(pool_set
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status, code, headers, delays", [
-    (503, "server_error", {}, [1, 2]),
+    (503, "server_error", {"retry-after": "30"}, [0.5, 1.0]),
     (503, "server_error", {"x-should-retry": "false"}, []),
-    (429, "rate_limit_exceeded", {"retry-after-ms": "750"}, [0.75, 0.75]),
+    (429, "rate_limit_exceeded", {"retry-after-ms": "750"}, [0.875, 0.875]),
     (429, "rate_limit_exceeded", {"retry-after": "11"}, []),
     (429, "insufficient_quota", {}, []),
     (401, "invalid_api_key", {}, []),
 ])
 async def test_direct_retry_preserves_the_terminal_error(monkeypatch, status, code, headers, delays):
-    from agent.modules.providers import model_pools
-
     error = api_error(status, code)
     error.response.headers.update(headers)
     model = SimpleNamespace(ainvoke=AsyncMock(side_effect=error))
     sleep = AsyncMock()
     monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(model_pools, "uniform", lambda low, high: (low + high) / 2)
 
     with pytest.raises(httpx.HTTPStatusError) as raised:
         await model_pools.invoke_chat_model(model, [], config={})
@@ -206,30 +212,63 @@ async def test_direct_retry_preserves_the_terminal_error(monkeypatch, status, co
 
 
 @pytest.mark.asyncio
-async def test_cancelling_direct_retry_backoff_skips_the_next_call(monkeypatch):
-    from agent.modules.providers import model_pools
+@pytest.mark.parametrize("attempt_time, expected_waits", [(24.0, [0.5]), (24.5, []), (25.0, [])])
+async def test_direct_retry_budget_preserves_original_error(monkeypatch, attempt_time, expected_waits):
+    elapsed = 0.0
+    waits = []
+    error = TimeoutError("Model timed out")
 
+    async def fail(*args, **kwargs):
+        nonlocal elapsed
+        elapsed += attempt_time
+        raise error
+
+    async def sleep(delay):
+        nonlocal elapsed
+        waits.append(delay)
+        elapsed += delay + 0.5
+
+    model = SimpleNamespace(ainvoke=AsyncMock(side_effect=fail))
+    monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(model_pools, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(model_pools, "uniform", lambda low, high: (low + high) / 2)
+
+    with pytest.raises(TimeoutError) as raised:
+        await model_pools.invoke_chat_model(model, [], config={})
+
+    assert raised.value is error
+    model.ainvoke.assert_awaited_once()
+    assert waits == expected_waits
+
+
+@pytest.mark.asyncio
+async def test_cancelling_direct_retry_backoff_skips_the_next_call(monkeypatch):
     model = SimpleNamespace(ainvoke=AsyncMock(side_effect=ConnectionError))
     sleep = AsyncMock(side_effect=asyncio.CancelledError)
     monkeypatch.setattr(model_pools, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(model_pools, "uniform", lambda low, high: (low + high) / 2)
 
     with pytest.raises(asyncio.CancelledError):
         await model_pools.invoke_chat_model(model, [], config={})
 
     model.ainvoke.assert_awaited_once()
-    sleep.assert_awaited_once_with(1)
+    sleep.assert_awaited_once_with(0.5)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status,code,cooldown", [(429, "insufficient_quota", 3600), (401, "invalid_api_key", 60),
-                                                (404, "model_not_found", 60)])
-async def test_unavailable_models_switch_without_retry(pool_setup, status, code, cooldown):
+@pytest.mark.parametrize("status,code,retry_after,cooldown", [
+    (429, "insufficient_quota", None, 3600),
+    (429, "insufficient_quota", 3, 3),
+    (401, "invalid_api_key", None, 60),
+    (404, "model_not_found", None, 60),
+])
+async def test_unavailable_models_switch_without_retry(pool_setup, status, code, retry_after, cooldown):
     calls = []
 
     async def attempt(model):
         calls.append(model.provider_name)
         if model.provider_name == "a":
-            raise api_error(status, code)
+            raise api_error(status, code, retry_after=retry_after)
         return "ok"
 
     assert await pool_setup.service.execute("small", attempt) == "ok"
@@ -239,8 +278,8 @@ async def test_unavailable_models_switch_without_retry(pool_setup, status, code,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("delay,expected_calls", [(3, ["a", "a", "a", "b"]), (30, ["a", "b"])])
-async def test_retry_after_controls_waiting_and_deadline(pool_setup, delay, expected_calls):
+@pytest.mark.parametrize("delay,expected_wait", [(3, 3.125), (9.9, 9.95), (10, 10), (30, None)])
+async def test_retry_after_controls_waiting_and_cooldown(pool_setup, delay, expected_wait):
     calls = []
 
     async def attempt(model):
@@ -250,9 +289,39 @@ async def test_retry_after_controls_waiting_and_deadline(pool_setup, delay, expe
         return "ok"
 
     await pool_setup.service.execute("small", attempt)
-    assert calls == expected_calls
-    assert pool_setup.sleeps == ([delay, delay] if delay <= 10 else [])
+    assert calls == (["a", "a", "a", "b"] if expected_wait is not None else ["a", "b"])
+    assert pool_setup.sleeps == pytest.approx([expected_wait, expected_wait] if expected_wait is not None else [])
     assert pool_setup.service._states[("small", "a", "first")].retry_at == 1000 + delay
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_attempt_time,backup_succeeds,expected_calls", [
+    (7, True, ["a", "b"]),
+    (7, False, ["a", "b"]),
+    (10, False, ["a"]),
+])
+async def test_pool_shares_retry_budget_across_members(pool_setup, first_attempt_time, backup_succeeds, expected_calls):
+    pool_setup.source.values[POOL_PREFIX + "small"]["retry_deadline_seconds"] = 10
+    calls = []
+
+    async def attempt(model):
+        calls.append(model.provider_name)
+        if model.provider_name == "a":
+            pool_setup.elapsed[0] += first_attempt_time
+            raise api_error(retry_after=3)
+        pool_setup.elapsed[0] += 4
+        if backup_succeeds:
+            return "ok"
+        raise ConnectionError("Backup unavailable")
+
+    if backup_succeeds:
+        assert await pool_setup.service.execute("small", attempt) == "ok"
+    else:
+        with pytest.raises(ModelPoolExhausted):
+            await pool_setup.service.execute("small", attempt)
+
+    assert calls == expected_calls
+    assert not pool_setup.sleeps
 
 
 @pytest.mark.asyncio
@@ -361,6 +430,10 @@ def test_config_validation_and_error_normalization():
         {"members": [{"provider": "a-b", "model": "m"}, {"provider": "A_B", "model": "m"}]},
         {"members": [{"provider": "a", "model": "m"}], "retry_count": 6},
         {"members": [{"provider": "a", "model": "m"}], "cooldown_seconds": 0},
+        {"members": [{"provider": "a", "model": "m"}], "retry_base_delay_seconds": 0},
+        {"members": [{"provider": "a", "model": "m"}], "retry_max_delay_seconds": float("inf")},
+        {"members": [{"provider": "a", "model": "m"}], "retry_backoff_multiplier": 0.5},
+        {"members": [{"provider": "a", "model": "m"}], "retry_deadline_seconds": float("nan")},
     ]:
         with pytest.raises(ValidationError):
             ModelPoolConfig.model_validate(config)
@@ -421,11 +494,42 @@ def test_pool_crud_defaults_and_reference_guards(pool_client, pool_setup):
     assert client.delete("/dashboard-api/model-pools/big").status_code == 404
 
 
+def test_pool_retry_timing_api_preserves_omitted_fields(pool_client, pool_setup):
+    client, _ = pool_client
+    timing = {
+        "retry_base_delay_seconds": 0.5,
+        "retry_max_delay_seconds": 8,
+        "retry_backoff_multiplier": 3,
+        "retry_deadline_seconds": 20,
+    }
+    members = [{"provider": "a", "model": "first"}]
+    assert client.post("/dashboard-api/model-pools", json={"name": "tuned", "members": members, **timing}).status_code == 201
+
+    response = client.put("/dashboard-api/model-pools/tuned", json={"members": members, "retry_count": 0})
+    assert response.status_code == 200
+    stored = pool_setup.config.get(POOL_PREFIX + "tuned")
+    assert stored["retry_count"] == 0
+    assert {key: stored[key] for key in timing} == timing
+
+    timing["retry_deadline_seconds"] = 30
+    response = client.put("/dashboard-api/model-pools/tuned", json={"members": members, "retry_deadline_seconds": 30})
+    assert response.status_code == 200
+    rows = {row["name"]: row for row in client.get("/dashboard-api/model-pools").json()["pools"]}
+    assert {key: rows["tuned"][key] for key in timing} == timing
+    assert {key: rows["small"][key] for key in timing} == {
+        "retry_base_delay_seconds": 1,
+        "retry_max_delay_seconds": 10,
+        "retry_backoff_multiplier": 2,
+        "retry_deadline_seconds": 25,
+    }
+
+
 def test_api_validation_and_generic_settings_cannot_bypass_guards(pool_client):
     client, _ = pool_client
     base = {"name": "new", "members": [{"provider": "a", "model": "m"}]}
     assert client.post("/dashboard-api/model-pools", json={**base, "name": "Bad.Name"}).status_code == 422
     assert client.post("/dashboard-api/model-pools", json={**base, "members": []}).status_code == 422
+    assert client.post("/dashboard-api/model-pools", json={**base, "retry_deadline_seconds": 0}).status_code == 422
     assert client.post("/dashboard-api/model-pools", json={**base, "members": [{"provider": "unknown", "model": "m"}]}).status_code == 400
     assert client.put("/dashboard-api/model-pools/small", json={**base}).status_code == 422
     assert client.put("/settings/llm.model_pools.small", json={"value": {"members": []}}).status_code == 400
@@ -628,7 +732,7 @@ async def test_gemini_503_after_signature_only_chunk_uses_next_pool_member(pool_
 
     assert responses == ["Fallback succeeded"]
     assert calls == ["b", "b", "b", "a"]
-    assert pool_setup.sleeps == [1, 2]
+    assert pool_setup.sleeps == [0.5, 1.0]
     assert pool_setup.service.status("small")[0]["error_code"] == "upstream"
 
 

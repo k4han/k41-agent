@@ -8,7 +8,9 @@ from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from random import uniform
 from threading import RLock
+from time import monotonic
 from typing import Any, TypeVar
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -23,8 +25,6 @@ from agent.modules.providers.pool_errors import PoolFailure, classify_pool_failu
 POOL_PROVIDER = "@pool"
 POOL_PREFIX = "llm.model_pools."
 POOL_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
-_DEFAULT_MODEL_RETRIES = 2
-_MAX_MODEL_RETRY_DELAY = 10.0
 T = TypeVar("T")
 ModelRetryCallback = Callable[[int, int, float, str], None]
 logger = logging.getLogger(__name__)
@@ -77,11 +77,21 @@ class PoolMember(BaseModel):
         return value
 
 
-class ModelPoolConfig(BaseModel):
+class _ModelRetryConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    retry_count: int = Field(default=2, ge=0, le=5, strict=True)
+    retry_base_delay_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False, strict=True)
+    retry_max_delay_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False, strict=True)
+    retry_backoff_multiplier: float = Field(default=2.0, ge=1, allow_inf_nan=False, strict=True)
+    retry_deadline_seconds: float = Field(default=25.0, gt=0, allow_inf_nan=False, strict=True)
+
+
+_DEFAULT_MODEL_RETRY_CONFIG = _ModelRetryConfig()
+
+
+class ModelPoolConfig(_ModelRetryConfig):
     members: tuple[PoolMember, ...] = Field(min_length=1)
-    retry_count: int = Field(default=_DEFAULT_MODEL_RETRIES, ge=0, le=5, strict=True)
     cooldown_seconds: int = Field(default=60, gt=0, strict=True)
     quota_cooldown_seconds: int = Field(default=3600, gt=0, strict=True)
 
@@ -190,13 +200,25 @@ def pool_call_config(config: dict | None) -> dict:
     return result
 
 
-def _retry_delay(failure: PoolFailure, retry: int) -> float | None:
-    if not failure.retryable:
+def _retry_delay(failure: PoolFailure, retry: int, policy: _ModelRetryConfig, remaining: float) -> float | None:
+    if not failure.retryable or remaining <= 0:
         return None
-    delay = failure.retry_after
-    if delay is None:
-        return min(float(2 ** retry), _MAX_MODEL_RETRY_DELAY)
-    return delay if delay <= _MAX_MODEL_RETRY_DELAY else None
+
+    cap = policy.retry_max_delay_seconds
+    retry_after = failure.retry_after
+    if failure.code == "rate_limit" and retry_after is not None:
+        if retry_after > cap or retry_after >= remaining:
+            return None
+        jitter_limit = min(0.25, cap - retry_after, remaining - retry_after)
+        delay = retry_after + uniform(0.0, jitter_limit)
+        # The provider wait still fits if jitter brings the delay to the deadline.
+        return delay if delay < remaining else retry_after
+
+    limit = min(policy.retry_base_delay_seconds, cap)
+    for _ in range(retry):
+        limit = min(limit * policy.retry_backoff_multiplier, cap)
+    delay = uniform(0.0, limit)
+    return delay if delay < remaining else None
 
 
 async def invoke_chat_model(
@@ -212,21 +234,24 @@ async def invoke_chat_model(
 
     guard = OutputGuard()
     config = _with_output_guard(config, guard)
-    for retry in range(_DEFAULT_MODEL_RETRIES):
+    policy = _DEFAULT_MODEL_RETRY_CONFIG
+    deadline = monotonic() + policy.retry_deadline_seconds
+    for retry in range(policy.retry_count):
         try:
             return await model.ainvoke(messages, config=config)
         except Exception as exc:
-            if guard.started:
+            if guard.started or (failure := classify_pool_failure(exc)) is None:
                 raise
-            failure = classify_pool_failure(exc)
-            delay = _retry_delay(failure, retry) if failure is not None else None
+            delay = _retry_delay(failure, retry, policy, deadline - monotonic())
             if delay is None:
                 raise
             logger.warning("Retrying model call in %.2fs after %s (retry %d/%d)",
-                           delay, failure.code, retry + 1, _DEFAULT_MODEL_RETRIES)
+                           delay, failure.code, retry + 1, policy.retry_count)
             if on_retry is not None:
-                on_retry(retry + 1, _DEFAULT_MODEL_RETRIES, delay, failure.code)
-        await asyncio.sleep(delay)
+                on_retry(retry + 1, policy.retry_count, delay, failure.code)
+            await asyncio.sleep(delay)
+            if monotonic() >= deadline:
+                raise
     return await model.ainvoke(messages, config=config)
 
 
@@ -324,7 +349,10 @@ class ModelPoolService:
     async def execute(self, name: str, attempt: Callable[[ResolvedChatModel], Awaitable[T]],
                       *, temperature: float | None = None, on_retry: ModelRetryCallback | None = None) -> T:
         pool = self.get(name)
+        deadline = monotonic() + pool.retry_deadline_seconds
         for member in pool.members:
+            if monotonic() >= deadline:
+                break
             if not self._enabled(member):
                 continue
             key = self._key(name, member)
@@ -356,14 +384,17 @@ class ModelPoolService:
                             from agent.modules.notifications import report_provider_limit
 
                             await report_provider_limit(exc)
-                        delay = _retry_delay(failure, retry)
-                        if not guard.started and retry < pool.retry_count and delay is not None:
+                        delay = None
+                        if not guard.started and retry < pool.retry_count:
+                            delay = _retry_delay(failure, retry, pool, deadline - monotonic())
+                        if delay is not None:
                             logger.warning("Retrying model pool %s member %s/%s in %.2fs after %s (retry %d/%d)",
                                            *key, delay, failure.code, retry + 1, pool.retry_count)
                             if on_retry is not None:
                                 on_retry(retry + 1, pool.retry_count, delay, failure.code)
                             await self._sleep(delay)
-                            continue
+                            if monotonic() < deadline:
+                                continue
                         self._fail(key, state, failure, pool)
                         if guard.started:
                             raise
