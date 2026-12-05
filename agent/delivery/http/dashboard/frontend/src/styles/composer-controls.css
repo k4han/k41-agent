@@ -366,7 +366,7 @@
 .chat-composer-send-wrapper {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--chat-composer-send-gap);
   flex-shrink: 0;
 }
 
@@ -478,67 +478,63 @@
   cursor: not-allowed;
 }
 
-/* Send Button */
-.chat-composer-send {
-  background: var(--fg);
-  color: var(--bg);
-  border-radius: var(--radius-md, 8px);
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-  transition:
-    background-color 140ms ease,
-    transform 120ms ease,
-    box-shadow 140ms ease,
-    opacity 140ms ease;
+.chat-composer-send,
+.chat-composer-stop {
+  --action-fill: light-dark(#202a3b, #e9eef7);
+  --action-hover: light-dark(#34435a, #fff);
+  --action-color: light-dark(#fff, #18202d);
+  --action-border: transparent;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border-color: var(--action-border);
+  border-radius: 10px;
+  background-color: var(--action-fill);
+  color: var(--action-color);
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
-.chat-composer-send:hover:not(:disabled) {
-  background: var(--fg);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  color: var(--bg);
+.chat-composer-send:hover:not(:disabled),
+.chat-composer-stop:hover:not(:disabled) {
+  background-color: var(--action-hover);
+  color: var(--action-color);
 }
 
-.chat-composer-send:active:not(:disabled) {
+.chat-composer-send:active:not(:disabled),
+.chat-composer-stop:active:not(:disabled) {
   transform: scale(0.96);
 }
 
+.chat-composer-send:focus-visible,
+.chat-composer-stop:focus-visible {
+  outline: 2px solid light-dark(#2852b5, #a6bfff);
+  outline-offset: 3px;
+}
+
 .chat-composer-send:disabled {
-  background: var(--surface-3);
-  color: var(--muted);
-  box-shadow: none;
-  cursor: not-allowed;
-  opacity: 0.6;
+  border-color: light-dark(#dce1e8, #353c49);
+  background-color: light-dark(#f0f2f6, #14171d);
+  color: light-dark(#536072, #abb5c6);
+  opacity: 1;
 }
 
-/* Stop Button */
-.chat-composer-stop {
-  background: var(--fg);
-  color: var(--bg);
-  border: 1px solid var(--fg);
-  border-radius: var(--radius-md, 8px);
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  animation: stopPulse 1.8s ease-in-out infinite;
+.chat-composer-stop,
+.chat-composer-send[data-action="retry"] {
+  --action-fill: light-dark(#fff0f1, #41262d);
+  --action-hover: color-mix(in srgb, var(--action-color) 16%, var(--surface));
+  --action-color: light-dark(#a42631, #ffb3b9);
+  --action-border: light-dark(#efc8cd, #78414d);
 }
 
-.chat-composer-stop:hover {
-  background: var(--fg);
-  color: var(--bg);
+.chat-composer-send[data-action="stopping"] {
+  border-color: light-dark(#c1cffa, #465a85);
+  background-color: light-dark(#edf2ff, #25324e);
+  color: light-dark(#2852b5, #a6bfff);
 }
 
-@keyframes stopPulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--fg) 30%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 0%, transparent);
-  }
+.chat-composer-stop svg,
+.chat-composer-send[data-action="resume"] svg {
+  fill: currentColor;
+  stroke-width: 0;
 }
 
 /* More Menu Popover */

@@ -1,5 +1,6 @@
 .chat-composer-toolbar {
   --chat-composer-action-gap: 6px;
+  --chat-composer-send-gap: 6px;
   gap: 6px;
   padding: 6px 10px;
   border-top: 0;
@@ -13,17 +14,30 @@
 }
 
 .chat-composer-toolbar > .chat-composer-actions {
+  --context-popover-offset: calc(var(--touch-target) + var(--chat-composer-action-gap));
   margin-left: auto;
   flex: 0 0 auto;
   gap: var(--chat-composer-action-gap);
 }
 
+.chat-composer-toolbar:has(.chat-composer-send + .chat-composer-stop) {
+  flex-wrap: wrap;
+}
+
+.chat-composer-toolbar:has(.chat-composer-send + .chat-composer-stop) > .chat-composer-tier-selectors {
+  flex: 1 1 min-content;
+}
+
+.chat-composer-actions:has(.chat-composer-send + .chat-composer-stop) {
+  --context-popover-offset: calc(2 * var(--touch-target) + var(--chat-composer-send-gap) + var(--chat-composer-action-gap));
+}
+
 .chat-composer-actions .context-window-popover {
-  right: calc(-40px - var(--chat-composer-action-gap));
+  right: calc(-1 * var(--context-popover-offset));
 }
 
 .chat-composer-actions .context-window-popover::after {
-  right: calc(54px + var(--chat-composer-action-gap));
+  right: calc(14px + var(--context-popover-offset));
 }
 
 .chat-composer-tier-selectors > .agent-model-picker-wrapper {

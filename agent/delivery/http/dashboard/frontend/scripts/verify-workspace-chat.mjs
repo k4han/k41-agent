@@ -591,7 +591,8 @@ try {
         const rects = controls.map(selector => composer.querySelector(selector)).filter(el => getComputedStyle(el).display !== 'none').map(el => el.getBoundingClientRect());
         return {
           fits: rects.every(r => r.left >= outer.left && r.right <= outer.right + 1 && r.width >= 40 && r.height >= 40),
-          row: rects.every(r => Math.abs(r.top - rects[0].top) < 1),
+          row: rects.every(r => Math.abs((r.top + r.height / 2) - (rects[0].top + rects[0].height / 2)) < 1),
+          sendSize: rects.at(-1).width === 44 && rects.at(-1).height === 44,
           overflow: bar.scrollWidth > bar.clientWidth,
           separateEffort: !!composer.querySelector('.chat-effort-button'),
           namesClipped: ['.agent-model-badge-agent', '.agent-model-badge-model'].map(selector => {
@@ -637,7 +638,7 @@ try {
           })(),
         };
       })()`);
-      assert.equal(bounds.fits && bounds.row && !bounds.overflow, true, `single-row composer at ${width}px, dark=${dark}: ${JSON.stringify(bounds)}`);
+      assert.equal(bounds.fits && bounds.row && bounds.sendSize && !bounds.overflow, true, `single-row composer with 44px send at ${width}px, dark=${dark}: ${JSON.stringify(bounds)}`);
       assert.equal(bounds.grouped && bounds.packed && bounds.sendRight && bounds.contextBesideSend, true, `grouped left controls and right send at ${width}px: ${JSON.stringify(bounds)}`);
       assert.equal(bounds.separateEffort, false);
       assert.equal(bounds.plainEffort, true, `plain effort label fits next to the model at ${width}px: ${JSON.stringify(bounds)}`);
@@ -1131,10 +1132,10 @@ try {
       const send = composer.querySelector('.chat-composer-send').getBoundingClientRect();
       const agent = composer.querySelector('.agent-picker-trigger').getBoundingClientRect();
       const model = composer.querySelector('.model-picker-trigger').getBoundingClientRect();
-      return toolbar.scrollWidth <= toolbar.clientWidth && context.width >= 40 && send.width >= 40
+      return toolbar.scrollWidth <= toolbar.clientWidth && context.width >= 40 && send.width === 44 && send.height === 44
         && agent.width >= 40 && model.width >= 40 && model.left >= agent.right
         && context.right <= send.left && send.left - context.right <= 6 && bounds.right - send.right <= 12
-        && send.right <= bounds.right && Math.abs(context.top - send.top) < 1;
+        && send.right <= bounds.right && Math.abs((context.top + context.height / 2) - (send.top + send.height / 2)) < 1;
     })()`), true, `context and send remain visible at ${width}px`);
     await openPicker();
     if (width === 375 || width === 960) await screenshot(`locked-project-${width}`);

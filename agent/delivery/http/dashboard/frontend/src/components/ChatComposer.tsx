@@ -1,8 +1,9 @@
 import {
   ArrowUp,
   FileText,
-  Hourglass,
   Image as ImageIcon,
+  ListPlus,
+  LoaderCircle,
   Play,
   Plus,
   Paperclip,
@@ -97,7 +98,7 @@ export interface ChatComposerProps {
 const PRIMARY_ACTIONS = {
   send: { label: "Send message", icon: ArrowUp },
   stop: { label: "Stop generating", icon: Square },
-  stopping: { label: "Stopping response", icon: Hourglass },
+  stopping: { label: "Stopping response", icon: LoaderCircle },
   retry: { label: "Retry response", icon: RotateCcw },
   resume: { label: "Resume response", icon: Play },
 } as const;
@@ -648,11 +649,12 @@ export function ChatComposer(props: ChatComposerProps) {
                 title="Queue message (Enter)"
                 aria-label="Queue message"
               >
-                <ArrowUp size={16} aria-hidden="true" />
+                <ListPlus size={16} strokeWidth={3} aria-hidden="true" />
               </button>
             </Show>
             <button
               class={`chat-composer-icon ${primaryAction() === "stop" ? "chat-composer-stop" : "chat-composer-send"}`}
+              data-action={primaryAction()}
               type="button"
               onClick={activatePrimaryAction}
               disabled={primaryDisabled()}
@@ -660,7 +662,13 @@ export function ChatComposer(props: ChatComposerProps) {
               aria-label={actionDetails().label}
               aria-busy={primaryAction() === "stopping"}
             >
-              <Dynamic component={actionDetails().icon} size={primaryAction() === "stop" ? 14 : 16} aria-hidden="true" />
+              <Dynamic
+                component={actionDetails().icon}
+                size={primaryAction() === "stop" ? 14 : 16}
+                strokeWidth={3}
+                class={primaryAction() === "stopping" ? "spin-icon" : undefined}
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>

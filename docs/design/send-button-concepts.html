@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Kai Console · Send button concepts</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --canvas: light-dark(#f6f7fa, #111419);
+      --surface: light-dark(#fff, #1a1e25);
+      --stage: light-dark(#f0f2f6, #14171d);
+      --stage-dot: light-dark(#d8dee8, #2a303b);
+      --fg: light-dark(#18202d, #f0f3f8);
+      --muted: light-dark(#536072, #abb5c6);
+      --border: light-dark(#dce1e8, #353c49);
+      --accent: light-dark(#2852b5, #a6bfff);
+      --accent-soft: light-dark(#edf2ff, #25324e);
+      --accent-edge: light-dark(#c1cffa, #465a85);
+      --ink-solid: light-dark(#202a3b, #e9eef7);
+      --ink-solid-hover: light-dark(#34435a, #fff);
+      --ink-solid-fg: light-dark(#fff, #18202d);
+      --danger: light-dark(#a42631, #ffb3b9);
+      --danger-soft: light-dark(#fff0f1, #41262d);
+      --danger-edge: light-dark(#efc8cd, #78414d);
+      --success: light-dark(#206c4c, #9bdcbc);
+      --success-soft: light-dark(#e8f5ee, #243c33);
+      --shadow: 0 8px 24px light-dark(rgb(32 42 59 / .06), rgb(0 0 0 / .24));
+      background: var(--canvas);
+      color: var(--fg);
+      font: 14px/1.5 Inter, system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body, h1, h2, p { margin: 0; }
+    button, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    [hidden] { display: none !important; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .page {
+      width: min(1120px, calc(100% - 40px));
+      margin: clamp(28px, 7vw, 88px) auto 40px;
+    }
+
+    h1 {
+      font-size: clamp(30px, 5vw, 48px);
+      font-weight: 680;
+      line-height: 1.12;
+      letter-spacing: -.045em;
+    }
+
+    .intro { margin-top: 10px; color: var(--muted); }
+
+    .state-picker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 20px;
+      margin: 30px 0 16px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+
+    .state-picker h2 { font-size: 13px; font-weight: 650; }
+    .states { display: flex; flex-wrap: wrap; gap: 4px; }
+
+    .state-button {
+      min-height: 36px;
+      padding: 4px 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 550;
+    }
+
+    .state-button:hover { background: var(--stage); color: var(--fg); }
+    .state-button[aria-pressed="true"] {
+      border-color: var(--accent-edge);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .concepts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .concept {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 18px 16px 8px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      --action-fill: var(--ink-solid);
+      --action-hover: var(--ink-solid-hover);
+      --action-color: var(--ink-solid-fg);
+      --action-border: transparent;
+    }
+
+    .concept:has(.choice input:checked) {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+    }
+
+    .concept header { margin: 0 2px 14px; }
+    .concept h2 { font-size: 17px; letter-spacing: -.02em; }
+    .concept header p { margin-top: 2px; color: var(--muted); font-size: 13px; }
+
+    .preview {
+      display: grid;
+      align-content: center;
+      gap: 12px;
+      flex: 1;
+      min-height: 196px;
+      padding: 16px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background-color: var(--stage);
+      background-image: radial-gradient(var(--stage-dot) .75px, transparent .75px);
+      background-size: 14px 14px;
+    }
+
+    .composer {
+      display: grid;
+      gap: 4px;
+      padding: 9px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .composer:has(textarea:focus-visible) { border-color: var(--accent); }
+
+    .composer textarea {
+      width: 100%;
+      min-height: 48px;
+      padding: 5px 4px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      resize: none;
+    }
+
+    .composer textarea:focus-visible { outline: none; }
+    .composer textarea::placeholder { color: var(--muted); }
+
+    .actions { display: flex; align-items: center; justify-self: end; gap: 6px; }
+
+    .message-button, .queue-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid var(--action-border);
+      border-radius: 10px;
+      background: var(--action-fill);
+      color: var(--action-color);
+      transition: background-color 140ms ease, transform 140ms ease;
+    }
+
+    .message-button:hover:not(:disabled), .queue-button:hover:not(:disabled) {
+      background: var(--action-hover);
+    }
+
+    .message-button:active:not(:disabled), .queue-button:active:not(:disabled) {
+      transform: scale(.96);
+    }
+
+    .message-button:disabled, .queue-button:disabled {
+      border-color: var(--border);
+      background: var(--stage);
+      color: var(--muted);
+      cursor: not-allowed;
+    }
+
+    .concept[data-state="sending"] .message-button,
+    .concept[data-state="stopping"] .message-button {
+      border-color: var(--accent-edge);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .concept:is([data-state="responding"], [data-state="responding-with-draft"], [data-state="failed"]) button.message-button {
+      --action-fill: var(--danger-soft);
+      --action-hover: color-mix(in srgb, var(--danger) 16%, var(--surface));
+      --action-color: var(--danger);
+      --action-border: var(--danger-edge);
+    }
+
+    .concept[data-state="complete"] .message-button {
+      border-color: transparent;
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .concept[data-concept="white"] :is(.message-button, .queue-button) {
+      border-color: #bdbdbd;
+      background: #fff;
+      color: #202020;
+    }
+
+    .concept[data-concept="white"] :is(.message-button, .queue-button):disabled {
+      border-color: #ddd;
+      color: #696969;
+    }
+
+    .concept[data-concept="white"] :is(.message-button, .queue-button):hover:not(:disabled) {
+      border-color: #666;
+      background: #fff;
+    }
+
+    .concept[data-concept="white"] :is(.message-button, .queue-button):focus-visible {
+      outline-color: light-dark(#333, #fff);
+    }
+
+    .combined-actions { position: relative; }
+    .combined-actions summary { display: flex; list-style: none; cursor: pointer; }
+    .combined-actions summary::-webkit-details-marker { display: none; }
+
+    .response-options {
+      position: absolute;
+      z-index: 2;
+      right: 0;
+      bottom: calc(100% + 6px);
+      display: grid;
+      width: max-content;
+      min-width: 152px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .response-options button {
+      min-height: 44px;
+      padding: 6px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      text-align: left;
+      font-size: 13px;
+    }
+
+    .response-options button:hover { background: var(--stage); }
+    .response-options [data-action="stop"] { color: var(--danger); }
+    .response-options [data-action="stop"]:hover { background: var(--danger-soft); }
+
+    .glyph { position: relative; display: block; flex: none; width: 16px; height: 16px; }
+    .glyph::before, .glyph::after { position: absolute; content: ""; }
+    .glyph[data-icon="arrow"]::before {
+      inset: 3px 7px 1px;
+      border-radius: 2px;
+      background: currentColor;
+    }
+
+    .glyph[data-icon="arrow"]::after {
+      top: 3px;
+      left: 4px;
+      width: 8px;
+      height: 8px;
+      border-top: 2px solid;
+      border-left: 2px solid;
+      transform: rotate(45deg);
+    }
+
+    .glyph:is([data-icon="queue"], [data-icon="queue-stop"])::before {
+      top: 3px;
+      left: 1px;
+      width: 8px;
+      height: 2px;
+      border-radius: 1px;
+      background: currentColor;
+      box-shadow: 0 4px, 0 8px;
+    }
+
+    .glyph[data-icon="queue"]::after {
+      right: 0;
+      bottom: 2px;
+      width: 6px;
+      height: 6px;
+      background:
+        linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
+        linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+    }
+
+    .glyph[data-icon="queue-stop"]::after {
+      top: 5px;
+      right: 0;
+      width: 6px;
+      height: 6px;
+      border-radius: 1px;
+      background: currentColor;
+    }
+
+    .glyph[data-icon="stop"]::before { inset: 3px; border-radius: 2px; background: currentColor; }
+    .glyph[data-icon="play"]::before {
+      inset: 2px;
+      background: currentColor;
+      clip-path: polygon(20% 0, 100% 50%, 20% 100%);
+    }
+
+    .glyph[data-icon="check"]::before {
+      inset: 1px 5px 4px;
+      border-right: 2px solid;
+      border-bottom: 2px solid;
+      transform: rotate(45deg);
+    }
+
+    .glyph[data-icon="spinner"]::before, .glyph[data-icon="retry"]::before {
+      inset: 1px;
+      border: 2px solid;
+      border-left-color: transparent;
+      border-radius: 50%;
+    }
+
+    .glyph[data-icon="spinner"]::before { animation: spin 800ms linear infinite; }
+    .glyph[data-icon="retry"]::after {
+      top: 1px;
+      left: 1px;
+      width: 5px;
+      height: 5px;
+      border-left: 2px solid;
+      border-bottom: 2px solid;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .preview-status {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      min-height: 36px;
+      padding-inline: 3px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .preview-status::before {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+
+    :is([data-state="responding"], [data-state="responding-with-draft"]) .preview-status { color: var(--accent); }
+    [data-state="failed"] .preview-status { color: var(--danger); }
+    [data-state="complete"] .preview-status { color: var(--success); }
+
+    .choice {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      margin-top: 4px;
+      padding-inline: 3px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+    }
+
+    .choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+    .choice:hover, .choice:has(input:checked) { color: var(--accent); }
+
+    @media (max-width: 800px) {
+      .page { width: min(540px, calc(100% - 28px)); }
+      .concepts { grid-template-columns: 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .message-button, .queue-button { transition: none; }
+      .glyph[data-icon="spinner"]::before { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>Send button concepts</h1>
+      <p class="intro">Compare all three in the same state, or type in a preview to try sending.</p>
+    </header>
+
+    <div class="state-picker">
+      <h2 id="states-title">Preview state</h2>
+      <div class="states" role="group" aria-labelledby="states-title">
+        <button type="button" class="state-button" data-state="empty" aria-pressed="false">Empty</button>
+        <button type="button" class="state-button" data-state="ready" aria-pressed="true">Ready</button>
+        <button type="button" class="state-button" data-state="sending" aria-pressed="false">Sending</button>
+        <button type="button" class="state-button" data-state="responding" aria-pressed="false">Responding</button>
+        <button type="button" class="state-button" data-state="responding-with-draft" aria-pressed="false">Running with draft</button>
+        <button type="button" class="state-button" data-state="stopping" aria-pressed="false">Stopping</button>
+        <button type="button" class="state-button" data-state="complete" aria-pressed="false">Complete</button>
+        <button type="button" class="state-button" data-state="failed" aria-pressed="false">Failed</button>
+        <button type="button" class="state-button" data-state="paused" aria-pressed="false">Paused</button>
+      </div>
+    </div>
+
+    <section class="concepts" aria-label="Button designs">
+      <article class="concept" data-concept="compact" aria-labelledby="compact-title">
+        <header>
+          <h2 id="compact-title">Compact</h2>
+          <p>A 44 px icon button for tight spaces.</p>
+        </header>
+        <div class="preview"></div>
+        <label class="choice"><input type="radio" name="concept" value="compact"> Choose Compact</label>
+      </article>
+      <article class="concept" data-concept="white" aria-labelledby="white-title">
+        <header>
+          <h2 id="white-title">White compact</h2>
+          <p>A white button with a gray outline.</p>
+        </header>
+        <div class="preview"></div>
+        <label class="choice"><input type="radio" name="concept" value="white"> Choose White compact</label>
+      </article>
+      <article class="concept" data-concept="combined" aria-labelledby="combined-title">
+        <header>
+          <h2 id="combined-title">Combined actions</h2>
+          <p>Queue or stop from one button.</p>
+        </header>
+        <div class="preview"></div>
+        <label class="choice"><input type="radio" name="concept" value="combined"> Choose Combined actions</label>
+      </article>
+    </section>
+  </main>
+
+  <template id="composer-template">
+    <form class="composer">
+      <textarea rows="2" placeholder="Type a message"></textarea>
+      <div class="actions">
+        <button class="queue-button" type="button" aria-label="Queue message" title="Queue message (Enter)" hidden>
+          <span class="glyph" data-icon="queue" aria-hidden="true"></span>
+        </button>
+        <button class="message-button" type="submit">
+          <span class="glyph" aria-hidden="true"></span>
+        </button>
+        <details class="combined-actions" hidden>
+          <summary class="message-button" aria-label="Queue message or stop generating" title="Queue message or stop generating">
+            <span class="glyph" data-icon="queue-stop" aria-hidden="true"></span>
+          </summary>
+          <div class="response-options" role="group" aria-label="Response actions">
+            <button type="button" data-action="queue">Queue message</button>
+            <button type="button" data-action="stop">Stop response</button>
+          </div>
+        </details>
+      </div>
+    </form>
+    <p class="preview-status" role="status"></p>
+  </template>
+
+  <script>
+    const states = {
+      empty: { name: "Send message", icon: "arrow", status: "Type a message to send.", disabled: true },
+      ready: { name: "Send message", icon: "arrow", status: "Ready to send." },
+      sending: { name: "Sending message", icon: "spinner", status: "Sending message…", disabled: true, busy: true },
+      responding: { name: "Stop generating", icon: "stop", status: "Generating a response…" },
+      stopping: { name: "Stopping response", icon: "spinner", status: "Stopping response…", disabled: true, busy: true },
+      complete: { name: "Response complete", icon: "check", status: "Response complete.", disabled: true },
+      failed: { name: "Retry send", icon: "retry", status: "Send failed. Try again." },
+      paused: { name: "Resume response", icon: "play", status: "Response paused." },
+    };
+
+    const cards = Array.from(document.querySelectorAll(".concept"));
+    const stateButtons = document.querySelectorAll(".state-button");
+    const composerTemplate = document.getElementById("composer-template");
+    const responseTime = 4000;
+
+    function syncStatePicker() {
+      for (const button of stateButtons) {
+        const matchesAll = cards.every((card) => card.dataset.state === button.dataset.state);
+        button.setAttribute("aria-pressed", String(matchesAll));
+      }
+    }
+
+    function setupPreview(card) {
+      const preview = card.querySelector(".preview");
+      preview.append(composerTemplate.content.cloneNode(true));
+      const form = preview.querySelector(".composer");
+      const input = preview.querySelector("textarea");
+      const primary = preview.querySelector("button.message-button");
+      const icon = primary.querySelector(".glyph");
+      const queue = preview.querySelector(".queue-button");
+      const combinedActions = preview.querySelector(".combined-actions");
+      const status = preview.querySelector(".preview-status");
+      const usesCombinedActions = card.dataset.concept === "combined";
+      const designName = card.querySelector("h2").textContent;
+      input.setAttribute("aria-label", `Message for the ${designName} preview`);
+
+      let phase = "ready";
+      let timer = null;
+      let queued = 0;
+      const hasDraft = () => Boolean(input.value.trim());
+      const canQueueDraft = () => phase === "responding" && hasDraft();
+
+      function render() {
+        const state = states[phase];
+        const canQueue = canQueueDraft();
+        const showCombinedActions = usesCombinedActions && canQueue;
+        card.dataset.state = canQueue ? "responding-with-draft" : phase;
+        icon.dataset.icon = state.icon;
+        primary.setAttribute("aria-label", state.name);
+        primary.title = phase === "ready" ? `${state.name} (Enter)` : state.name;
+        primary.disabled = Boolean(state.disabled);
+        primary.setAttribute("aria-busy", String(Boolean(state.busy)));
+        input.readOnly = Boolean(state.busy);
+        queue.hidden = !canQueue || showCombinedActions;
+        primary.hidden = showCombinedActions;
+        combinedActions.hidden = !showCombinedActions;
+        if (!showCombinedActions) combinedActions.open = false;
+
+        const queueStatus = queued ? ` ${queued} queued.` : "";
+        const statusText = `${state.status}${queueStatus}`;
+        if (status.textContent !== statusText) status.textContent = statusText;
+        syncStatePicker();
+      }
+
+      function changeState(next, after, delay) {
+        window.clearTimeout(timer);
+        timer = after ? window.setTimeout(after, delay) : null;
+        phase = next;
+        render();
+      }
+
+      function startSending() {
+        changeState("sending", startResponse, 650);
+      }
+
+      function startResponse() {
+        changeState("responding", finishResponse, responseTime);
+      }
+
+      function finishResponse() {
+        if (queued) {
+          queued -= 1;
+          startSending();
+        } else {
+          changeState(hasDraft() ? "ready" : "complete");
+        }
+      }
+
+      function queueDraft() {
+        if (!canQueueDraft()) return;
+        queued += 1;
+        input.value = "";
+        input.focus({ preventScroll: true });
+        if (timer === null) timer = window.setTimeout(finishResponse, responseTime);
+        render();
+      }
+
+      function stopResponse() {
+        if (phase !== "responding") return;
+        changeState("stopping", () => changeState("paused"), 500);
+        input.focus({ preventScroll: true });
+      }
+
+      input.addEventListener("input", () => {
+        if (phase === "responding") {
+          render();
+        } else if (!input.readOnly) {
+          changeState(hasDraft() ? "ready" : "empty");
+        }
+      });
+
+      input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+        if (phase === "ready") {
+          event.preventDefault();
+          form.requestSubmit(primary);
+        } else if (canQueueDraft()) {
+          event.preventDefault();
+          queueDraft();
+        }
+      });
+
+      queue.addEventListener("click", queueDraft);
+      if (usesCombinedActions) {
+        const trigger = combinedActions.querySelector("summary");
+        combinedActions.querySelector('[data-action="queue"]').addEventListener("click", queueDraft);
+        combinedActions.querySelector('[data-action="stop"]').addEventListener("click", stopResponse);
+        combinedActions.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !combinedActions.open) return;
+          event.preventDefault();
+          combinedActions.open = false;
+          trigger.focus({ preventScroll: true });
+        });
+        combinedActions.addEventListener("focusout", (event) => {
+          if (!combinedActions.contains(event.relatedTarget)) combinedActions.open = false;
+        });
+        document.addEventListener("pointerdown", (event) => {
+          if (!combinedActions.contains(event.target)) combinedActions.open = false;
+        });
+      }
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (primary.disabled) return;
+
+        switch (phase) {
+          case "ready":
+          case "failed":
+            input.value = "";
+            startSending();
+            input.focus({ preventScroll: true });
+            break;
+          case "responding":
+            stopResponse();
+            break;
+          case "paused":
+            startResponse();
+            break;
+        }
+      });
+
+      return (state) => {
+        queued = 0;
+        combinedActions.open = false;
+        if (state === "responding-with-draft") {
+          input.value = "Focus on the tests.";
+          changeState("responding");
+          return;
+        }
+        input.value = state === "ready" ? "Review my changes." : "";
+        changeState(state);
+      };
+    }
+
+    const previews = cards.map(setupPreview);
+    for (const button of stateButtons) {
+      button.addEventListener("click", () => {
+        for (const showState of previews) showState(button.dataset.state);
+      });
+    }
+    for (const showState of previews) showState("ready");
+  </script>
+</body>
+</html>

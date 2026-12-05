@@ -887,6 +887,19 @@ try {
   await until(() => js('location.pathname === "/c/queued"'), 'temporary queue moves to the new conversation');
   await until(() => queueSnapshot.messages.length === 1, 'the temporary queue is saved on the server');
   await typePrompt('Queue with file');
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await js(`(() => {
+    const toolbar = document.querySelector('.chat-composer-toolbar');
+    const queue = toolbar.querySelector('[aria-label="Queue message"]').getBoundingClientRect();
+    const stop = toolbar.querySelector('[aria-label="Stop generating"]').getBoundingClientRect();
+    const context = toolbar.querySelector('.context-window-circle-btn').getBoundingClientRect();
+    const permission = toolbar.querySelector('.permission-mode-picker button').getBoundingClientRect();
+    return toolbar.scrollWidth <= toolbar.clientWidth
+      && (permission.right <= context.left || permission.bottom <= context.top)
+      && queue.width === 44 && queue.height === 44 && stop.width === 44 && stop.height === 44
+      && queue.right < stop.left && stop.right <= toolbar.getBoundingClientRect().right;
+  })()`), true, 'queue and stop fit alongside the other composer controls at 320px');
+  await call('Emulation.clearDeviceMetricsOverride');
   await js(`(() => {
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File(['Notes'], 'queue-note.txt', { type: 'text/plain' }));
