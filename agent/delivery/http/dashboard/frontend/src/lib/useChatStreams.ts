@@ -70,6 +70,7 @@ export function useChatStreams(params: UseChatStreamsParams) {
   const streaming = () => {
     return currentStream()?.streaming[0]() ?? localStreaming();
   };
+  const streamSettlement = () => currentStream()?.settlement[0]() ?? null;
 
   const setStreaming = (v: boolean, targetThreadId?: string) => {
     const tid = targetThreadId || currentStreamThreadId();
@@ -415,6 +416,7 @@ export function useChatStreams(params: UseChatStreamsParams) {
     composerItems,
     setItems,
     streaming,
+    streamSettlement,
     setStreaming,
     controller,
     setController,

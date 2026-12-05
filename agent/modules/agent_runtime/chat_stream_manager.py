@@ -172,6 +172,7 @@ class ChatStreamSession:
         self.queues: set[asyncio.Queue[None]] = set()
         self.task: asyncio.Task[None] | None = None
         self.done = False
+        self.stopped_by_user = False
         self._superseded = False
         self._on_done: Callable[[ChatStreamSession], None] | None = None
         self.message_queue = message_queue
@@ -224,7 +225,10 @@ class ChatStreamSession:
             logger.info("Graph drained for thread %s", self.thread_id)
         except asyncio.CancelledError:
             logger.info("Background chat stream task cancelled for thread %s", self.thread_id)
-            await self._push_error_event({"type": "error", "content": "Chat execution stopped."})
+            event = {"type": "error", "content": "Chat execution stopped."}
+            if self.stopped_by_user:
+                event["code"] = "execution_stopped"
+            await self._push_error_event(event)
             raise
         except BaseException as exc:
             self.exception = exc
@@ -667,6 +671,10 @@ class ChatStreamManager:
     async def get_session(self, thread_id: str) -> ChatStreamSession | None:
         """Retrieve an active stream session for a thread, if any exists."""
         return self._sessions.get(resolve_thread_id(thread_id))
+
+    async def wait_for_session_stop(self, session: ChatStreamSession) -> None:
+        """Wait for the selected run to release its checkpoint and queue."""
+        await self._wait_for_sessions([session])
 
     async def remove_session(self, thread_id: str, session: ChatStreamSession | None = None) -> None:
         """Remove a session on the manager's event loop.

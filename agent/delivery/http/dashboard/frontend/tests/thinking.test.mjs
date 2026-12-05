@@ -119,7 +119,6 @@ function createStream(placeholderText = 'Thinking...') {
     updateToolResult: () => {},
     updatePlanReviewResult: () => {},
     updateUserInputRequestResult: () => {},
-    setRecursionLimitReached: () => {},
     onThreadCreated: () => {},
   };
   const placeholderId = callbacks.appendItem({ type: 'message', role: 'assistant', text: placeholderText });

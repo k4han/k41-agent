@@ -317,7 +317,7 @@ async function runAdversarialM2Suite() {
     { selector: '.chat-model-picker', minW: 0, minH: 40, desc: 'Chat Model Picker Trigger' },
     { selector: '.chat-model-picker .model-picker-star', minW: 40, minH: 40, desc: 'Chat Model Picker Star' },
     { selector: '.message-edit-btn', minW: 0, minH: 40, desc: 'Message Edit Save Button' },
-    { selector: '.chat-recursion-warning-btn', minW: 0, minH: 40, desc: 'Chat Recursion Warning Button' },
+    { selector: '.chat-composer-send', minW: 40, minH: 40, desc: 'Chat Composer Primary Action' },
     { selector: '.chat-attachment-remove', minW: 40, minH: 40, desc: 'Chat Attachment Remove Button' },
     { selector: '.cw-compact-btn', minW: 0, minH: 40, desc: 'Context Window Compact Button' },
   ];

@@ -165,8 +165,11 @@ export interface ContextUsage {
 export type PersistedStreamSignals = {
   selection?: ChatModelPreference & { agentName: string };
   acceptsQueuedMessages?: boolean;
+  request?: Promise<Response>;
+  stopRequest?: Promise<void>;
   items: ReturnType<typeof createTranscriptItems>;
   streaming: ReturnType<typeof createSignal<boolean>>;
+  settlement: ReturnType<typeof createSignal<"stopping" | "refreshing" | null>>;
   controller: ReturnType<typeof createSignal<AbortController | null>>;
   reportedContextUsage: ReturnType<typeof createSignal<ContextUsage | null>>;
 };
@@ -190,6 +193,7 @@ export function getOrCreateStreamSignals(
     entry = {
       items: createTranscriptItems(initialItems),
       streaming: createSignal<boolean>(false),
+      settlement: createSignal<"stopping" | "refreshing" | null>(null),
       controller: createSignal<AbortController | null>(null),
       reportedContextUsage: createSignal<ContextUsage | null>(null),
     };
@@ -214,7 +218,7 @@ export function hasPersistedStream(threadId: string): boolean {
 export function cleanupStaleStreams(): void {
   const toDelete: string[] = [];
   for (const [threadId, entry] of persistedStreams) {
-    if (!entry.streaming[0]()) {
+    if (!entry.streaming[0]() && !entry.settlement[0]()) {
       toDelete.push(threadId);
     }
   }

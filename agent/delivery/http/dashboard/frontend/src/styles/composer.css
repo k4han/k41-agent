@@ -42,7 +42,6 @@
 
 .chat-composer > .chat-todos-box,
 .chat-composer > .user-input-request-card,
-.chat-composer > .chat-recursion-warning,
 .chat-composer > .chat-attachment-list {
   margin: 8px 12px 0;
 }
@@ -569,38 +568,6 @@
   color: var(--success, #2e7d32);
 }
 
-/* Recursion Limit Warning Banner */
-.chat-recursion-warning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  background: rgba(180, 83, 9, 0.08);
-  border: 1px solid var(--warning);
-  border-radius: var(--radius);
-  font-size: var(--font-size-chat);
-  color: var(--fg);
-}
-
-.dark .chat-recursion-warning {
-  background: rgba(245, 158, 11, 0.1);
-}
-
-.chat-recursion-warning-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--warning);
-  font-weight: 500;
-  flex: 1;
-}
-
-.chat-recursion-warning-icon {
-  flex-shrink: 0;
-  color: var(--warning);
-}
-
 .chat-attachment-preview-pre {
   white-space: pre-wrap;
   word-break: break-all;
@@ -620,47 +587,12 @@
   margin: 0 auto;
 }
 
-.chat-recursion-warning-btn {
-  background-color: var(--warning);
-  border: 1px solid var(--warning);
-  color: #fff;
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 8px 12px;
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  border-radius: var(--radius-sm, 6px);
-  flex-shrink: 0;
-  transition: opacity 150ms ease;
-}
-
-.dark .chat-recursion-warning-btn {
-  color: #0a0a0a;
-  font-weight: 700;
-}
-
-.chat-recursion-warning-btn:hover {
-  opacity: 0.9;
-}
-
 @media (max-width: 640px) {
   .composer.chat-composer {
     padding: 0;
     border-radius: 10px;
   }
 
-  .chat-recursion-warning {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .chat-recursion-warning-btn {
-    width: 100%;
-    min-height: 40px;
-  }
 }
 
 

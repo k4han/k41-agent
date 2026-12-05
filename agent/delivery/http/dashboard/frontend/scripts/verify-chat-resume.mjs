@@ -47,16 +47,76 @@ fixtures['/dashboard-api/nav-projects'] = {
 let resumeResponse;
 let historyRefreshes = 0;
 let childHistoryRequests = 0;
+let controlledRuns = false;
+let holdHeaders = false;
+let liveRun;
+let pendingStop;
+let queueSnapshot;
+const stopRequests = [];
+const partialReply = 'Partial response before stopping';
+
+async function readJson(req) {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  return JSON.parse(body);
+}
+
+function openStream(res, threadId, runId) {
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'X-Thread-ID': threadId, 'X-Run-ID': runId });
+  res.flushHeaders();
+  protocolFixture(res, threadId);
+}
+
+function updateQueue(status, run) {
+  queueSnapshot = {
+    thread_id: history.thread_id, run_id: status === 'running' ? run.id : null, last_run_id: run.id,
+    revision: (queueSnapshot?.revision || 0) + 1, status, can_insert: false,
+    messages: [{ id: 'queued', revision: 1, text: 'Already queued', attachments: [], priority: false, sending: false }],
+  };
+  run.response.write(JSON.stringify({ ...queueSnapshot, type: 'chat_queue' }) + '\n');
+}
+
+function openControlledRun() {
+  openStream(liveRun.response, history.thread_id, liveRun.id);
+  updateQueue('running', liveRun);
+  liveRun.response.write(JSON.stringify({ type: 'message', content: partialReply }) + '\n');
+}
+
+function completeControlledRun(reply) {
+  history.active_checkpoint_id = liveRun.id + '-completed';
+  history.resume_error = null;
+  history.messages.push({ id: liveRun.id + '-answer', role: 'assistant', content: reply });
+  updateQueue('idle', liveRun);
+  liveRun.response.end(JSON.stringify({ type: 'final', content: reply }) + '\n');
+  liveRun = undefined;
+}
+
+function acknowledgeStop(canResume) {
+  history.active_checkpoint_id = liveRun.id + '-stopped';
+  history.resume_error = canResume ? {
+    checkpoint_id: history.active_checkpoint_id, code: 'execution_stopped', content: 'Chat execution stopped.',
+  } : null;
+  updateQueue('paused', liveRun);
+  liveRun.response.end(JSON.stringify({ type: 'error', code: 'execution_stopped', content: 'Chat execution stopped.' }) + '\n');
+  liveRun = undefined;
+  pendingStop.end(JSON.stringify({ success: true }));
+  pendingStop = undefined;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/v2/api/chat/events') {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    const payload = JSON.parse(body);
+    const payload = await readJson(req);
     sentMessages.push(payload);
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-    res.flushHeaders();
-    protocolFixture(res, payload.thread_id);
+    const runId = 'run-' + sentMessages.length;
+    if (controlledRuns) {
+      liveRun = { id: runId, response: res };
+      if (!payload.resume) history.messages.push({ id: runId + '-user', role: 'user', content: payload.message });
+      if (!holdHeaders) openControlledRun();
+      holdHeaders = false;
+      return;
+    }
+    openStream(res, payload.thread_id, runId);
     if (payload.resume) {
       resumeResponse = res;
     } else {
@@ -71,6 +131,17 @@ const server = http.createServer(async (req, res) => {
       ];
       res.end(JSON.stringify({ type: 'error', code: 'unknown', content: originalErrorText, message: friendlyErrorText }) + '\n');
     }
+    return;
+  }
+  if (url.pathname === '/dashboard-api/sessions/stop' && req.method === 'POST') {
+    stopRequests.push(await readJson(req));
+    pendingStop = res;
+    res.setHeader('Content-Type', 'application/json');
+    return;
+  }
+  if (url.pathname === '/v2/api/chat/failed-turn/message-queue' && queueSnapshot) {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(queueSnapshot));
     return;
   }
   if (url.pathname === '/v2/api/chat/failed-turn/subagents/child') {
@@ -146,8 +217,30 @@ try {
     if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
     return result.result.value;
   };
-  const continueButton = `document.querySelector('button[aria-label="Continue response"]')`;
-  const clickContinue = () => js(`${continueButton}.click()`);
+  const composerButton = label => `document.querySelector('.chat-composer button[aria-label="${label}"]')`;
+  const retryButton = composerButton('Retry response');
+  const resumeButton = composerButton('Resume response');
+  const sendButton = composerButton('Send message');
+  const stopButton = composerButton('Stop generating');
+  const stoppingButton = composerButton('Stopping response');
+  const click = button => js(`${button}.click()`);
+  const typeDraft = text => js(`(() => {
+    const input = document.querySelector('.chat-prompt-input');
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const pressEnter = () => js(`document.querySelector('.chat-prompt-input').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  async function attachDraft() {
+    await js(`(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['draft'], 'draft.txt', { type: 'text/plain' }));
+      const files = document.querySelector('.chat-composer input[type=file]');
+      files.files = transfer.files;
+      files.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await until(() => js('document.querySelectorAll(".chat-attachment-chip").length === 1'), 'draft attachment');
+  }
   const permissionButton = `document.querySelector('button[aria-label="Permission mode"]')`;
   async function choosePermissionMode(mode) {
     await until(() => js(`${permissionButton}?.disabled === false`), 'permission mode picker enabled');
@@ -162,44 +255,51 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: base + '/chat?thread_id=failed-turn' });
   await until(() => js(`document.querySelector('.chat-prompt-input')?.disabled === false && !!document.querySelector('.agent-model-picker-wrapper')`), 'loaded conversation and chat options');
-  await js(`(() => {
-    const input = document.querySelector('.chat-prompt-input');
-    input.value = 'Finish the original task';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('button[aria-label="Send message"]').click();
-  })()`);
+  await typeDraft('Finish the original task');
+  await click(sendButton);
   await until(() => historyRefreshes >= 2, 'failed checkpoint refreshed');
-  await until(() => js(`${continueButton}?.disabled === false`), 'inline continuation action after refresh');
+  await until(() => js(`${retryButton}?.disabled === false`), 'composer retries the failed checkpoint');
   assert.equal(await js('document.querySelectorAll(".message.user").length'), 1);
   assert.equal(await js('document.querySelector(".message.error .message-text").textContent'), friendlyErrorText);
   assert.equal(await js('document.body.textContent.includes("BadRequestError")'), false, 'raw diagnostics must not appear in the transcript or toast');
+  assert.equal(await js(`!!document.querySelector('.message.error[role="alert"] .message-error-icon')`), true);
+  assert.equal(await js(`document.querySelector('.message.error button') === null && document.querySelectorAll('.toast.error').length === 0`), true);
+  await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+  for (const dark of [false, true]) {
+    assert.equal(await js(`(() => {
+      document.documentElement.classList.toggle('dark', ${dark});
+      const error = document.querySelector('.message.error .message-bubble');
+      const button = ${retryButton};
+      return error.getBoundingClientRect().right <= innerWidth && error.scrollWidth <= error.clientWidth
+        && button.offsetWidth >= 40 && button.offsetHeight >= 40;
+    })()`), true, 'the alert and Retry fit a narrow viewport');
+  }
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.reload', { ignoreCache: true });
-  await until(() => js(`${continueButton}?.disabled === false`), 'continuation restored after page reload');
+  await until(() => js(`${retryButton}?.disabled === false`), 'retry restored after page reload');
   assert.equal(await js('document.querySelectorAll(".message.error").length'), 1, 'restoring must not duplicate the error');
   assert.equal(await js('document.querySelector(".message.error .message-text").textContent'), friendlyErrorText, 'page reload must show only the friendly message');
   await until(() => js(`!!document.querySelector('a[href="/c/other-turn"]')`), 'other conversation link');
   await js(`document.querySelector('a[href="/c/other-turn"]').click()`);
   await until(() => js('document.body.textContent.includes("Other conversation answer")'), 'other conversation loaded');
-  assert.equal(await js(`!!${continueButton}`), false, 'completed conversations must not inherit the failed action');
+  assert.equal(await js(`!!${retryButton}`), false, 'completed conversations must not inherit the failed action');
   await js(`document.querySelector('a[href="/c/failed-turn"]').click()`);
-  await until(() => js(`${continueButton}?.disabled === false`), 'continuation restored after switching conversations');
+  await until(() => js(`${retryButton}?.disabled === false`), 'retry restored after switching conversations');
   assert.equal(await js('document.querySelector(".message.error .message-text").textContent'), friendlyErrorText, 'reopening must show only the friendly message');
   assert.equal(sentMessages.length, 1, 'reopening must not automatically restart the failed run');
-  await js(`(() => {
-    const input = document.querySelector('.chat-prompt-input');
-    input.value = 'Keep this unsent draft';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    const transfer = new DataTransfer();
-    transfer.items.add(new File(['draft'], 'draft.txt', { type: 'text/plain' }));
-    const files = document.querySelector('.chat-composer input[type=file]');
-    files.files = transfer.files;
-    files.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
-  await until(() => js('document.querySelectorAll(".chat-attachment-chip").length === 1'), 'unsent draft attachment');
+  await typeDraft('New draft takes precedence over retry');
+  await until(() => js(`${sendButton}?.disabled === false`), 'draft replaces Retry with Send');
+  await attachDraft();
+  await typeDraft('');
+  await until(() => js(`${sendButton}?.disabled === false`), 'attachment alone replaces Retry with Send');
+  await js(`document.querySelector('.chat-attachment-remove').click()`);
+  await until(() => js(`${retryButton}?.disabled === false`), 'empty draft restores Retry');
+  await pressEnter();
+  assert.equal(sentMessages.length, 1, 'Enter in the empty input does not restart the run');
   assert.deepEqual(await js('JSON.parse(localStorage.getItem("k41.dashboard.lastChatModel"))'), { agentName: 'default', provider: 'test', model: 'demo-model' }, 'failed sends still remember their agent and model');
   const rememberedModel = { agentName: 'other-agent', provider: 'other', model: 'last-sent-model' };
   await js(`localStorage.setItem('k41.dashboard.lastChatModel', ${JSON.stringify(JSON.stringify(rememberedModel))})`);
-  await clickContinue();
+  await click(retryButton);
   await until(() => Boolean(resumeResponse), 'checkpoint continuation request');
   assert.equal(sentMessages.at(-1).resume, true);
   assert.equal(sentMessages.at(-1).message, '');
@@ -208,13 +308,13 @@ try {
   assert.equal(sentMessages.at(-1).attachments, undefined, 'draft attachments must not be resent');
   assert.equal(await js('document.querySelector(\'a[href="/c/failed-turn"]\')?.closest(".nav-history-item").classList.contains("running")'), true, 'resuming a checkpoint marks the conversation running');
   assert.deepEqual(await js('JSON.parse(localStorage.getItem("k41.dashboard.lastChatModel"))'), rememberedModel, 'resuming a checkpoint must not change the last sent model');
-  assert.equal(await js(`${continueButton}.disabled`), true);
+  assert.equal(await js(`!${retryButton} && !!${stopButton}`), true);
   assert.equal(await js('document.querySelectorAll(".message.user").length'), 1, 'resume must not create a user message');
   const modeForActiveRequest = sentMessages.at(-1).permission_mode;
   await choosePermissionMode('ask');
   assert.equal(sentMessages.at(-1).permission_mode, modeForActiveRequest);
   const requestCount = sentMessages.length;
-  await clickContinue();
+  await pressEnter();
   assert.equal(sentMessages.length, requestCount, 'busy continuation cannot start another run');
   const beforeSecondFailureRefresh = historyRefreshes;
   history.resume_error.content = 'TimeoutError("Raw provider diagnostics for the second failure")';
@@ -223,10 +323,10 @@ try {
   resumeResponse.end(JSON.stringify({ type: 'error', code: 'timeout', content: history.resume_error.content, message: history.resume_error.message }) + '\n');
   resumeResponse = null;
   await until(() => historyRefreshes > beforeSecondFailureRefresh, 'second failure refreshed');
-  await until(() => js(`${continueButton}?.disabled === false
+  await until(() => js(`${retryButton}?.disabled === false
     && document.querySelectorAll('.message.error').length === 1
     && document.querySelector('.message.error').textContent.includes('Provider timed out again')`), 'continuation enabled after another failure');
-  await clickContinue();
+  await click(retryButton);
   await until(() => Boolean(resumeResponse), 'second continuation request');
   resumeResponse.write(JSON.stringify({
     type: 'model_retry', retry: 1, max_retries: 2, delay_seconds: 1, reason: 'connection',
@@ -246,12 +346,10 @@ try {
   await until(() => js('document.body.textContent.includes("Task recovered successfully") && !document.querySelector(".message.error")'), 'success clears continuation action');
   assert.equal(await js('document.querySelector(\'a[href="/c/failed-turn"]\')?.closest(".nav-history-item").classList.contains("running")'), false, 'completed continuation clears the running indicator');
   assert.equal(await js('document.querySelectorAll(".message.user").length'), 1);
-  assert.equal(await js('document.querySelector(".chat-prompt-input").value'), 'Keep this unsent draft');
-  assert.equal(await js('document.querySelectorAll(".chat-attachment-chip").length'), 1);
   assert.deepEqual(await js('JSON.parse(localStorage.getItem("k41.dashboard.lastChatModel"))'), rememberedModel, 'repeated continuation and completion preserve the preference');
   await call('Page.reload', { ignoreCache: true });
   await until(() => js('document.body.textContent.includes("Task recovered successfully")'), 'completed conversation reloaded');
-  assert.equal(await js(`!!${continueButton}`), false, 'completed runs must stay completed after reload');
+  assert.equal(await js(`!!${retryButton}`), false, 'completed runs must stay completed after reload');
   history.messages.push(
     { id: 'delegation-call', role: 'assistant', content: '', tool_calls: [
       { id: 'delegate-tool', name: 'delegate_task', args: { sub_agent: 'Researcher' } },
@@ -304,10 +402,85 @@ try {
   resumeResponse.end(JSON.stringify({ type: 'final', content: 'Approval applied' }) + '\n');
   resumeResponse = null;
   await until(() => js(`!document.querySelector('.user-input-request-card')`), 'permission request settled');
+
+  controlledRuns = true;
+  await until(() => js(`${sendButton}?.disabled === true`), 'composer idle before stopping scenarios');
+  await typeDraft('Stop a response with a checkpoint');
+  await click(sendButton);
+  await until(() => js(`!!${stopButton} && document.querySelector('.chat-panel').textContent.includes(${JSON.stringify(partialReply)})`),
+    'partial response is visible');
+  await js(`(() => { const button = ${stopButton}; button.click(); button.click(); })()`);
+  await until(() => Boolean(pendingStop), 'stop targets the current run');
+  assert.deepEqual(stopRequests, [{ thread_id: history.thread_id, run_id: liveRun.id }]);
+  assert.equal(await js(`${stoppingButton}?.disabled`), true);
+  acknowledgeStop(true);
+  await until(() => js(`${resumeButton}?.disabled === false`), 'resume becomes available after stop');
+  assert.equal(await js(`document.querySelector('.chat-panel').textContent.includes(${JSON.stringify(partialReply)})`), true);
+  assert.equal(await js(`document.querySelectorAll('.message.error').length`), 0);
+  history.resume_error.code = 'unknown';
+  await call('Page.reload', { ignoreCache: true });
+  await until(() => js(`${resumeButton}?.disabled === false`), 'legacy stopped checkpoint restored after reload');
+  const userCount = await js(`document.querySelectorAll('.message.user').length`);
+  await click(resumeButton);
+  await until(() => Boolean(liveRun), 'resume request after stopping');
+  assert.equal(sentMessages.at(-1).resume, true);
+  assert.equal(sentMessages.at(-1).message, '');
+  assert.equal(sentMessages.at(-1).attachments, undefined);
+  assert.equal(await js(`document.querySelectorAll('.message.user').length`), userCount);
+  completeControlledRun('Continued after stopping');
+  await until(() => js(`${sendButton}?.disabled === true && document.body.textContent.includes('Continued after stopping')`), 'resume completes');
+
+  holdHeaders = true;
+  await typeDraft('Stop while the run ID is pending');
+  await click(sendButton);
+  await until(() => Boolean(liveRun), 'server received the request without returning its run ID');
+  await click(stopButton);
+  await typeDraft('Send this as a new turn');
+  await pressEnter();
+  assert.equal(await js(`${stoppingButton}?.disabled`), true);
+  assert.equal(stopRequests.length, 1, 'stop waits for the run ID');
+  const requestsDuringStop = sentMessages.length;
+  openControlledRun();
+  await until(() => Boolean(pendingStop), 'stop sent after receiving run ID');
+  assert.deepEqual(stopRequests.at(-1), { thread_id: history.thread_id, run_id: liveRun.id });
+  assert.equal(sentMessages.length, requestsDuringStop);
+  acknowledgeStop(true);
+  await until(() => js(`${sendButton}?.disabled === false && document.querySelector('.chat-queue-status')?.textContent === 'Queue paused'`),
+    'draft can send normally after a paused queue settles');
+  await pressEnter();
+  await until(() => Boolean(liveRun), 'Enter submits the draft as a new run');
+  assert.equal(sentMessages.at(-1).message, 'Send this as a new turn');
+  assert.equal(sentMessages.at(-1).resume, undefined);
+  assert.equal(sentMessages.at(-1).checkpoint_id, history.active_checkpoint_id);
+
+  await click(stopButton);
+  await until(() => Boolean(pendingStop), 'stop a run without a resumable checkpoint');
+  acknowledgeStop(false);
+  await until(() => js(`${sendButton}?.disabled === true`), 'ordinary Send returns when continuation is unavailable');
+  assert.equal(await js(`!!${resumeButton} || !!${retryButton}`), false);
+  await attachDraft();
+  await click(sendButton);
+  await until(() => Boolean(liveRun), 'attachment-only draft starts a new turn');
+  assert.equal(sentMessages.at(-1).attachments[0].name, 'draft.txt');
+  assert.equal(sentMessages.at(-1).resume, undefined);
+
+  await typeDraft('Keep this draft if the stop fails');
+  await click(stopButton);
+  await until(() => Boolean(pendingStop), 'stop request that will fail');
+  pendingStop.statusCode = 409;
+  pendingStop.end(JSON.stringify({ detail: 'The response is still stopping. Try again.' }));
+  pendingStop = undefined;
+  await until(() => js(`!!${stopButton} && document.querySelector('.toast.error')?.textContent.includes('Try again.')`),
+    'failed stop restores the current action and reports the reason');
+  assert.equal(await js(`document.querySelector('.chat-prompt-input').value`), 'Keep this draft if the stop fails');
+  completeControlledRun('Processed the attachment');
+  await until(() => js(`${sendButton}?.disabled === false && document.body.textContent.includes('Processed the attachment')`), 'attachment turn completes');
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: continuation survives reloads and conversation switches, and the permission picker works during streaming and approval.');
+  console.log('PASS: the composer retries, stops, resumes and sends new drafts, with checkpoint recovery and permission controls.');
 } finally {
   resumeResponse?.end();
+  liveRun?.response.end();
+  pendingStop?.end();
   if (call && ws?.readyState === WebSocket.OPEN) await Promise.race([call('Browser.close'), delay(2000)]).catch(() => {});
   ws?.close();
   browser.kill();

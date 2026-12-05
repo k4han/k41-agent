@@ -113,7 +113,7 @@ export function useAsyncSubagent(activity: Accessor<SubagentActivity>, opened: A
       removeItem: (id) => setLiveItems((items) => items.filter((item) => item.id !== id)),
       updateToolResult: (id, _name, result) => toolPatch(id, { result, resultReceived: true }),
       updateToolActivity: toolPatch, updatePlanReviewResult: () => {}, updateUserInputRequestResult: () => {},
-      setRecursionLimitReached: () => {}, onThreadCreated: () => {},
+      onThreadCreated: () => {},
     };
     const connect = async () => {
       try {

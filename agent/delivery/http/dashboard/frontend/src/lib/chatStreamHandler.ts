@@ -8,7 +8,7 @@ import {
 import type { AppendScrollMode } from "@/lib/chatTypes";
 import type { ContextUsage } from "@/lib/chatStreamStore";
 import { parseContextBreakdown, type WorkspaceRef } from "@/types";
-import { CUSTOM_DOM_EVENTS, recursionLimitStorageKey, STREAM_ERROR_CODES, STREAM_EVENTS } from "@/lib/eventConstants";
+import { CUSTOM_DOM_EVENTS, STREAM_ERROR_CODES, STREAM_EVENTS } from "@/lib/eventConstants";
 import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
 import type { ProtocolState } from "@/lib/protocolStreamHandler";
 import type { ChatQueueSnapshot } from "@/lib/useChatMessageQueue";
@@ -28,8 +28,6 @@ export interface StreamCallbacks {
   updateToolResult: (toolCallId: string, name: string, result: unknown, threadId?: string) => void;
   updatePlanReviewResult: (toolCallId: string, result: unknown, threadId?: string) => void;
   updateUserInputRequestResult: (toolCallId: string, result: unknown, threadId?: string) => void;
-  onError?: (message: string, code?: string) => void;
-  setRecursionLimitReached: (value: boolean, threadId?: string) => void;
   onThreadCreated: (threadId: string, streamThreadIdRef: StreamThreadIdRef) => void;
   onThreadTitle?: (threadId: string, title: string) => void;
   onChatQueue?: (queue: ChatQueueSnapshot, threadId: string) => void;
@@ -425,32 +423,21 @@ export function applyApplicationEvent(
   }
 
   if (event.type === STREAM_EVENTS.ERROR) {
-    const errorMessage = String(event.message || event.content || "Chat failed");
-    const errorCode = typeof event.code === "string" ? event.code : undefined;
     if (assistantIdRef.id !== null && !streamedRef.received) {
       callbacks.removeItem?.(assistantIdRef.id, streamThreadIdRef.id);
       assistantIdRef.id = null;
     }
+    if (event.code === STREAM_ERROR_CODES.EXECUTION_STOPPED) return;
+    const errorMessage = String(event.message || event.content || "Chat failed");
     callbacks.appendItem(
       {
         type: "message",
         role: "error",
         text: errorMessage,
-        resumable: true,
       },
       "bottom",
       streamThreadIdRef.id,
     );
-    callbacks.onError?.(errorMessage, errorCode);
-    if (event.code === STREAM_ERROR_CODES.RECURSION_LIMIT_REACHED) {
-      callbacks.setRecursionLimitReached(true, streamThreadIdRef.id);
-      if (streamThreadIdRef.id) {
-        window.localStorage.setItem(
-          recursionLimitStorageKey(streamThreadIdRef.id),
-          "true",
-        );
-      }
-    }
     return;
   }
 

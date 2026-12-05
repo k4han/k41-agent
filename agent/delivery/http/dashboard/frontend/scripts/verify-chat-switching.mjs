@@ -435,7 +435,7 @@ try {
   await delay(150);
   assert.equal(await model(), 'model-b');
   assert.equal(await js('document.querySelector(".chat-panel").textContent.includes("First conversation limit")'), false);
-  assert.equal(await js(`!!document.querySelector('button[aria-label="Continue response"]')`), false);
+  assert.equal(await js(`!!document.querySelector('button[aria-label="Retry response"], button[aria-label="Resume response"]')`), false);
   finish('first', 'first completed');
   await delay(150);
   assert.equal(await js(`!!document.querySelector('button[aria-label="Stop generating"]')`), true, 'finishing first cannot stop second');

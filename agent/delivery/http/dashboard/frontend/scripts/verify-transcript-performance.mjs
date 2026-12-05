@@ -224,7 +224,7 @@ try {
   await until(() => js('!document.querySelector(".markdown-stream-preview") && document.querySelector(\'[data-transcript-item-id="2001"] .message-markdown\')?.textContent.length > 250000'), 'complete Markdown after the long stream stops');
   await js('setStreaming(false); setThread("short"); setItems([{ id: 0, type: "message", role: "assistant", text: "Short thread" }]); scroll.clearTurnAnchor(); scroll.setAutoScroll(true); scroll.scrollToBottom(true)');
   await until(() => js('document.querySelectorAll(".transcript-virtual-row").length === 1 && transcript.scrollHeight <= transcript.clientHeight'), 'thread switch resets measurements');
-  await js('setItems([{ id: 3000, type: "message", role: "error", text: "Replaced history", resumable: true }])');
+  await js('setItems([{ id: 3000, type: "message", role: "error", text: "Replaced history" }])');
   await until(() => js('document.querySelector(".message.error")?.textContent.includes("Replaced history")'), 'history replacement with the same row count');
 
   await js(`(() => {

@@ -2,6 +2,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Code,
   Download,
   Expand,
@@ -116,7 +117,6 @@ export type TranscriptMessage = {
   messageId?: string;
   role: TranscriptRole;
   text: string;
-  resumable?: boolean;
   generatedImagePending?: boolean;
   generatedImageToolCallId?: string | null;
   messageIndex?: number;
@@ -410,7 +410,6 @@ export function TranscriptMessageView(props: {
   showRegenerateAction?: boolean;
   forking?: boolean;
   onForkMessage?: (payload: ForkMessagePayload) => void;
-  onResume?: () => void;
   onEdit?: (payload: {
     itemId?: number;
     messageIndex: number;
@@ -487,6 +486,9 @@ export function TranscriptMessageView(props: {
       role={props.role === "error" ? "alert" : undefined}
     >
       <div class={`message-bubble${editing() ? " editing" : ""}`}>
+        <Show when={props.role === "error"}>
+          <CircleAlert size={15} class="message-error-icon" aria-hidden="true" />
+        </Show>
         <Show
           when={!editing()}
           fallback={
@@ -628,22 +630,6 @@ export function TranscriptMessageView(props: {
               )}
             </For>
           </div>
-        </Show>
-        <Show when={props.role === "error" && props.onResume}>
-          <button
-            class="btn btn-sm message-resume-btn"
-            type="button"
-            disabled={props.actionsDisabled}
-            onClick={(event) => {
-              event.stopPropagation();
-              props.onResume?.();
-            }}
-            title="Continue from the last saved step"
-            aria-label="Continue response"
-          >
-            <RotateCcw size={15} />
-            Continue
-          </button>
         </Show>
         <Show when={props.role === "user"}>
           <div class="message-actions" aria-label="Message actions" onClick={(e) => e.stopPropagation()}>
@@ -1741,7 +1727,6 @@ export interface TranscriptItemViewProps {
   showRegenerateAction?: boolean;
   forking?: boolean;
   onForkMessage?: (payload: ForkMessagePayload) => void;
-  onResume?: () => void;
   onEditMessage?: (payload: {
     itemId?: number;
     messageIndex: number;
@@ -1808,7 +1793,6 @@ export function TranscriptItemView(props: TranscriptItemViewProps) {
       showRegenerateAction={props.showRegenerateAction}
       forking={props.forking}
       onForkMessage={props.onForkMessage}
-      onResume={props.onResume}
       onEdit={props.onEditMessage}
       onRegenerateMessage={props.onRegenerateMessage}
       onBranchSelect={props.onBranchSelect}

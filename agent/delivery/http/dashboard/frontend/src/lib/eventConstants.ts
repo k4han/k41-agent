@@ -14,7 +14,8 @@ export const STREAM_EVENTS = {
 } as const;
 
 export const STREAM_ERROR_CODES = {
-  RECURSION_LIMIT_REACHED: "recursion_limit_reached",
+  EXECUTION_STOPPED: "execution_stopped",
+  EXECUTION_INCOMPLETE: "execution_incomplete",
 } as const;
 
 export const SESSION_EVENTS = {
@@ -60,7 +61,3 @@ export const CUSTOM_DOM_EVENTS = {
   SHOW_THINKING_CHANGED: "k41:show-thinking-changed",
   OPEN_MOBILE_NAV: "k41:open-mobile-nav",
 } as const;
-
-export function recursionLimitStorageKey(threadId: string): string {
-  return `k41:recursion-limit-reached:${threadId}`;
-}

@@ -40,7 +40,6 @@ const replay = load('../src/lib/chatStreamReplay.ts', {
 function fixture(previous = [], replaying = false) {
   let seq = 0, nextId = Math.max(0, ...previous.map(item => item.id)) + 1;
   const items = [...previous];
-  const errors = [];
   const callbacks = {
     appendItem: (item) => { const id = nextId++; items.push({ ...item, id }); return id; },
     updateMessage: (id, text) => { items.find((item) => item.id === id).text += text; },
@@ -57,7 +56,7 @@ function fixture(previous = [], replaying = false) {
       if (item) Object.assign(item, handler.mergeToolActivity(item, changes));
     },
     updatePlanReviewResult: () => {}, updateUserInputRequestResult: () => {},
-    setRecursionLimitReached: () => {}, onThreadCreated: () => {}, onError: (error) => errors.push(error),
+    onThreadCreated: () => {},
   };
   const refs = { id: previous.length ? null : callbacks.appendItem({ type: 'message', role: 'assistant', text: 'Thinking...' }) };
   const streamed = { received: false }, thread = { id: 'parent', message: '' };
@@ -70,7 +69,7 @@ function fixture(previous = [], replaying = false) {
     return event;
   };
   const close = () => protocol.clearProtocolRetries(refs, thread.id);
-  return { items, errors, send, sendEvent, callbacks, close };
+  return { items, send, sendEvent, callbacks, close };
 }
 
 test('model retry status replaces the pending row and leaves one recovered answer', () => {
@@ -103,6 +102,17 @@ test('failure and a closed stream each clear the retry status without removing p
     assert.equal(f.items.at(-1).type, 'model_retry');
     finish(f);
     assert.deepEqual(f.items, [prior]);
+  }
+});
+
+test('stopping clears the pending row and keeps streamed text without an error alert', () => {
+  for (const content of ['', 'Partial answer']) {
+    const f = fixture();
+    if (content) f.send('custom:k41', { type: 'message', content, projection: 'ui' });
+    f.send('custom:k41', {
+      type: 'error', code: 'execution_stopped', content: 'Chat execution stopped.', projection: 'ui',
+    });
+    assert.deepEqual(f.items.map(item => item.text), content ? [content] : []);
   }
 });
 

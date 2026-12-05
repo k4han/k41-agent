@@ -8,7 +8,7 @@ import { PLAN_MODE_TOOL_NAME, TranscriptItemView, type ForkMessagePayload, type 
 import type { ChatTranscriptItem } from "@/lib/chatStreamStore";
 import { liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
 import { chatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
-import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
+import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
 import { THINKING_TEXT } from "@/lib/chatStatus";
 import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
 import { useShowThinking } from "@/lib/useShowThinking";
@@ -65,7 +65,6 @@ export interface ChatTranscriptProps {
   agents: AgentCard[];
   activeAgentName: string;
   onSelectPrompt?: (promptText: string) => void;
-  onResume?: () => void;
   onEditMessage: (payload: {
     itemId?: number;
     messageIndex: number;
@@ -154,7 +153,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const virtualKeys = createMemo(() => Array.from(virtualRows().keys()));
   const answerItemId = createMemo(() => findTranscriptAnswerId(props.items));
   const completedAnswerIds = createMemo(() => streamActive() ? new Set<number>() : findTranscriptCompletedAnswerIds(props.items));
-  const resumeItemId = createMemo(() => findTranscriptResumeId(props.items));
   // Hidden reasoning still means the model is working on its reply.
   const thinkingHidden = createMemo(() => streamActive() && !showThinking()
     && props.items[props.items.length - 1]?.type === "thinking");
@@ -360,7 +358,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           showRegenerateAction={!props.hideRegenerateAction && answerItemId() === row().id}
                           forking={props.forkingItemId === row().id}
                           onForkMessage={completedAnswerIds().has(row().id) ? props.onForkMessage : undefined}
-                          onResume={props.currentThreadId && resumeItemId() === row().id ? props.onResume : undefined}
                           agents={props.agents}
                           activeAgentName={props.activeAgentName}
                           actionsDisabled={props.conversationBusy || props.compacting || props.threadLoading

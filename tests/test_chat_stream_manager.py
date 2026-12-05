@@ -497,6 +497,65 @@ async def test_repeated_dashboard_stop_cancels_a_run_that_swallowed_cancellation
 
 
 @pytest.mark.asyncio
+async def test_dashboard_stop_waits_for_the_selected_run_and_releases_its_queue(stream_manager, monkeypatch):
+    from fastapi import HTTPException
+
+    from agent.delivery.http.dashboard.routes import dashboard
+
+    started = asyncio.Event()
+    cleaning_up = asyncio.Event()
+    allow_cleanup = asyncio.Event()
+    recorded = []
+
+    async def run(**params):
+        started.set()
+        try:
+            await allow_cleanup.wait()
+        finally:
+            cleaning_up.set()
+            await allow_cleanup.wait()
+        yield _wire_event({"type": "final"})
+
+    async def record_error(thread_id, event):
+        recorded.append((thread_id, event))
+
+    monkeypatch.setattr(dashboard, "get_chat_stream_manager", lambda: stream_manager)
+    monkeypatch.setattr(dashboard, "peek_acp_service", lambda: None)
+    monkeypatch.setattr(
+        dashboard, "get_active_session_registry",
+        lambda: SimpleNamespace(cancel_by_thread=lambda thread_id: False),
+    )
+    monkeypatch.setattr("agent.modules.conversations.record_thread_run_error", record_error)
+    owner = "admin:dashboard"
+    session = await stream_manager.get_or_create_session("targeted-stop", {}, run, queue_owner=owner)
+    await asyncio.wait_for(started.wait(), timeout=2)
+
+    with pytest.raises(HTTPException) as error:
+        await dashboard.stop_dashboard_session({"thread_id": session.thread_id, "run_id": "earlier-run"})
+    assert error.value.status_code == 409
+    assert stream_manager.message_queue_snapshot(session.thread_id, owner)["status"] == "running"
+    assert not session.task.cancelling()
+
+    payload = {"thread_id": session.thread_id, "run_id": session.run_id}
+    stop = asyncio.create_task(dashboard.stop_dashboard_session(payload))
+    try:
+        await asyncio.wait_for(cleaning_up.wait(), timeout=2)
+        assert not stop.done()
+        assert stream_manager.message_queue_snapshot(session.thread_id, owner)["run_id"] == session.run_id
+        allow_cleanup.set()
+        assert await asyncio.wait_for(stop, timeout=2) == {"success": True}
+        queue = stream_manager.message_queue_snapshot(session.thread_id, owner)
+        assert queue["status"] == "paused"
+        assert queue["run_id"] is None
+        assert session.task.cancelled()
+        assert [(thread, event["code"]) for thread, event in recorded] == [(session.thread_id, "execution_stopped")]
+        assert await dashboard.stop_dashboard_session(payload) == {"success": True}
+    finally:
+        allow_cleanup.set()
+        await asyncio.gather(stop, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["replacement", "shutdown"])
 @pytest.mark.parametrize("already_cancelled", [False, True])
 async def test_stream_stop_retries_swallowed_cancellation(stream_manager, monkeypatch, operation, already_cancelled):

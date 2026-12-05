@@ -487,16 +487,21 @@
 
 
 .message.error .message-bubble {
-  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
-  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
-  color: var(--danger);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 11px;
+  border-color: color-mix(in srgb, var(--danger) 22%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+  color: var(--fg);
 }
 
-.message-resume-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
+.message-error-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--danger);
 }
 
 .message-text {

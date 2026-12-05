@@ -499,9 +499,12 @@ async def get_dashboard_sessions() -> dict[str, Any]:
 
 @router.post("/dashboard-api/sessions/stop")
 async def stop_dashboard_session(payload: dict[str, Any]) -> dict[str, Any]:
-    """Stop an active session by session ID or thread ID."""
+    """Stop an active session, waiting for cleanup when a run ID is supplied."""
     session_id = payload.get("session_id")
     thread_id = payload.get("thread_id")
+    run_id = payload.get("run_id")
+    if run_id is not None and (not isinstance(run_id, str) or not run_id or not thread_id or session_id):
+        raise HTTPException(status_code=422, detail="Pass a thread_id and a run_id to stop a specific chat run.")
     if thread_id:
         from agent.shared.thread_ids import resolve_thread_id
 
@@ -515,59 +518,69 @@ async def stop_dashboard_session(payload: dict[str, Any]) -> dict[str, Any]:
         if info and isinstance(info.get("thread_id"), str):
             resolved_thread_id = str(info["thread_id"])
 
-    # An ACP run stops by itself once the agent acknowledges the cancel, and that
-    # lets it commit the partial output. Cancelling its task would discard it.
-    acp_service = peek_acp_service()
-    acp_thread_id = resolved_thread_id or (str(thread_id) if thread_id else None)
+    target_thread_id = resolved_thread_id or thread_id
     manager = None
-    queue_paused = False
-    if acp_thread_id:
+    session = None
+    if target_thread_id:
         try:
             manager = get_chat_stream_manager()
-            queue_paused = manager.pause_message_queue(acp_thread_id)
-        except RuntimeError:
-            logger.debug("No chat stream manager for thread %s", acp_thread_id, exc_info=True)
-    if acp_service is not None and acp_thread_id and await acp_service.stop_thread(acp_thread_id):
-        from agent.modules.notifications import active_manager
-
-        notifications = active_manager()
-        if notifications:
-            await notifications.invalidate(acp_thread_id)
-        return {"success": True}
-
-    success = False
-    if session_id:
-        success = registry.cancel_session(session_id)
-    elif thread_id:
-        success = registry.cancel_by_thread(thread_id)
-        resolved_thread_id = str(thread_id)
-
-    # Also cancel any active chat stream session for the same thread.
-    # ChatStreamManager tasks survive client disconnects (F5) and share the
-    # same underlying asyncio task as ActiveSessionRegistry, but there is a
-    # race window where the active session is not yet registered. Cancelling
-    # the chat stream session directly guarantees the LLM stream actually stops.
-    target_thread_id = resolved_thread_id or (str(thread_id) if thread_id else None)
-    if target_thread_id:
-        from agent.modules.notifications import active_manager
-
-        notifications = active_manager()
-        if notifications:
-            success = await notifications.cancel_thread(target_thread_id) or success
-        else:
-            from agent.modules.agent_runtime import active_async_subagent_service
-
-            subagents = active_async_subagent_service()
-            if subagents is not None:
-                success = await subagents.cancel_tree(target_thread_id) or success
-        if manager is not None:
             session = await manager.get_session(target_thread_id)
-            if session is not None:
-                session.cancel(force=session.message_queue is None)
-                success = True
+        except RuntimeError:
+            logger.debug("No chat stream manager for thread %s", target_thread_id, exc_info=True)
+    if run_id is not None:
+        if session is None or session.run_id != run_id:
+            raise HTTPException(status_code=409, detail="The chat run has changed. Check the current response.")
+        if session.done:
+            return {"success": True}
+
+    queue_paused = bool(manager and target_thread_id and manager.pause_message_queue(target_thread_id))
+    if session is not None:
+        session.stopped_by_user = True
+
+    # Let the ACP agent acknowledge the stop and commit its partial output.
+    acp_service = peek_acp_service()
+    if acp_service is not None and target_thread_id and await acp_service.stop_thread(target_thread_id):
+        from agent.modules.notifications import active_manager
+
+        success = True
+        notifications = active_manager()
+        if notifications:
+            await notifications.invalidate(target_thread_id)
+    elif run_id is not None and session is not None and session.done:
+        success = True
+    else:
+        if session_id:
+            success = registry.cancel_session(session_id)
+        elif thread_id:
+            success = registry.cancel_by_thread(thread_id)
+        else:
+            success = False
+
+        # The stream can be admitted before its task registers an active session.
+        if session is not None:
+            session.cancel(force=run_id is None and session.message_queue is None)
+            success = True
+        if target_thread_id:
+            from agent.modules.notifications import active_manager
+
+            notifications = active_manager()
+            if notifications:
+                success = await notifications.cancel_thread(target_thread_id) or success
+            else:
+                from agent.modules.agent_runtime import active_async_subagent_service
+
+                subagents = active_async_subagent_service()
+                if subagents is not None:
+                    success = await subagents.cancel_tree(target_thread_id) or success
 
     if not success and not queue_paused:
         raise HTTPException(status_code=400, detail="No active session found to cancel.")
+
+    if run_id is not None and session is not None and manager is not None:
+        try:
+            await manager.wait_for_session_stop(session)
+        except TimeoutError:
+            raise HTTPException(status_code=409, detail="The response is still stopping. Try again.") from None
 
     return {"success": True}
 

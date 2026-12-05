@@ -70,6 +70,7 @@ import {
   cleanupStaleStreams,
   allocItemId,
   type ChatTranscriptItem,
+  type PersistedStreamSignals,
 } from "@/lib/chatStreamStore";
 import {
   toTranscriptAttachment,
@@ -84,7 +85,7 @@ import {
   type StreamedRef,
   type StreamThreadIdRef,
 } from "@/lib/chatStreamHandler";
-import { CUSTOM_DOM_EVENTS, recursionLimitStorageKey } from "@/lib/eventConstants";
+import { CUSTOM_DOM_EVENTS, STREAM_ERROR_CODES } from "@/lib/eventConstants";
 import { API_PATHS } from "@/lib/endpoints";
 import {
   type ChatAttachmentPayload,
@@ -127,6 +128,7 @@ import { useAcpSessionOptions } from "@/lib/useAcpSessionOptions";
 import { isPermissionDecision, normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import {
   INITIALIZING_ENVIRONMENT_TEXT,
+  isChatStatusText,
   THINKING_TEXT,
 } from "@/lib/chatStatus";
 
@@ -141,6 +143,12 @@ type WorkspaceResolveRequest = {
   workspace?: WorkspaceRef | null;
   locator?: string | null;
 };
+
+function isStoppedCheckpoint(error: NonNullable<ThreadMessagesPayload["resume_error"]>): boolean {
+  return error.code === STREAM_ERROR_CODES.EXECUTION_STOPPED
+    || error.code === STREAM_ERROR_CODES.EXECUTION_INCOMPLETE
+    || (error.code === "unknown" && error.content === "Chat execution stopped.");
+}
 
 function workspaceSelectionReady(selection: WorkspaceSelectionDraft | null): boolean {
   if (!selection) {
@@ -279,7 +287,6 @@ export function ChatPage() {
   const [defaultWorkingDir, setDefaultWorkingDir] = createSignal("");
   const [prompt, setPrompt] = createSignal("");
   const [todosExpanded, setTodosExpanded] = createSignal(false);
-  const [recursionLimitReached, setRecursionLimitReached] = createSignal(false);
   const [activeSession, setActiveSession] = createSignal<ActiveSession | null>(null);
   const [initializedWorkspaces, setInitializedWorkspaces] = createSignal(new Set<string>());
   const [viewingMessage, setViewingMessage] = createSignal<{ text: string; role: TranscriptRole; attachments?: TranscriptAttachment[] } | null>(null);
@@ -537,6 +544,7 @@ export function ChatPage() {
     composerItems,
     setItems,
     streaming,
+    streamSettlement,
     setStreaming,
     controller,
     setController,
@@ -842,9 +850,7 @@ export function ChatPage() {
       && !("project_id" in reportedWorkspace && reportedWorkspace.project_id)
       && workspaceEnvironmentKey(binding.execution) === workspaceEnvironmentKey(workspaceExecution(reportedWorkspace));
     const lastItem = preserveStreamError ? items().at(-1) : undefined;
-    const streamErrors = lastItem?.type === "message" && lastItem.role === "error"
-      ? [lastItem]
-      : [];
+    const streamError = lastItem?.type === "message" && lastItem.role === "error" ? lastItem : undefined;
     scroll.clearTurnAnchor();
     setThreadData(payload);
     restoreSelection(payload);
@@ -852,7 +858,7 @@ export function ChatPage() {
     setCurrentThreadId(payload.thread_id);
     setActiveCheckpointId(payload.active_checkpoint_id || "");
     setWorkspace(keepBinding ? binding : reportedWorkspace);
-    if (showEarlier || !persistedStreams.has(payload.thread_id)) {
+    if (showEarlier || !persistedStreams.get(payload.thread_id)?.streaming[0]()) {
       updateBrowserHandoff(Boolean(payload.pending_browser_handoffs?.length), payload.thread_id);
       const prepended = earlierPage && projectedHistory && projectedHistory.payload === previousPayload
         && projectedHistory.revision === layoutRevision()
@@ -867,16 +873,28 @@ export function ChatPage() {
             title: request.title, questions: request.questions, submitLabel: request.submit_label });
         }),
       ], previous, allocItemId);
-      // Restore continuation from the saved graph state on every thread load.
-      // Keep a local transport error only when there is no checkpoint error.
-      const savedErrors = payload.resume_error ? [{
-        id: allocItemId(),
-        type: "message" as const,
-        role: "error" as const,
-        text: payload.resume_error.message || payload.resume_error.content,
-        resumable: true,
-      }] : streamErrors;
-      setItems([...historyItems, ...savedErrors]);
+      const stopped = payload.resume_error && isStoppedCheckpoint(payload.resume_error);
+      const savedError = stopped ? null : payload.resume_error;
+      if (savedError) {
+        historyItems.push({
+          id: streamError?.id ?? allocItemId(),
+          type: "message",
+          role: "error",
+          text: savedError.message || savedError.content,
+        });
+      } else if (streamError) {
+        historyItems.push(streamError);
+      }
+      // An interrupted model call may have streamed text before it wrote a checkpoint.
+      if ((stopped || streamSettlement() === "stopping")
+        && lastItem?.type === "message" && lastItem.role === "assistant" && lastItem.text.trim()
+        && !isChatStatusText(lastItem.text) && !historyItems.some((item) => item.id === lastItem.id)) {
+        const savedReply = historyItems.at(-1);
+        if (savedReply?.type !== "message" || savedReply.role !== "assistant" || !savedReply.text.startsWith(lastItem.text)) {
+          historyItems.push(lastItem);
+        }
+      }
+      setItems(historyItems);
       projectedHistory = { payload, rows, revision: layoutRevision() };
     } else {
       projectedHistory = undefined;
@@ -960,10 +978,6 @@ export function ChatPage() {
     updateToolResult,
     updatePlanReviewResult,
     updateUserInputRequestResult,
-    onError: (message) => showToast(message, "error"),
-    setRecursionLimitReached: (v, threadId) => {
-      if (!isUnmounting && threadId === currentThreadId()) setRecursionLimitReached(v);
-    },
     onThreadCreated,
     onContextUsage: updateContextUsage,
     onBrowserHandoffChange: updateBrowserHandoff,
@@ -1039,11 +1053,19 @@ export function ChatPage() {
     return Boolean(task && ACTIVE_TASK_STATUSES.has(task.status));
   });
   const conversationBusy = createMemo(() => (
-    streaming() || Boolean(viewedQueueRun()) || threadLoading() || earlierMessagesLoading() || backgroundTaskActive() || backgroundLive() || Boolean(activeSession()) || forking()
+    streaming() || Boolean(streamSettlement()) || Boolean(viewedQueueRun()) || threadLoading() || earlierMessagesLoading()
+    || backgroundTaskActive() || backgroundLive() || Boolean(activeSession()) || forking()
   ));
   const stopActive = createMemo(() => (
-    streaming() || Boolean(viewedQueueRun()) || backgroundTaskActive() || backgroundLive() || Boolean(activeSession())
+    streamSettlement() !== "refreshing"
+    && (streaming() || Boolean(viewedQueueRun()) || backgroundTaskActive() || backgroundLive() || Boolean(activeSession()))
   ));
+  const recoveryAction = createMemo(() => {
+    const history = threadData();
+    const error = history?.resume_error;
+    if (history?.thread_id !== currentThreadId() || !error || error.checkpoint_id !== activeCheckpointId()) return null;
+    return isStoppedCheckpoint(error) ? "resume" : "retry";
+  });
   const workspaceLocked = createMemo(() => Boolean((currentThreadId() || draftProjectId()) && workingDir().trim()));
   const composerDisabled = createMemo(() => (
     conversationBusy() || hasPendingInterrupt() || compacting() || workspaceRuntime.busy()
@@ -1066,13 +1088,13 @@ export function ChatPage() {
     },
   });
   const queueing = createMemo(() => {
-    if (inputDisabled() || earlierMessagesLoading() || forking() || !supportsMessageQueue()) return false;
+    if (inputDisabled() || streamSettlement() || earlierMessagesLoading() || forking() || !supportsMessageQueue()) return false;
     if (searchParams.checkpoint_id && !streaming()) return false;
     const stream = persistedStreams.get(currentStreamThreadId() || "");
     return Boolean(viewedQueueRun() || (streaming() && stream?.acceptsQueuedMessages));
   });
   const canSendQueuedMessage = createMemo(() => {
-    if (!chatOptionsReady() || inputDisabled() || forking() || !supportsMessageQueue() || queue.state()?.status === "waiting") return false;
+    if (!chatOptionsReady() || inputDisabled() || streamSettlement() || forking() || !supportsMessageQueue() || queue.state()?.status === "waiting") return false;
     return viewedQueueRun() ? Boolean(queue.state()?.can_insert) : !conversationBusy();
   });
   const queueSendLabel = () => {
@@ -1121,7 +1143,6 @@ export function ChatPage() {
     setCurrentThreadId(threadId);
     if (threadData()?.thread_id !== threadId) setThreadData(undefined);
     setThreadError("");
-    setRecursionLimitReached(window.localStorage.getItem(recursionLimitStorageKey(threadId)) === "true");
     if (!persistedStreams.has(threadId) && (checkpointId || threadData()?.thread_id !== threadId)) {
       setThreadLoading(true);
       setItems([]);
@@ -1261,7 +1282,6 @@ export function ChatPage() {
       clearAllAttachments();
       closeBackgroundStream();
       setBackgroundTask(null);
-      setRecursionLimitReached(false);
       setActiveSession(null);
       setThreadTitleOverride("");
       setActiveCheckpointId("");
@@ -1332,37 +1352,49 @@ export function ChatPage() {
     streamThreadIdRef: StreamThreadIdRef,
     replayItems?: readonly ChatTranscriptItem[],
   ) => {
-    const callbacks: StreamCallbacks = {
-      ...streamCallbacks,
-      onError: (message) => {
-        if (!isUnmounting && currentStreamThreadId() === streamThreadIdRef.id) showToast(message, "error");
-      },
-    };
-    const projection = replayItems ? createReplayCallbacks(callbacks, replayItems) : callbacks;
+    const projection = replayItems ? createReplayCallbacks(streamCallbacks, replayItems) : streamCallbacks;
     return (event: Record<string, unknown>) =>
       handleProtocolEvent(event, assistantIdRef, streamedRef, streamThreadIdRef, projection);
   };
 
-  const markLocalStreamFinished = (threadId: string) => {
+  const finishLocalStream = async (threadId: string, stream: PersistedStreamSignals, refreshQueue = true) => {
+    const lastItem = stream.items[0]().at(-1);
+    const waitForRefresh = Boolean(stream.settlement[0]() || stream.stopRequest
+      || (lastItem?.type === "message" && lastItem.role === "error"));
+    if (stream.stopRequest) await stream.stopRequest;
+
+    const release = () => batch(() => {
+      if (persistedStreams.get(threadId) === stream) cleanupStreamSignals(threadId);
+      if (currentStreamThreadId() === threadId) {
+        if (!isUnmounting) setLocalItems(stream.items[0]());
+        setCurrentStreamThreadId(null);
+      }
+      stream.settlement[1](null);
+    });
+
+    batch(() => {
+      if (waitForRefresh && !stream.settlement[0]()) stream.settlement[1]("refreshing");
+      flushPendingMessageChunks(threadId);
+      latestLocalStreamFinish = { threadId, finishedAt: Date.now() };
+      setStreaming(false, threadId);
+      setController(null, threadId);
+      if (!waitForRefresh) release();
+    });
+
+    if (!isUnmounting && currentThreadId() === threadId) {
+      // A send from the latest view can use the server's head if refresh fails.
+      if (waitForRefresh && !searchParams.checkpoint_id) setActiveCheckpointId("");
+      const refreshed = Promise.all([refreshThread(threadId), refreshQueue ? queue.refresh(threadId) : undefined]);
+      if (waitForRefresh) await refreshed;
+    }
+    if (waitForRefresh) release();
     latestLocalStreamFinish = { threadId, finishedAt: Date.now() };
+    window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, { detail: { threadId } }));
+    window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.THREADS_CHANGED));
   };
 
-  const finishLocalStream = (threadId: string) => batch(() => {
-    flushPendingMessageChunks();
-    markLocalStreamFinished(threadId);
-    setStreaming(false, threadId);
-    setController(null, threadId);
-    const isViewing = currentStreamThreadId() === threadId;
-    const entry = persistedStreams.get(threadId);
-    if (entry) {
-      if (isViewing && !isUnmounting) setLocalItems(entry.items[0]());
-      cleanupStreamSignals(threadId);
-    }
-    if (isViewing) setCurrentStreamThreadId(null);
-  });
-
   const shouldSkipStopReload = (threadId: string) => {
-    if (streaming()) {
+    if (streaming() || streamSettlement()) {
       return true;
     }
     if (!latestLocalStreamFinish || latestLocalStreamFinish.threadId !== threadId) {
@@ -1370,6 +1402,12 @@ export function ChatPage() {
     }
     return Date.now() - latestLocalStreamFinish.finishedAt < 5000;
   };
+
+  const clearRunError = () => batch(() => {
+    const lastItem = items().at(-1);
+    if (lastItem?.type === "message" && lastItem.role === "error") removeItem(lastItem.id);
+    setThreadData((current) => current?.resume_error ? { ...current, resume_error: null } : current);
+  });
 
   const sendMessage = async (
     resume = false,
@@ -1385,7 +1423,7 @@ export function ChatPage() {
       showToast("Wait for the conversation branch to finish creating.", "warning");
       return;
     }
-    if (streaming()) {
+    if (streaming() || streamSettlement()) {
       showToast("Wait for the current response to finish.", "warning");
       return;
     }
@@ -1461,11 +1499,7 @@ export function ChatPage() {
     compactRequestId += 1;
     threadLoadController?.abort();
 
-    setRecursionLimitReached(false);
-    const activeTid = currentThreadId();
-    if (activeTid) {
-      window.localStorage.removeItem(recursionLimitStorageKey(activeTid));
-    }
+    clearRunError();
 
     const streamThreadIdRef: StreamThreadIdRef = {
       id: currentThreadId() || `__pending__${allocItemId()}`,
@@ -1542,11 +1576,19 @@ export function ChatPage() {
         assistantIdRef.id = null;
       }
     };
+    const discardUnsentMessage = () => {
+      if (userItemId === undefined) return;
+      const threadId = streamThreadIdRef.id;
+      removeItem(userItemId, threadId);
+      setThreadData((current) => current?.thread_id === threadId && current.total_user_messages !== undefined
+        ? { ...current, total_user_messages: Math.max(0, current.total_user_messages - 1) } : current);
+    };
 
     try {
       const resolvedWorkspace = resume
         ? streamThreadIdRef.workspace
-        : await resolveChatWorkspace(() => !isUnmounting && currentStreamThreadId() === streamThreadIdRef.id);
+        : await resolveChatWorkspace(() => !abortController.signal.aborted && !isUnmounting
+          && currentStreamThreadId() === streamThreadIdRef.id);
       abortController.signal.throwIfAborted();
       streamThreadIdRef.workspace = resolvedWorkspace;
       if (resolvedWorkspace) payload.workspace = workspaceBinding() || resolvedWorkspace;
@@ -1555,24 +1597,25 @@ export function ChatPage() {
         replaceMessage(statusMessageId, THINKING_TEXT, streamThreadIdRef.id);
       }
 
-      const response = await fetchWithCsrf(API_PATHS.chatEvents, {
+      stream.request = fetchWithCsrf(API_PATHS.chatEvents, {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify(payload),
         signal: abortController.signal,
       });
+      const response = await stream.request;
       if (response.status === 409 && !resume && payload.thread_id) {
         const { detail } = await response.clone().json().catch(() => ({}));
         if (detail?.code === "chat_queue_active" && typeof detail.run_id === "string") {
           removePendingAssistantStatus();
+          discardUnsentMessage();
           const threadId = streamThreadIdRef.id;
-          if (userItemId !== undefined) removeItem(userItemId, threadId);
-          setThreadData((current) => current?.thread_id === threadId && current.total_user_messages !== undefined
-            ? { ...current, total_user_messages: Math.max(0, current.total_user_messages - 1) } : current);
-          if (queuedDraft) queue.forgetDraft(draftScope, queuedDraft.id);
           queue.bindRun(threadId, detail.run_id);
-          queue.enqueue(queuedDraft?.text ?? message, attachedFiles, payload.permission_mode ?? permissionMode(), threadId);
+          if (stream.settlement[0]() !== "stopping") {
+            if (queuedDraft) queue.forgetDraft(draftScope, queuedDraft.id);
+            queue.enqueue(queuedDraft?.text ?? message, attachedFiles, payload.permission_mode ?? permissionMode(), threadId);
+          }
           return;
         }
       }
@@ -1601,19 +1644,17 @@ export function ChatPage() {
         response.body,
         makeEventHandler(assistantIdRef, streamedRef, streamThreadIdRef),
       );
+      if (stream.settlement[0]() === "stopping") removePendingAssistantStatus();
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         removePendingAssistantStatus();
-        if (!isUnmounting) {
-          showToast("Response stopped.", "warning");
-        }
+        if (!stream.request) discardUnsentMessage();
       } else {
         removePendingAssistantStatus();
         appendItem({
           type: "message",
           role: "error",
           text: err instanceof Error ? err.message : "Chat failed",
-          resumable: resume,
         }, "bottom", streamThreadIdRef.id);
       }
     } finally {
@@ -1621,24 +1662,12 @@ export function ChatPage() {
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
       const finishedTid = streamThreadIdRef.id;
       queue.holdUnboundDrafts(finishedTid, finishedTid.startsWith("__pending__") ? draftScope : finishedTid);
-      finishLocalStream(finishedTid);
-      if (finishedTid) {
-        window.dispatchEvent(
-          new CustomEvent(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, {
-            detail: { threadId: finishedTid },
-          }),
-        );
-      }
-      window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.THREADS_CHANGED));
-      if (finishedTid && !isUnmounting && currentThreadId() === finishedTid) {
-        void refreshThread(finishedTid);
-        void queue.refresh(finishedTid);
-      }
+      await finishLocalStream(finishedTid, stream);
     }
   };
 
   const submitComposer = () => {
-    if (!chatOptionsReady()) return;
+    if (!chatOptionsReady() || streamSettlement()) return;
     if (!queueing()) {
       void sendMessage();
       return;
@@ -1657,7 +1686,7 @@ export function ChatPage() {
   const reconnectStream = async (threadId: string, runId?: string): Promise<number | null> => {
     if (isUnmounting || threadId !== currentThreadId() || threadLoading()) return null;
     cleanupStaleStreams();
-    if (streaming()) {
+    if (streaming() || streamSettlement()) {
       return null;
     }
     closeBackgroundStream();
@@ -1666,7 +1695,8 @@ export function ChatPage() {
     const supportsQueue = supportsMessageQueue();
 
     const streamThreadIdRef: StreamThreadIdRef = { id: threadId, message: "" };
-    getOrCreateStreamSignals(streamThreadIdRef.id, items()).selection = rememberSelection();
+    const stream = getOrCreateStreamSignals(streamThreadIdRef.id, items());
+    stream.selection = rememberSelection();
     setCurrentStreamThreadId(streamThreadIdRef.id);
 
     const abortController = new AbortController();
@@ -1678,13 +1708,14 @@ export function ChatPage() {
     let eventCount = 0;
 
     try {
-      const response = await fetchWithCsrf(API_PATHS.chatEventsReconnect, {
+      stream.request = fetchWithCsrf(API_PATHS.chatEventsReconnect, {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({ thread_id: threadId, run_id: runId }),
         signal: abortController.signal,
       });
+      const response = await stream.request;
       if (!response.ok) {
         throw new Error(await readError(response));
       }
@@ -1711,79 +1742,73 @@ export function ChatPage() {
     } finally {
       clearProtocolRetries(assistantIdRef, streamThreadIdRef.id);
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
-      const finishedTid = streamThreadIdRef.id;
-      finishLocalStream(finishedTid);
-      if (finishedTid) {
-        window.dispatchEvent(
-          new CustomEvent(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, {
-            detail: { threadId: finishedTid },
-          }),
-        );
-      }
-      window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.THREADS_CHANGED));
-      if (finishedTid && !isUnmounting && currentThreadId() === finishedTid) {
-        void refreshThread(finishedTid);
-        if (supportsQueue) void queue.refresh(finishedTid);
-      }
+      await finishLocalStream(streamThreadIdRef.id, stream, supportsQueue);
     }
     return eventCount;
   };
 
-  const stopChat = async () => {
-    if (streaming()) {
-      const tid = currentStreamThreadId() || currentThreadId();
-      // Abort the local fetch first so UI stops rendering immediately.
-      controller()?.abort();
-      // Also request server-side cancellation so the LLM stream actually stops.
-      // Abort alone only disconnects the client; the background ChatStreamSession
-      // survives client disconnects (for F5 reconnection) and must be cancelled
-      // explicitly via the sessions/stop endpoint.
-      if (tid && !tid.startsWith("__pending__")) {
-        const requests: Promise<unknown>[] = [postJson(API_PATHS.sessionsStop, { thread_id: tid })];
-        const taskId = backgroundTask()?.task_id;
-        if (taskId) {
-          requests.push(postJson(API_PATHS.taskCancel(taskId), {}));
-        }
-        // Fire-and-forget is not enough for reliable UX; await so server confirms,
-        // but swallow errors because the local AbortError toast already informs the user.
-        try {
-          await Promise.allSettled(requests);
-        } catch {}
-        // An ACP run commits its partial output while handling the stop, which can
-        // be after the refresh that follows the aborted stream.
-        if (acpAgentSelected() && currentThreadId() === tid) {
-          void refreshThread(tid);
-        }
-        if (currentThreadId() === tid) void queue.refresh(tid);
+  const requestSessionStop = async (threadId: string, taskId?: string, runId?: string) => {
+    const requests: Promise<unknown>[] = [postJson(API_PATHS.sessionsStop, { thread_id: threadId, run_id: runId })];
+    if (taskId) requests.push(postJson(API_PATHS.taskCancel(taskId), {}));
+    const [session, task] = await Promise.allSettled(requests);
+    if (session.status === "rejected" && task?.status !== "fulfilled") throw session.reason;
+  };
+
+  const stopLocalStream = async (threadId: string, stream: PersistedStreamSignals, taskId?: string) => {
+    if (!stream.request) {
+      stream.controller[0]()?.abort();
+      return;
+    }
+
+    // An in-flight send can get its conversation and run IDs after Stop is pressed.
+    const sessionId = activeSession()?.session_id;
+    const response = await stream.request.catch(() => undefined);
+    if (!response?.ok) return;
+    const targetId = response.headers.get("X-Thread-ID") || threadId;
+    const runId = response.headers.get("X-Run-ID") || undefined;
+    try {
+      if (targetId.startsWith("__pending__")) throw new Error("Could not identify the running conversation.");
+      await requestSessionStop(targetId, taskId, runId);
+      // The targeted stop closes the stream after emitting the final queue state.
+      if (!runId) stream.controller[0]()?.abort();
+      if (currentStreamThreadId() === targetId && activeSession()?.session_id === sessionId) {
+        sessionEventRevision += 1;
+        setActiveSession(null);
       }
+    } catch (err) {
+      if (!isUnmounting && currentStreamThreadId() === targetId) {
+        showToast(err instanceof Error ? err.message : "Failed to stop response", "error");
+      }
+      stream.settlement[1](null);
+    }
+  };
+
+  const stopChat = async () => {
+    if (streamSettlement()) return;
+    const streamId = currentStreamThreadId();
+    const stream = streamId ? persistedStreams.get(streamId) : undefined;
+    const taskId = backgroundTask()?.task_id;
+    if (streaming() && streamId && stream) {
+      stream.settlement[1]("stopping");
+      stream.stopRequest = stopLocalStream(streamId, stream, taskId);
+      await stream.stopRequest;
       return;
     }
     const tid = currentThreadId();
-    if (!tid) {
-      return;
-    }
-    const requests: Promise<unknown>[] = [postJson(API_PATHS.sessionsStop, { thread_id: tid })];
-    const taskId = backgroundTask()?.task_id;
-    if (taskId) {
-      requests.push(postJson(API_PATHS.taskCancel(taskId), {}));
-    }
-    const results = await Promise.allSettled(requests);
-    if (currentThreadId() === tid) void queue.refresh(tid);
-    if (results.some((result) => result.status === "fulfilled")) {
+    if (!tid) return;
+
+    try {
+      await requestSessionStop(tid, taskId);
+      if (currentThreadId() !== tid || isUnmounting) return;
       showToast("Session stop requested.");
       // A stop during a browser handoff ends it with no stream left to report that.
-      if (acpAgentSelected() && currentThreadId() === tid) {
-        void refreshThread(tid);
+      if (acpAgentSelected()) void refreshThread(tid);
+    } catch (err) {
+      if (currentThreadId() === tid && !isUnmounting) {
+        showToast(err instanceof Error ? err.message : "Failed to stop session", "error");
       }
-    } else {
-      const rejected = results.find((result) => result.status === "rejected") as
-        PromiseRejectedResult | undefined;
-      showToast(
-        rejected?.reason instanceof Error
-          ? rejected.reason.message
-          : "Failed to stop session",
-        "error",
-      );
+    } finally {
+      if (currentThreadId() === tid && !isUnmounting) void queue.refresh(tid);
     }
   };
   const [browserRequest, setBrowserRequest] = createSignal(0);
@@ -1810,7 +1835,7 @@ export function ChatPage() {
     setBrowserRequest((value) => value + 1);
   };
   const handleResume = () => {
-    if (!currentThreadId() || conversationBusy() || compacting() || hasPendingInterrupt()) {
+    if (!recoveryAction() || composerDisabled() || prompt().trim() || attachments().length) {
       return;
     }
     void sendMessage(true);
@@ -2002,8 +2027,7 @@ export function ChatPage() {
 
     isUnmounting = false;
     cleanupStaleStreams();
-    setRecursionLimitReached(false);
-    window.localStorage.removeItem(recursionLimitStorageKey(threadId));
+    clearRunError();
 
     const currentItems = items();
     const itemIndex = currentItems.findIndex((item) => item.id === payload.itemId);
@@ -2046,7 +2070,7 @@ export function ChatPage() {
     const streamedRef: StreamedRef = { received: false };
 
     try {
-      const response = await fetchWithCsrf(API_PATHS.chatEventsEdit, {
+      stream.request = fetchWithCsrf(API_PATHS.chatEventsEdit, {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
@@ -2066,6 +2090,7 @@ export function ChatPage() {
         }),
         signal: abortController.signal,
       });
+      const response = await stream.request;
       if (!response.ok) {
         throw new Error(await readError(response));
       }
@@ -2079,11 +2104,7 @@ export function ChatPage() {
         makeEventHandler(assistantIdRef, streamedRef, streamThreadIdRef),
       );
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        if (!isUnmounting) {
-          showToast("Response stopped.", "warning");
-        }
-      } else {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
         appendItem({
           type: "message",
           role: "error",
@@ -2095,17 +2116,7 @@ export function ChatPage() {
       settleStreamThinking(assistantIdRef, streamThreadIdRef, streamCallbacks);
       const finishedTid = streamThreadIdRef.id;
       queue.holdUnboundDrafts(finishedTid, finishedTid);
-      finishLocalStream(finishedTid);
-      window.dispatchEvent(
-        new CustomEvent(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, {
-          detail: { threadId: finishedTid },
-        }),
-      );
-      window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.THREADS_CHANGED));
-      if (finishedTid && !isUnmounting && currentThreadId() === finishedTid) {
-        void refreshThread(finishedTid);
-        void queue.refresh(finishedTid);
-      }
+      await finishLocalStream(finishedTid, stream);
     }
   };
 
@@ -2246,9 +2257,10 @@ export function ChatPage() {
       window.removeEventListener("focus", refresh);
     });
   }));
-  createEffect(on([currentThreadId, readyThreadId, viewedQueueRun, streaming, threadLoading, () => searchParams.checkpoint_id],
-    ([threadId, readyId, runId, isStreaming, loading, checkpoint]) => {
-      if (threadId !== readyId || !runId || isStreaming || loading || checkpoint || connectedQueueRuns.get(threadId) === runId) return;
+  createEffect(on([currentThreadId, readyThreadId, viewedQueueRun, streaming, streamSettlement, threadLoading, () => searchParams.checkpoint_id],
+    ([threadId, readyId, runId, isStreaming, settling, loading, checkpoint]) => {
+      if (threadId !== readyId || !runId || isStreaming || settling || loading || checkpoint
+        || connectedQueueRuns.get(threadId) === runId) return;
       connectedQueueRuns.set(threadId, runId);
       void reconnectStream(threadId, runId);
     },
@@ -2698,7 +2710,6 @@ export function ChatPage() {
             agents={validCards()}
             activeAgentName={agentName()}
             onSelectPrompt={handleSelectPrompt}
-            onResume={chatOptionsReady() ? handleResume : undefined}
             onEditMessage={(payload) => void handleEditMessage(payload)}
             onRegenerateMessage={handleRegenerateMessage}
             onBranchSelect={handleBranchSelect}
@@ -2720,6 +2731,8 @@ export function ChatPage() {
             onPasteAsAttachment={handlePasteAsAttachment}
             onRemoveAttachment={removeAttachment}
             stopActive={stopActive()}
+            stopping={streamSettlement() === "stopping"}
+            recoveryAction={recoveryAction()}
             composerDisabled={composerDisabled()}
             inputDisabled={inputDisabled()}
             submitDisabled={!chatOptionsReady() || (composerDisabled() && !queueing())}
@@ -2757,7 +2770,6 @@ export function ChatPage() {
             payload={data()}
             optionsError={chatOptionsError()}
             onRetryOptions={loadChatOptions}
-            recursionLimitReached={recursionLimitReached()}
             currentTodos={currentTodos()}
             todoProgress={todoProgress()}
             todosExpanded={todosExpanded()}

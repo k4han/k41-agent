@@ -1,17 +1,19 @@
 import {
-  AlertTriangle,
   ArrowUp,
   FileText,
+  Hourglass,
   Image as ImageIcon,
+  Play,
   Plus,
   Paperclip,
+  RotateCcw,
   Square,
   Trash2,
   Upload,
   X,
 } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Dynamic, Portal } from "solid-js/web";
 
 import { PermissionModePicker } from "@/components/PermissionModePicker";
 import type { PermissionMode } from "@/lib/permissionMode";
@@ -47,6 +49,8 @@ export interface ChatComposerProps {
   onPasteAsAttachment: (text: string) => void;
   onRemoveAttachment: (id: number) => void;
   stopActive: boolean;
+  stopping: boolean;
+  recoveryAction: "retry" | "resume" | null;
   composerDisabled: boolean;
   inputDisabled: boolean;
   submitDisabled?: boolean;
@@ -72,7 +76,6 @@ export interface ChatComposerProps {
   payload: AgentChatPayload | undefined;
   optionsError: string;
   onRetryOptions: () => void;
-  recursionLimitReached: boolean;
   currentTodos: Array<{ content: string; status: "pending" | "in_progress" | "completed" }> | null;
   todoProgress: TodoProgress;
   todosExpanded: boolean;
@@ -91,6 +94,14 @@ export interface ChatComposerProps {
   chatPromptRef?: (el: HTMLTextAreaElement) => void;
 }
 
+const PRIMARY_ACTIONS = {
+  send: { label: "Send message", icon: ArrowUp },
+  stop: { label: "Stop generating", icon: Square },
+  stopping: { label: "Stopping response", icon: Hourglass },
+  retry: { label: "Retry response", icon: RotateCcw },
+  resume: { label: "Resume response", icon: Play },
+} as const;
+
 export function ChatComposer(props: ChatComposerProps) {
   let chatPromptRef: HTMLTextAreaElement | undefined;
   let fileInputRef: HTMLInputElement | undefined;
@@ -98,6 +109,30 @@ export function ChatComposer(props: ChatComposerProps) {
   const skillSuggestions = useSkillSuggestions(props, () => chatPromptRef);
   const sendDisabled = () => props.submitDisabled ?? props.composerDisabled;
   const hasMessage = () => Boolean(props.prompt.trim() || props.attachments.length);
+  const primaryAction = () => {
+    if (props.stopping) return "stopping";
+    if (props.stopActive) return "stop";
+    return hasMessage() ? "send" : props.recoveryAction ?? "send";
+  };
+  const actionDetails = () => PRIMARY_ACTIONS[primaryAction()];
+  const primaryDisabled = () => {
+    const action = primaryAction();
+    if (action === "stop") return false;
+    return action === "stopping" || sendDisabled() || (action === "send" && !hasMessage());
+  };
+  const submitDraft = () => {
+    if (!sendDisabled() && !props.stopping && hasMessage() && (!props.stopActive || props.queueing)) {
+      props.onSend();
+    }
+  };
+  const activatePrimaryAction = () => {
+    switch (primaryAction()) {
+      case "send": submitDraft(); break;
+      case "stop": props.onStop(); break;
+      case "retry":
+      case "resume": props.onResume(); break;
+    }
+  };
   const awaitingToolApproval = () => props.userInputRequest?.questions.some((question) => (
     question.id.startsWith(TOOL_PERMISSION_QUESTION_PREFIX) || acpPermissionRequestId(question.id) !== null
   ));
@@ -309,22 +344,6 @@ export function ChatComposer(props: ChatComposerProps) {
           />
         )}
       </Show>
-      <Show when={props.recursionLimitReached}>
-        <div class="chat-recursion-warning">
-          <div class="chat-recursion-warning-left">
-            <AlertTriangle size={18} class="chat-recursion-warning-icon" />
-            <span>Agent reached the step limit without completing the task. Do you want to continue running?</span>
-          </div>
-          <button
-            class="chat-recursion-warning-btn"
-            type="button"
-            disabled={!props.payload}
-            onClick={props.onResume}
-          >
-            Continue running
-          </button>
-        </div>
-      </Show>
       <Show when={props.attachments.length > 0}>
         <div class="chat-attachment-list">
           <For each={props.attachments}>
@@ -481,9 +500,7 @@ export function ChatComposer(props: ChatComposerProps) {
             if (skillSuggestions.handleKeyDown(event)) return;
             if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
               event.preventDefault();
-              if (!sendDisabled()) {
-                props.onSend();
-              }
+              submitDraft();
             }
           }}
         />
@@ -622,29 +639,29 @@ export function ChatComposer(props: ChatComposerProps) {
             />
           </Show>
           <div class="chat-composer-send-wrapper">
-            <Show when={!props.stopActive || (props.queueing && hasMessage())}>
+            <Show when={primaryAction() === "stop" && props.queueing && hasMessage()}>
               <button
                 class="chat-composer-icon chat-composer-send"
                 type="button"
-                onClick={() => props.onSend()}
-                disabled={sendDisabled() || !hasMessage()}
-                title={props.queueing ? "Queue message (Enter)" : "Send message (Enter)"}
-                aria-label={props.queueing ? "Queue message" : "Send message"}
+                onClick={submitDraft}
+                disabled={sendDisabled()}
+                title="Queue message (Enter)"
+                aria-label="Queue message"
               >
-                <ArrowUp size={16} />
+                <ArrowUp size={16} aria-hidden="true" />
               </button>
             </Show>
-            <Show when={props.stopActive}>
-              <button
-                class="chat-composer-icon chat-composer-stop"
-                type="button"
-                onClick={props.onStop}
-                title="Stop generating"
-                aria-label="Stop generating"
-              >
-                <Square size={14} />
-              </button>
-            </Show>
+            <button
+              class={`chat-composer-icon ${primaryAction() === "stop" ? "chat-composer-stop" : "chat-composer-send"}`}
+              type="button"
+              onClick={activatePrimaryAction}
+              disabled={primaryDisabled()}
+              title={primaryAction() === "send" ? "Send message (Enter)" : actionDetails().label}
+              aria-label={actionDetails().label}
+              aria-busy={primaryAction() === "stopping"}
+            >
+              <Dynamic component={actionDetails().icon} size={primaryAction() === "stop" ? 14 : 16} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
