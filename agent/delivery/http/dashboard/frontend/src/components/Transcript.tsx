@@ -51,11 +51,13 @@ import { browserImageUrl } from "@/lib/browserViewer";
 import { Markdown } from "@/components/Markdown";
 import { StatusIndicator } from "@/components/StatusIndicator";
 import { SubagentDetails } from "@/components/SubagentDetails";
+import { ToolCallDiff } from "@/components/ToolCallDiff";
 import { TranscriptThinkingBlock } from "@/components/TranscriptThinkingBlock";
 import { useToast } from "@/components/Toast";
 import { isChatStatusText } from "@/lib/chatStatus";
 import { getSharedDarkMode } from "@/lib/theme";
 import { toolCallSummary } from "@/lib/toolCallSummary";
+import { parseToolDiff, toolDiffPath } from "@/lib/toolDiff";
 import { toolResultDisplay } from "@/lib/toolCallDisplay";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
 import { getToolCategory } from "@/lib/toolGroupSummary";
@@ -1035,33 +1037,13 @@ function ToolCallArguments(props: { args: unknown }) {
   );
 }
 
-function ToolCallOutput(props: { text: string; highlightDiff: boolean }) {
-  const diff = createMemo(() => {
-    if (!props.highlightDiff) return null;
-    const text = props.text;
-    const firstHunk = text.search(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m);
-    if (firstHunk < 0) return null;
-    return {
-      header: text.slice(0, firstHunk),
-      lines: text.slice(firstHunk).split(/(?<=\n)/),
-    };
-  });
+function ToolCallOutput(props: { text: string; highlightDiff: boolean; path?: string }) {
+  const diff = createMemo(() => (props.highlightDiff ? parseToolDiff(props.text) : null));
 
   return (
-    <pre>
-      <Show when={diff()} fallback={props.text} keyed>
-        {(output) => (
-          <>
-            {output.header}
-            <For each={output.lines}>{(line) => {
-              if (line.startsWith("+")) return <span class="tool-diff-added">{line}</span>;
-              if (line.startsWith("-")) return <span class="tool-diff-removed">{line}</span>;
-              return line;
-            }}</For>
-          </>
-        )}
-      </Show>
-    </pre>
+    <Show when={diff()} fallback={<pre>{props.text}</pre>} keyed>
+      {(parsed) => <ToolCallDiff diff={parsed} path={props.path} />}
+    </Show>
   );
 }
 
@@ -1077,6 +1059,7 @@ export function ToolCallDetail(props: {
 }) {
   const summary = createMemo(() => toolCallSummary(props.name, props.args));
   const category = createMemo(() => getToolCategory(props.name).key);
+  const diffPath = createMemo(() => toolDiffPath(props.args));
   const icon = () => FILE_SEARCH_TOOLS.has(props.name?.trim().toLowerCase() ?? "")
     ? Search : TOOL_CALL_ICONS.get(category()) ?? Wrench;
   const dispatchDescription = () => props.dispatched ? "Called through execute_tool" : undefined;
@@ -1164,7 +1147,11 @@ export function ToolCallDetail(props: {
                   </a>}
                 </Show>
                 <Show when={shellResult()} fallback={
-                  <ToolCallOutput text={resultText()} highlightDiff={category() === "edits" || category() === "acp edit"} />
+                  <ToolCallOutput
+                    text={resultText()}
+                    highlightDiff={category() === "edits" || category() === "acp edit"}
+                    path={diffPath()}
+                  />
                 }>
                   {(result) => <>
                     <pre>{result().output}</pre>

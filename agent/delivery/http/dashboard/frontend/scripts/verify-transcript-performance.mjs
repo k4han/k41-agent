@@ -318,8 +318,8 @@ try {
   console.log('PASS: New components, extra wrappers and standalone status rows share one centered column across four widths and both workspace states; HTML previews can expand and restore.');
 
   const replacement = `After <ready> ${'More content. '.repeat(80).trimEnd()}`;
-  const editArgs = { path: 'notes.txt', old_string: 'Before', new_string: replacement };
-  const editResult = `Changed notes.txt\n--- notes.txt\n+++ notes.txt\n@@ -1 +1 @@\n-Before\n+${replacement}\n`;
+  const editArgs = { path: 'notes.c', old_string: 'Before', new_string: replacement };
+  const editResult = `Changed notes.c\n--- notes.c\n+++ notes.c\n@@ -1 +1 @@\n-Before\n+${replacement}\n`;
   await js(`showHistory(${JSON.stringify([
     { id: 'assistant', role: 'assistant', content: '', tool_calls: [
       { id: 'search', name: 'search_tools', args: { query: 'web' } },
@@ -358,7 +358,7 @@ try {
   }))`);
   assert.deepEqual(toolRows.map(({ text, description }) => [text, description]), [
     ['search_tools web', null], ['web_fetch https://example.test', 'Called through execute_tool'],
-    ['read notes.txt', null], ['edit notes.txt', null],
+    ['read notes.txt', null], ['edit notes.c', null],
   ]);
   assert.deepEqual(toolRows.map(({ icon }) => icon), ['lucide-search', 'lucide-globe', 'lucide-file-text', 'lucide-file-pen-line']);
   assert.deepEqual(toolRows.map(({ chevronPaths }) => chevronPaths), [1, 2, 1, 1]);
@@ -380,11 +380,25 @@ try {
   `);
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  await until(() => js('!!document.querySelector(".tool-call[open] .tool-diff-added")'), 'keyboard opens the edit output');
+  await until(() => js('!!document.querySelector(".tool-call[open] .tool-call-diff")'), 'keyboard opens the edit output');
   assert.deepEqual(await js(`(() => {
-    const output = document.querySelector('.tool-call[open] pre:last-child');
-    return [output.textContent, output.querySelector('.tool-diff-removed').textContent, output.querySelector('.tool-diff-added').textContent];
-  })()`), [editResult, '-Before\n', `+${replacement}\n`]);
+    const diff = document.querySelector('.tool-call[open] .tool-call-diff');
+    const cells = Array.from(diff.querySelectorAll('.tool-call-diff-code'));
+    const gutters = Array.from(diff.querySelectorAll('.tool-call-diff-lineno'), cell => cell.textContent);
+    return [
+      diff.querySelector('.tool-call-diff-summary').textContent,
+      diff.querySelector('.tool-call-diff-hunk').textContent,
+      gutters,
+      cells.map(cell => [cell.className, cell.textContent]),
+    ];
+  })()`), [
+    'Changed notes.c', '@@ -1 +1 @@', ['1', '1'],
+    [['tool-call-diff-code is-removed', 'Before'], ['tool-call-diff-code is-added', replacement]],
+  ]);
+  await until(() => js(`document.querySelectorAll('.tool-call[open] .tool-call-diff-code.is-added span[style]').length > 0`),
+    'edit diff receives syntax highlighting');
+  assert.equal(await js(`document.querySelector('.tool-call[open] .tool-call-diff-code.is-removed span[style]').textContent`),
+    'Before', 'removed lines keep their source text while highlighted');
   assert.equal(await js('window.expandedTool === document.querySelector(".tool-call[open]")'), true, 'the opened tool notifies the scroll controller');
   const editParameters = '.tool-call[open] .tool-call-arguments';
   await until(() => js(`!!document.querySelector('${editParameters}.is-expandable')`), 'long edit parameters offer expansion');
