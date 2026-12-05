@@ -37,6 +37,23 @@ export type ProtocolState = {
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? value as Record<string, unknown> : {};
 
+function completeStreamedToolArgs(args: unknown): Record<string, unknown> | undefined {
+  if (typeof args === "string") {
+    const json = args.trim();
+    if (!json.startsWith("{") || !json.endsWith("}")) return;
+    try {
+      return JSON.parse(json) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+  }
+
+  // A block start may carry an empty placeholder for args sent at block finish.
+  if (args && typeof args === "object" && !Array.isArray(args) && Object.keys(args).length > 0) {
+    return args as Record<string, unknown>;
+  }
+}
+
 const RETRY_REASONS = new Map([
   ["connection", "Connection lost"],
   ["timeout", "Request timed out"],
@@ -163,9 +180,11 @@ export function handleProtocolEvent(
       target.wakeups.add(id);
     }
     if (data.type === "tool_call") {
+      const args = argsState === "streaming" ? completeStreamedToolArgs(data.args) : data.args;
+      if (argsState === "streaming" && (!data.name || args === undefined)) return;
       const id = String(data.id || "");
       const name = String(data.name || "unknown");
-      const call = argsState === "invalid" ? { name, args: data.args } : toolCallDisplay(name, data.args);
+      const call = argsState === "invalid" ? { name, args } : toolCallDisplay(name, args);
       const previous = target.tools.get(id);
       if (call.name === EXECUTE_TOOL_NAME && (argsState === "streaming"
         || (argsState === "complete" && previous?.dispatched))) return;
@@ -237,12 +256,12 @@ export function handleProtocolEvent(
     }
     // Text and reasoning use the application's projection, which also handles
     // inline thinking tags, provider quirks, and non-streaming model results.
-    // Native blocks supply invocation boundaries and live tool-call arguments.
+    // Native blocks supply invocation boundaries and tool-call arguments.
     const blockKey = `${id}:${data.index}`;
     if (data.event === "content-block-start") {
       const content = object(data.content);
       if ((content.type === "tool_call" || content.type === "tool_call_chunk") && content.id) {
-        const call = { id: String(content.id), name: String(content.name || "unknown"),
+        const call = { id: String(content.id), name: String(content.name || ""),
           args: typeof content.args === "string" ? content.args : "" };
         scope.toolBlocks.set(blockKey, call);
         ensureTool(scope, call.id, call.name, content.args ?? "", "streaming");
@@ -256,7 +275,7 @@ export function handleProtocolEvent(
       const args = content.args ?? previous?.args ?? "";
       if (callId && content.type === "tool_call") {
         ensureTool(scope, callId, name, args);
-      } else if (callId && content.type === "invalid_tool_call" && name === EXECUTE_TOOL_NAME) {
+      } else if (callId && content.type === "invalid_tool_call") {
         ensureTool(scope, callId, name, args, "invalid");
         scope.callbacks.updateToolActivity?.(callId, { executionStatus: "failed" }, thread.id);
         if (typeof content.error === "string" && content.error) {

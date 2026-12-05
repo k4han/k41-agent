@@ -359,21 +359,42 @@ for (const nested of [false, true]) {
   });
 }
 
-test('native tool argument and output deltas accumulate without extra rows', () => {
+test('a native tool first appears with complete arguments and retains its output deltas', () => {
   const f = fixture();
-  f.send('messages', [{ event: 'message-start', id: 'message' }, { run_id: 'message' }]);
+  const metadata = { run_id: 'message' };
+  const tools = () => f.items.filter(item => item.type === 'tool');
+  f.send('messages', [{ event: 'message-start', id: 'message' }, metadata]);
   f.send('messages', [{ event: 'content-block-start', index: 0,
-    content: { type: 'tool_call', id: 'tool', name: 'read', args: '' } }, { run_id: 'message' }]);
-  for (const args of ['{"path":', '"file"}']) f.send('messages', [
-    { event: 'content-block-delta', index: 0, delta: { type: 'tool-call-delta', args } }, { run_id: 'message' },
-  ]);
-  f.send('tools', { event: 'tool-started', tool_call_id: 'tool', tool_name: 'read', input: { path: 'file' } });
+    content: { type: 'tool_call_chunk', id: 'tool', name: 'read', args: '' } }, metadata]);
+  assert.equal(tools().length, 0);
+  f.send('messages', [{ event: 'content-block-delta', index: 0,
+    delta: { type: 'tool-call-delta', args: '{"path":"a.' } }, metadata]);
+  assert.equal(tools().length, 0);
+  f.send('messages', [{ event: 'content-block-delta', index: 0,
+    delta: { type: 'tool-call-delta', args: 'txt"}' } }, metadata]);
+  assert.deepEqual(tools().map(item => [item.name, item.args.path]), [['read', 'a.txt']]);
+
+  f.send('tools', { event: 'tool-started', tool_call_id: 'tool', tool_name: 'read', input: { path: 'a.txt' } });
   f.send('tools', { event: 'tool-output-delta', tool_call_id: 'tool', delta: 'one' });
   f.send('tools', { event: 'tool-output-delta', tool_call_id: 'tool', delta: 'two' });
-  const tools = f.items.filter((item) => item.type === 'tool');
-  assert.equal(tools.length, 1);
-  assert.equal(tools[0].args.path, 'file');
-  assert.equal(tools[0].outputDelta, 'onetwo');
+  assert.equal(tools().length, 1);
+  assert.equal(tools()[0].outputDelta, 'onetwo');
+});
+
+test('a complete tool call can appear on block start and an empty placeholder waits for block finish', () => {
+  const f = fixture();
+  const metadata = { run_id: 'message' };
+  const read = { type: 'tool_call', id: 'read', name: 'read', args: { path: 'a.txt' } };
+  f.send('messages', [{ event: 'content-block-start', index: 0, content: read }, metadata]);
+  assert.equal(f.items[0].args.path, 'a.txt');
+
+  const status = { type: 'tool_call', id: 'status', name: 'list_processes', args: {} };
+  f.send('messages', [{ event: 'content-block-start', index: 1, content: status }, metadata]);
+  assert.equal(f.items.length, 1);
+  f.send('messages', [{ event: 'content-block-finish', index: 0, content: read }, metadata]);
+  f.send('messages', [{ event: 'content-block-finish', index: 1, content: status }, metadata]);
+  assert.deepEqual(f.items.map(item => item.name), ['read', 'list_processes']);
+  assert.deepEqual(f.items[1].args, {});
 });
 
 test('a dispatched tool keeps its target, arguments and marker across stream events', () => {
@@ -415,27 +436,30 @@ test('a discovery tool error preserves the reason from the native stream', () =>
   assert.equal(row.resultReceived, true);
 });
 
-test('a malformed dispatch gets a transcript row with the raw arguments at block finish', () => {
-  const f = fixture();
-  const call = { id: 'invalid-dispatch', name: 'execute_tool' };
-  const metadata = { run_id: 'message' };
-  const args = '{"tool_name":"web_fetch","arguments":';
-  f.send('messages', [{ event: 'content-block-start', index: 0,
-    content: { ...call, type: 'tool_call_chunk', args: '' } }, metadata]);
-  f.send('messages', [{ event: 'content-block-delta', index: 0,
-    delta: { type: 'tool-call-delta', args } }, metadata]);
-  assert.equal(f.items.filter(item => item.type === 'tool').length, 0);
-  f.send('messages', [{ event: 'content-block-finish', index: 0,
-    content: { ...call, type: 'invalid_tool_call', args: null, error: 'Malformed arguments' } }, metadata]);
-  f.send('custom:k41', { type: 'tool_result', tool_call_id: call.id, name: call.name,
-    status: 'error', content: 'Invalid tool input', projection: 'ui' });
-  const [row] = f.items.filter(item => item.type === 'tool');
-  assert.equal(f.items.filter(item => item.type === 'tool').length, 1);
-  assert.equal(row.name, call.name);
-  assert.equal(row.args, args);
-  assert.equal(row.executionStatus, 'failed');
-  assert.equal(row.result, 'Invalid tool input');
-});
+for (const [name, args] of [['read', '{"path":'], ['execute_tool', '{"tool_name":"web_fetch","arguments":']]) {
+  test(`a malformed ${name} call shows its raw arguments and error at block finish`, () => {
+    const f = fixture();
+    const call = { id: 'invalid-call', name };
+    const metadata = { run_id: 'message' };
+    f.send('messages', [{ event: 'content-block-start', index: 0,
+      content: { ...call, type: 'tool_call_chunk', args: '' } }, metadata]);
+    f.send('messages', [{ event: 'content-block-delta', index: 0,
+      delta: { type: 'tool-call-delta', args } }, metadata]);
+    assert.equal(f.items.filter(item => item.type === 'tool').length, 0);
+    f.send('messages', [{ event: 'content-block-finish', index: 0,
+      content: { ...call, type: 'invalid_tool_call', args: null, error: 'Malformed arguments' } }, metadata]);
+    const [row] = f.items.filter(item => item.type === 'tool');
+    assert.equal(row.name, name);
+    assert.equal(row.args, args);
+    assert.equal(row.executionStatus, 'failed');
+    assert.equal(row.result, 'Malformed arguments');
+
+    f.send('custom:k41', { type: 'tool_result', tool_call_id: call.id, name,
+      status: 'error', content: 'Invalid tool input', projection: 'ui' });
+    assert.equal(f.items.filter(item => item.type === 'tool').length, 1);
+    assert.equal(row.result, 'Invalid tool input');
+  });
+}
 
 test('a rejected dispatched question shows its error in the live transcript', () => {
   const f = fixture();
