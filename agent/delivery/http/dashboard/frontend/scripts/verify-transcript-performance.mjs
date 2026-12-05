@@ -156,6 +156,35 @@ try {
   await until(() => js('!!window.transcript'), 'transcript mount');
   const count = () => js('document.querySelectorAll(".transcript-virtual-row").length');
   const bottom = () => js('Math.abs(transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop) < 3');
+  const assertActivitySummaryLayout = async (selector) => {
+    assert.equal(await js(`(() => {
+      const summary = document.querySelector(${JSON.stringify(selector)});
+      const icon = summary.querySelector('.activity-summary-icon').getBoundingClientRect();
+      const label = summary.querySelector('.activity-summary-label').getBoundingClientRect();
+      const chevron = summary.querySelector('.activity-summary-chevron').getBoundingClientRect();
+      return icon.right < label.left && label.right < chevron.left
+        && summary.scrollWidth <= Math.ceil(summary.getBoundingClientRect().width);
+    })()`), true, `${selector} lays out the icon, label, and chevron within the control`);
+  };
+  const assertToolPanelLayout = async (selector, sectionCount) => {
+    const layout = await js(`(() => {
+      const panel = document.querySelector(${JSON.stringify(selector)});
+      const sections = Array.from(panel.children);
+      const bounds = sections.map(section => section.getBoundingClientRect());
+      return {
+        border: getComputedStyle(panel).borderTopWidth,
+        separators: sections.slice(1).map(section => getComputedStyle(section).borderTopWidth),
+        connected: bounds.slice(1).every((section, index) => section.top === bounds[index].bottom),
+        aligned: bounds.every(section => section.left === bounds[0].left && section.width === bounds[0].width),
+      };
+    })()`);
+    assert.deepEqual(layout, {
+      border: '1px',
+      separators: Array(sectionCount - 1).fill('1px'),
+      connected: true,
+      aligned: true,
+    }, `${selector} uses one panel with full-width separators`);
+  };
   const assertRowLayout = async (label) => {
     const gaps = await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
       const rows = Array.from(document.querySelectorAll('.transcript-virtual-row'));
@@ -288,11 +317,13 @@ try {
   await js('document.querySelectorAll("[data-layout-case], .tool-html-preview").forEach(element => element.remove())');
   console.log('PASS: New components, extra wrappers and standalone status rows share one centered column across four widths and both workspace states; HTML previews can expand and restore.');
 
+  const editResult = 'Changed notes.txt\n--- notes.txt\n+++ notes.txt\n@@ -1 +1 @@\n-Before\n+After <ready>\n';
   await js(`showHistory(${JSON.stringify([
     { id: 'assistant', role: 'assistant', content: '', tool_calls: [
       { id: 'search', name: 'search_tools', args: { query: 'web' } },
       { id: 'fetch', name: 'execute_tool', args: { tool_name: 'web_fetch', arguments: { url: 'https://example.test' } } },
       { id: 'read', name: 'read', args: { path: 'notes.txt' } },
+      { id: 'edit', name: 'edit', args: { path: 'notes.txt' } },
     ] },
     { id: 'search-result', role: 'tool', tool_call_id: 'search', name: 'search_tools', content: JSON.stringify([
       { name: 'web_fetch', description: 'Fetch a URL.\nDetailed instructions', parameters: { type: 'object' } },
@@ -300,6 +331,7 @@ try {
     ]) },
     { id: 'fetch-result', role: 'tool', tool_call_id: 'fetch', name: 'web_fetch', content: 'Fetched' },
     { id: 'read-result', role: 'tool', tool_call_id: 'read', name: 'read', content: 'Notes' },
+    { id: 'edit-result', role: 'tool', tool_call_id: 'edit', name: 'edit', content: editResult },
     { id: 'separate', role: 'user', content: 'Find another tool.' },
     { id: 'another-search', role: 'assistant', content: '', tool_calls: [
       { id: 'empty', name: 'search_tools', args: { query: 'unavailable category' } },
@@ -310,29 +342,48 @@ try {
   ])})`);
   await until(() => js('document.querySelectorAll(".activity-group-toggle[aria-expanded=false]").length === 2'), 'collapsed tool groups');
   assert.deepEqual(await js(`Array.from(document.querySelectorAll('.activity-group-toggle'), group => group.textContent.trim())`), [
-    '3 tools: 1 read, 1 web, 1 tool search', '2 tools: 2 tool searches (1 failed) · 1 failed',
+    '4 tools: 1 read, 1 edit, 1 web, 1 tool search', '2 tools: 2 tool searches (1 failed) · 1 failed',
   ]);
+  await assertActivitySummaryLayout('.activity-group-toggle');
   await js('document.querySelector(".activity-group-toggle").click()');
-  await until(() => js('document.querySelectorAll(".tool-call > summary").length === 3'), 'saved tool rows');
+  await until(() => js('document.querySelectorAll(".tool-call > summary").length === 4'), 'saved tool rows');
+  await assertActivitySummaryLayout('.tool-call > summary');
   const toolRows = await js(`Array.from(document.querySelectorAll('.tool-call > summary'), summary => ({
     text: summary.textContent.trim(),
     description: summary.getAttribute('aria-description'),
-    chevron: getComputedStyle(summary, '::before').maskImage,
+    icon: Array.from(summary.querySelector('.activity-summary-icon').classList).find(value => value.startsWith('lucide-')),
+    chevronPaths: summary.querySelectorAll('.activity-summary-chevron path').length,
   }))`);
   assert.deepEqual(toolRows.map(({ text, description }) => [text, description]), [
-    ['search_tools web', null], ['web_fetch https://example.test', 'Called through execute_tool'], ['read notes.txt', null],
+    ['search_tools web', null], ['web_fetch https://example.test', 'Called through execute_tool'],
+    ['read notes.txt', null], ['edit notes.txt', null],
   ]);
-  assert.deepEqual(toolRows.map(({ chevron }) => decodeURIComponent(chevron).match(/<path\b/g)?.length), [1, 2, 1]);
+  assert.deepEqual(toolRows.map(({ icon }) => icon), ['lucide-search', 'lucide-globe', 'lucide-file-text', 'lucide-file-pen-line']);
+  assert.deepEqual(toolRows.map(({ chevronPaths }) => chevronPaths), [1, 2, 1, 1]);
   await js('document.querySelector(".tool-call.is-dispatched > summary").click()');
   await until(() => js('document.querySelectorAll(".tool-call.is-dispatched pre").length === 2'), 'expanded dispatched tool');
-  const chevronTransform = () => js('getComputedStyle(document.querySelector(".tool-call.is-dispatched > summary"), "::before").transform');
+  const chevronTransform = () => js('getComputedStyle(document.querySelector(".tool-call.is-dispatched .activity-summary-chevron")).transform');
   await until(async () => await chevronTransform() === 'matrix(0, 1, -1, 0, 0, 0)', 'double chevron points down');
   const [parameters, result] = await js('Array.from(document.querySelectorAll(".tool-call.is-dispatched pre"), pre => pre.textContent)');
   assert.deepEqual(JSON.parse(parameters), { url: 'https://example.test' });
   assert.equal(result, 'Fetched');
+  await assertToolPanelLayout('.tool-call.is-dispatched .tool-call-body', 2);
   await js('document.querySelector(".tool-call.is-dispatched > summary").click()');
   await until(async () => await chevronTransform() === 'none', 'double chevron points right');
   console.log('PASS: On-demand tools use a double chevron that rotates with their details.');
+
+  await js(`
+    transcript.addEventListener('k41:transcript-tool-toggle', event => { window.expandedTool = event.target; }, { once: true });
+    document.querySelector(".activity-group-content > .tool-call:last-child > summary").focus();
+  `);
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await until(() => js('!!document.querySelector(".tool-call[open] .tool-diff-added")'), 'keyboard opens the edit output');
+  assert.deepEqual(await js(`(() => {
+    const output = document.querySelector('.tool-call[open] pre:last-child');
+    return [output.textContent, output.querySelector('.tool-diff-removed').textContent, output.querySelector('.tool-diff-added').textContent];
+  })()`), [editResult, '-Before\n', '+After <ready>\n']);
+  assert.equal(await js('window.expandedTool === document.querySelector(".tool-call[open]")'), true, 'the opened tool notifies the scroll controller');
 
   await js('document.querySelector(".tool-call > summary").click()');
   await until(() => js('document.querySelectorAll(".tool-call:first-child pre").length === 2'), 'expanded search tool');
@@ -353,7 +404,7 @@ try {
   await js('setItems(current => current.map(item => ({ ...item, result: "web_fetch" })))');
   await until(() => js('document.querySelector(".tool-call pre:last-child")?.textContent === "web_fetch"'), 'live search names');
   await js('window.liveToolGroup = document.querySelector(".activity-group"); setStreaming(false)');
-  await until(() => js('!!document.querySelector(".activity-group:not(.is-live) .activity-group-check-icon")'), 'tool group completion');
+  await until(() => js('!!document.querySelector(".activity-group:not(.is-live) .activity-group-completed-icon.lucide-wrench")'), 'completed group displays the tool icon');
   assert.equal(await js('window.liveToolGroup === document.querySelector(".activity-group")'), true, 'completion retains the virtual row');
   console.log('PASS: Search tools use ordinary tool rows and display only names for successful matches.');
 
@@ -362,6 +413,7 @@ try {
     setItems([{ id: 4000, type: 'thinking', text: 'First line.\\nLatest line.' }]);
   `);
   await until(() => js('document.querySelector(".thinking-block-preview")?.textContent === "Latest line."'), 'thinking preview by default');
+  await assertActivitySummaryLayout('.thinking-block-summary');
   await js(`
     const key = 'k41-dashboard-auto-expand-thinking';
     localStorage.setItem(key, 'true');
@@ -378,7 +430,7 @@ try {
   assert.equal(await js('document.querySelector(".thinking-block-summary").getAttribute("aria-expanded")'), 'true', 'manual expansion survives completion');
   console.log('PASS: thinking follows the saved default for new blocks and retains manual overrides on completion.');
 
-  await call('Emulation.setDeviceMetricsOverride', { width: 420, height: 820, deviceScaleFactor: 1, mobile: false });
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 820, deviceScaleFactor: 1, mobile: false });
   await js(`
     setChatTranscriptDisplayMode('compact');
     setStreaming(true);
@@ -395,15 +447,16 @@ try {
   const group = expression => js(`(element => element && (${expression}))(document.querySelector(${JSON.stringify(groupSelector)}))`);
   await until(() => group('element.matches(".is-live") && element.querySelector("button").ariaExpanded === "false"'), 'compact live group starts closed');
   assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4105"]\')'), true);
+  const longCommand = String.raw`Select-String -Path shortener\static\app.js -Pattern '^(function |const [A-Za-z]+ = |/\*|// ---|async function |  [a-zA-Z]+:)' | Select-Object -First 120 LineNumber, Line | Format-Table -AutoSize -Wrap`;
   await js(`
     window.compactGroup = document.querySelector('.activity-group.is-compact');
-    appendItem({ id: 4106, type: 'tool', name: 'read', args: { path: 'final.txt' }, result: 'contents' });
+    appendItem({ id: 4106, type: 'tool', name: 'bash', args: { command: ${JSON.stringify(longCommand)} }, result: null });
     appendItem({ id: 4107, type: 'message', role: 'assistant', text: 'Output checked.' });
   `);
-  await until(() => group('element.querySelector(".activity-group-label").textContent === "4 tools: 3 reads, 1 edit"'), 'compact tool breakdown updates live');
+  await until(() => group('element.querySelector(".activity-group-label").textContent === "4 tools: 2 reads, 1 command, 1 edit"'), 'compact tool breakdown updates live');
   assert.equal(await group('element === window.compactGroup'), true);
   assert.deepEqual(await group('Array.from(element.querySelectorAll(".activity-group-preview li"), row => row.textContent)'), [
-    'read second.txt', 'write out.txt', 'Checking output.', 'read final.txt',
+    'read second.txt', 'write out.txt', 'Checking output.', `bash ${longCommand.replace(/\s+/g, ' ')}`,
   ]);
   assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4105"]\')'), false);
   assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4107"]\')'), true);
@@ -416,8 +469,60 @@ try {
   assert.deepEqual(await group('Array.from(element.querySelectorAll(".activity-group-content [data-transcript-item-id]"), row => Number(row.dataset.transcriptItemId))'), [
     4101, 4102, 4103, 4104, 4105, 4106,
   ]);
+  assert.equal(await group(`(() => {
+    const label = element.querySelector('[data-transcript-item-id="4106"] .tool-call-summary');
+    const style = getComputedStyle(label);
+    return style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis'
+      && style.overflowX === 'hidden' && label.scrollWidth > label.clientWidth
+      && label.closest('summary').title === label.textContent;
+  })()`), true, 'long commands truncate to one line and expose the full label on hover');
+  const commandResult = 'FullName           Lines Length\nsrc/transcript.tsx    128  11210\n\nCommand exited with code 1.';
+  await js(`setItems(rows => rows.map(row => row.id === 4106 ? { ...row, result: ${JSON.stringify(commandResult)} } : row))`);
+  await until(() => group('element.querySelector(".activity-group-label").textContent === "4 tools: 2 reads, 1 command (1 failed), 1 edit"'), 'compact tool failure count updates live');
   await js('setStreaming(false)');
-  await until(() => group('!element.matches(".is-live") && element.querySelector("button").ariaExpanded === "true"'), 'compact activity stays open after completion');
+  await until(() => group('!!element.querySelector(".activity-group-alert-icon") && element.querySelector("button").ariaExpanded === "true"'), 'compact activity stays open and shows the failure status');
+  assert.equal(await group('element.querySelector(".activity-group-label").textContent'), '4 tools: 2 reads, 1 command (1 failed), 1 edit · 1 failed');
+  await group(`element.querySelector('[data-transcript-item-id="4106"] > summary').click()`);
+  await until(() => group('!!element.querySelector(".tool-shell-outcome.is-error")'), 'expanded command output with exit status');
+  assert.equal(await group('element.querySelector(".tool-call-arguments").open'), false);
+  await assertToolPanelLayout('[data-transcript-item-id="4106"] .tool-call-body', 3);
+  await until(() => group('!!element.querySelector(".tool-call-arguments.is-expandable")'), 'long parameters offer expansion');
+  assert.equal(await group(`(() => {
+    const preview = element.querySelector('.tool-call-arguments-preview');
+    const style = getComputedStyle(preview);
+    return preview.scrollWidth > preview.clientWidth && style.textOverflow === 'ellipsis'
+      && preview.getBoundingClientRect().height <= Math.ceil(parseFloat(style.lineHeight));
+  })()`), true, 'long parameters display a single truncated line');
+  await group('element.querySelector(".tool-call-arguments > summary").click()');
+  assert.equal(await group('element.querySelector(".tool-call-arguments").open'), true);
+  assert.equal(await group('element.querySelector(".tool-call-arguments").textContent'), JSON.stringify({ command: longCommand }), 'expanded parameters are rendered once');
+  assert.equal(await group(`(() => {
+    const preview = element.querySelector('.tool-call-arguments-preview');
+    const style = getComputedStyle(preview);
+    return preview.scrollWidth <= preview.clientWidth
+      && preview.getBoundingClientRect().height > Math.ceil(parseFloat(style.lineHeight));
+  })()`), true, 'expanded parameters wrap in the same row');
+  await group('element.querySelector(".tool-call-arguments > summary").click()');
+  assert.equal(await group('element.querySelector(".tool-call-arguments").open'), false);
+  await group('element.querySelector(".tool-call-arguments > summary").click()');
+
+  const shortCommand = 'git log --oneline -10; git status --short';
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+  await js(`setItems(rows => rows.map(row => row.id === 4106 ? {
+    ...row, args: { command: ${JSON.stringify(shortCommand)} },
+  } : row))`);
+  await until(() => group('!!element.querySelector(".tool-call-arguments:not(.is-expandable)")'), 'fitting parameters close and need no expansion');
+  assert.equal(await group('element.querySelector(".tool-call-arguments-preview").textContent'), JSON.stringify({ command: shortCommand }));
+  await group('element.querySelector(".tool-call-arguments > summary").click()');
+  assert.equal(await group('element.querySelector(".tool-call-arguments").open'), false);
+  assert.equal(await group('element.querySelector(".tool-call-arguments > summary").tabIndex'), -1);
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 820, deviceScaleFactor: 1, mobile: false });
+  await until(() => group('element.clientWidth <= 320 && !!element.querySelector(".tool-call-arguments.is-expandable")'), 'narrowing the viewport makes parameters expandable again');
+  assert.equal(await group(`(() => {
+    const label = element.querySelector('.activity-group-label');
+    return label.getBoundingClientRect().height > parseFloat(getComputedStyle(label).lineHeight);
+  })()`), true, 'long group labels wrap on narrow screens');
+  await assertActivitySummaryLayout('.activity-group.is-compact .activity-group-toggle');
   await js('setChatTranscriptDisplayMode("default")');
   await until(() => js('document.querySelectorAll(".activity-group:not(.is-compact)").length === 3'), 'switching back restores detailed groups');
   console.log('PASS: Compact activity updates during streaming, previews four recent actions, and expands with the keyboard.');

@@ -2,27 +2,35 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronsRight,
   CircleAlert,
   Code,
   Download,
   Expand,
   ExternalLink,
   Eye,
+  FilePenLine,
   FileText,
   GitBranch,
+  Globe,
   GripHorizontal,
   Image as ImageIcon,
   Loader2,
   Maximize2,
   Monitor,
+  PanelTop,
   Pencil,
   RotateCcw,
+  Search,
   Shrink,
   Smartphone,
   Tablet,
+  Terminal,
+  Wrench,
   X,
   ZoomIn,
   ZoomOut,
+  type LucideIcon,
 } from "lucide-solid";
 import {
   createEffect,
@@ -34,6 +42,7 @@ import {
   Show,
   type Accessor,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import { CopyButton } from "@/components/CopyButton";
@@ -49,6 +58,7 @@ import { getSharedDarkMode } from "@/lib/theme";
 import { toolCallSummary } from "@/lib/toolCallSummary";
 import { toolResultDisplay } from "@/lib/toolCallDisplay";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
+import { getToolCategory } from "@/lib/toolGroupSummary";
 import { isShellTool, shellToolResult } from "@/lib/shellToolResult";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import {
@@ -956,6 +966,105 @@ export function PlanReviewView(props: {
   );
 }
 
+const FILE_SEARCH_TOOLS = new Set(["grep", "glob", "search_code"]);
+const TOOL_CALL_ICONS = new Map<string, LucideIcon>([
+  ["tool search", Search],
+  ["reads", FileText],
+  ["edits", FilePenLine],
+  ["commands", Terminal],
+  ["web", Globe],
+  ["browser", PanelTop],
+  ["acp search", Search],
+  ["acp read", FileText],
+  ["acp edit", FilePenLine],
+  ["acp delete", FilePenLine],
+  ["acp move", FilePenLine],
+  ["acp execute", Terminal],
+  ["acp fetch", Globe],
+]);
+
+function ToolCallArguments(props: { args: unknown }) {
+  const text = createMemo(() => formatValue(props.args));
+  const previewText = createMemo(() => text().replace(/\r\n?|\n/g, " "));
+  const [expandable, setExpandable] = createSignal(false);
+  const [open, setOpen] = createSignal(false);
+  let details!: HTMLDetailsElement;
+  let preview!: HTMLElement;
+
+  const measure = () => {
+    const hasLineBreaks = text() !== previewText();
+    if (!preview?.clientWidth) return;
+    const wraps = details.open
+      && preview.scrollHeight > Math.ceil(parseFloat(getComputedStyle(preview).lineHeight));
+    const overflows = hasLineBreaks || wraps || preview.scrollWidth > preview.clientWidth;
+    setExpandable(overflows);
+    if (!overflows) details.open = false;
+  };
+
+  createEffect(() => {
+    text();
+    // Let the argument update and any concurrent resize settle before measuring.
+    const frame = window.requestAnimationFrame(measure);
+    onCleanup(() => window.cancelAnimationFrame(frame));
+  });
+  onMount(() => {
+    const observer = new ResizeObserver(measure);
+    observer.observe(preview);
+    onCleanup(() => observer.disconnect());
+  });
+
+  return (
+    <details
+      class="tool-call-arguments"
+      classList={{ "is-expandable": expandable() }}
+      ref={details}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        title="Parameters"
+        tabIndex={expandable() ? 0 : -1}
+        aria-disabled={!expandable()}
+        onClick={(event) => {
+          if (!expandable()) event.preventDefault();
+        }}
+      >
+        <code class="tool-call-arguments-preview" ref={preview}>{open() ? text() : previewText()}</code>
+        <ChevronRight size={13} class="activity-summary-chevron" aria-hidden="true" />
+      </summary>
+    </details>
+  );
+}
+
+function ToolCallOutput(props: { text: string; highlightDiff: boolean }) {
+  const diff = createMemo(() => {
+    if (!props.highlightDiff) return null;
+    const text = props.text;
+    const firstHunk = text.search(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m);
+    if (firstHunk < 0) return null;
+    return {
+      header: text.slice(0, firstHunk),
+      lines: text.slice(firstHunk).split(/(?<=\n)/),
+    };
+  });
+
+  return (
+    <pre>
+      <Show when={diff()} fallback={props.text} keyed>
+        {(output) => (
+          <>
+            {output.header}
+            <For each={output.lines}>{(line) => {
+              if (line.startsWith("+")) return <span class="tool-diff-added">{line}</span>;
+              if (line.startsWith("-")) return <span class="tool-diff-removed">{line}</span>;
+              return line;
+            }}</For>
+          </>
+        )}
+      </Show>
+    </pre>
+  );
+}
+
 export function ToolCallDetail(props: {
   name?: string | null;
   args: unknown;
@@ -967,8 +1076,16 @@ export function ToolCallDetail(props: {
   threadId?: string | null;
 }) {
   const summary = createMemo(() => toolCallSummary(props.name, props.args));
+  const category = createMemo(() => getToolCategory(props.name).key);
+  const icon = () => FILE_SEARCH_TOOLS.has(props.name?.trim().toLowerCase() ?? "")
+    ? Search : TOOL_CALL_ICONS.get(category()) ?? Wrench;
   const dispatchDescription = () => props.dispatched ? "Called through execute_tool" : undefined;
-  const resultText = () => formatValue(toolResultDisplay(props.name, props.result));
+  const resultText = () => {
+    if (hasToolCallResult(props)) return formatValue(toolResultDisplay(props.name, props.result));
+    return props.name === "skill"
+      ? "Preparing skill resources and runtimes in the workspace..."
+      : "Waiting for tool result...";
+  };
   const [visited, setVisited] = createSignal(props.defaultOpen ?? false);
   const shell = createMemo(() => isShellTool(props.name));
   const shellResult = createMemo(() => visited() && shell() ? shellToolResult(props.result, props.name) : null);
@@ -1012,46 +1129,53 @@ export function ToolCallDetail(props: {
           onToggle={handleToggle}
         >
           <summary
+            class="activity-summary"
             title={dispatchDescription() ? `${summary()} · ${dispatchDescription()}` : summary()}
             aria-description={dispatchDescription()}
           >
-            <span class="mono tool-call-summary">{summary()}</span>
+            <Dynamic component={icon()} size={16} class="activity-summary-icon" aria-hidden="true" />
+            <span class="activity-summary-label tool-call-summary">{summary()}</span>
+            <Dynamic
+              component={props.dispatched ? ChevronsRight : ChevronRight}
+              size={13}
+              class="activity-summary-chevron"
+              aria-hidden="true"
+            />
           </summary>
           <Show when={visited()}>
-            <div class="tool-call-body">
-              <Show when={shell()} fallback={<pre>{formatValue(props.args)}</pre>}>
-                <details class="tool-call-arguments">
-                  <summary>Parameters</summary>
-                  <pre>{formatValue(props.args)}</pre>
-                </details>
-              </Show>
-              <Show when={generatedImage()}>
-                {(image) => (
-                  <a
-                    class="tool-generated-image"
-                    href={image().url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <img src={image().url} alt={image().filename} />
-                  </a>
-                )}
-              </Show>
-              <Show when={props.name === "browser_screenshot" && browserImageUrl(props.result)}>
-                {(url) => <a class="tool-generated-image" href={url()} target="_blank" rel="noreferrer">
-                  <img src={url()} alt="Browser screenshot" />
-                </a>}
-              </Show>
-              <Show when={shellResult()} fallback={
-                <pre>{!hasToolCallResult(props) ? (props.name === "skill" ? "Preparing skill resources and runtimes in the workspace..." : "Waiting for tool result...") : resultText()}</pre>
-              }>
-                {(result) => <>
-                  <pre>{result().output}</pre>
-                  <div class="tool-shell-outcome" classList={{ "is-error": result().failed, "is-running": result().running }} role="status">
-                    {result().outcome}
-                  </div>
-                </>}
-              </Show>
+            <div class="activity-body">
+              <div class="tool-call-body">
+                <Show when={shell()} fallback={<pre>{formatValue(props.args)}</pre>}>
+                  <ToolCallArguments args={props.args} />
+                </Show>
+                <Show when={generatedImage()}>
+                  {(image) => (
+                    <a
+                      class="tool-generated-image"
+                      href={image().url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <img src={image().url} alt={image().filename} />
+                    </a>
+                  )}
+                </Show>
+                <Show when={props.name === "browser_screenshot" && browserImageUrl(props.result)}>
+                  {(url) => <a class="tool-generated-image" href={url()} target="_blank" rel="noreferrer">
+                    <img src={url()} alt="Browser screenshot" />
+                  </a>}
+                </Show>
+                <Show when={shellResult()} fallback={
+                  <ToolCallOutput text={resultText()} highlightDiff={category() === "edits" || category() === "acp edit"} />
+                }>
+                  {(result) => <>
+                    <pre>{result().output}</pre>
+                    <div class="tool-shell-outcome" classList={{ "is-error": result().failed, "is-running": result().running }} role="status">
+                      {result().outcome}
+                    </div>
+                  </>}
+                </Show>
+              </div>
             </div>
           </Show>
         </details>

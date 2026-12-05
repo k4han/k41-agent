@@ -315,7 +315,7 @@ try {
   await until(() => js('!!document.querySelector(".transcript-thinking-indicator")'), 'model waiting after tool result');
   assert.equal(await js('document.querySelector(".activity-group-label").textContent'), '1 tool: 1 read');
   assert.equal(await js('!!document.querySelector(".activity-group-icon .spin-icon")'), true);
-  assert.equal(await js('document.querySelector(".activity-group-check-icon")'), null);
+  assert.equal(await js('document.querySelector(".activity-group-completed-icon")'), null);
   assert.equal(await js('toolDetails.isConnected && toolDetails.open && document.querySelector("details.tool-call") === toolDetails'), true);
   send({ type: 'tool_call', id: 'shell-1', name: 'bash', args: { command: 'git status --short', workdir: '.' } });
   await until(() => js('document.querySelectorAll("details.tool-call").length === 2'), 'shell summary');
@@ -331,7 +331,7 @@ try {
   send({ type: 'tool_result', tool_call_id: 'shell-1', name: 'bash', content: 'failure detail\n\nCommand exited with code 2.' });
   await until(() => js('!!document.querySelector(".tool-shell-outcome.is-error")'), 'failed shell outcome');
   assert.equal(await js('document.querySelector(".tool-shell-outcome").textContent'), 'Command exited with code 2.');
-  assert.equal(await js('shellDetails.isConnected && shellDetails.open && shellDetails.querySelector("pre").textContent.includes("git status --short")'), true);
+  assert.equal(await js('shellDetails.isConnected && shellDetails.open && shellDetails.querySelector(".tool-call-arguments-preview").textContent.includes("git status --short")'), true);
   assert.equal(await js('shellDetails.querySelector(".tool-call-body > pre").textContent'), 'failure detail');
   console.log('PASS: shell parameters stay collapsed while running and failed outcomes update in place.');
   send({ type: 'tool_call', id: 'tool-empty', name: 'read_file', args: { path: 'empty.txt' } });
@@ -374,7 +374,7 @@ try {
   chatResponse.end();
   await until(() => js(`!document.querySelector('button[aria-label="Stop generating"]')`), 'stream completion');
   assert.equal(await js('manualGroup.querySelector(".activity-group-label").textContent'), '2 tools: 2 reads');
-  assert.equal(await js('!!manualGroup.querySelector(".activity-group-check-icon")'), true);
+  assert.equal(await js('!!manualGroup.querySelector(".activity-group-completed-icon.lucide-wrench")'), true);
   assert.equal(await js('manualGroup.querySelector(".activity-group-icon .spin-icon")'), null);
   assert.equal(await js('toolGroup.getBoundingClientRect().height'), toolGroupHeight, 'Ending the stream must not collapse tools either.');
   await js('toolGroup.querySelector(".activity-group-toggle").click()');

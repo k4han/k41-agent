@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, Loader2 } from "lucide-solid";
+import { ChevronRight, CircleAlert, Loader2, Wrench } from "lucide-solid";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
 import { TranscriptItemView, type TranscriptItemViewProps } from "@/components/Transcript";
@@ -129,46 +129,46 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
     >
       <button
         type="button"
-        class="activity-group-summary activity-group-toggle"
+        class="activity-summary activity-group-summary activity-group-toggle"
         aria-expanded={open()}
         aria-controls={bodyId}
         title={`${open() ? "Collapse" : "Expand"} ${regionLabel().toLowerCase()}`}
         onClick={toggle}
       >
-        <ChevronRight size={16} class="activity-group-chevron" />
-        <span
-          class="activity-group-icon"
-          classList={{
-            "has-failed": summary().hasFailed && !props.live,
-            "is-success": !summary().hasFailed && !props.live,
-          }}
-        >
-          <Show
-            when={props.live}
-            fallback={
-              <Show
-                when={summary().hasFailed}
-                fallback={<Check size={14} class="activity-group-check-icon" />}
-              >
-                <CircleAlert size={14} class="activity-group-alert-icon" />
-              </Show>
-            }
+        <span class="activity-group-heading">
+          <span
+            class="activity-summary-icon activity-group-icon"
+            role="img"
+            aria-label={props.live ? "In progress" : summary().hasFailed ? "Tool errors" : "Completed"}
           >
-            <Loader2 size={14} class="spin-icon" />
-          </Show>
-        </span>
-        <span
-          class="activity-group-label"
-          classList={{ "has-failed": summary().hasFailed && !props.live }}
-        >
-          {label()}
+            <Show
+              when={props.live}
+              fallback={
+                <Show
+                  when={summary().hasFailed}
+                  fallback={<Wrench size={16} class="activity-group-completed-icon" aria-hidden="true" />}
+                >
+                  <CircleAlert size={16} class="activity-group-alert-icon" aria-hidden="true" />
+                </Show>
+              }
+            >
+              <Loader2 size={16} class="spin-icon" aria-hidden="true" />
+            </Show>
+          </span>
+          <span
+            class="activity-summary-label activity-group-label"
+            classList={{ "has-failed": summary().hasFailed && !props.live }}
+          >
+            {label()}
+          </span>
+          <ChevronRight size={13} class="activity-summary-chevron" aria-hidden="true" />
         </span>
         <Show when={!props.compact && running() && liveDetail()}>
           {(detail) => <span class="activity-group-detail">{detail()}</span>}
         </Show>
       </button>
       <Show when={preview().length > 0}>
-        <ul class="activity-group-preview" aria-label="Recent activity">
+        <ul class="activity-body activity-group-preview" aria-label="Recent activity">
           <For each={preview()}>{(row) => (
             <li>{row.type === "tool" ? toolCallSummary(row.name, row.args) : row.text.replace(/\s+/g, " ").trim()}</li>
           )}</For>
@@ -177,7 +177,7 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
       <div
         id={bodyId}
         ref={bodyRef}
-        class="activity-group-body"
+        class="activity-body activity-group-body"
         hidden={!open()}
         role="region"
         aria-label={regionLabel()}

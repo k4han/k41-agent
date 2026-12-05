@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Stream dashboard concept</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0a0a;
+      --surface: #111;
+      --surface-raised: #1b1b1b;
+      --border: #2b2b2b;
+      --fg: #fafafa;
+      --muted: #a8a8a8;
+      --success: #34d399;
+      background: var(--bg);
+      color: var(--fg);
+      font: 14px/1.6 system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body, h1, p, pre { margin: 0; }
+
+    .preview {
+      width: min(720px, 100% - 32px);
+      margin: clamp(16px, 5vh, 48px) auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+
+    .preview > header {
+      padding: 12px clamp(16px, 4vw, 30px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .transcript {
+      display: grid;
+      gap: 22px;
+      padding: clamp(16px, 4vw, 30px);
+    }
+
+    .user-message {
+      justify-self: end;
+      max-width: min(100%, 420px);
+      padding: 8px 12px;
+      border-radius: 12px 12px 4px 12px;
+      background: var(--surface-raised);
+    }
+
+    .assistant-message {
+      display: grid;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .activity { min-width: 0; }
+
+    .activity > summary {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: fit-content;
+      max-width: 100%;
+      min-height: 30px;
+      padding: 3px 5px;
+      margin-inline-start: -5px;
+      border-radius: 6px;
+      color: var(--muted);
+      line-height: 1.45;
+      list-style: none;
+      cursor: pointer;
+    }
+
+    .activity > summary::-webkit-details-marker { display: none; }
+
+    .activity > summary:hover {
+      background: var(--surface-raised);
+      color: var(--fg);
+    }
+
+    .activity > summary:focus-visible {
+      outline: 2px solid var(--fg);
+      outline-offset: 2px;
+    }
+
+    .activity-label {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .icon {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chevron {
+      width: 13px;
+      height: 13px;
+      transition: transform 120ms ease;
+    }
+
+    .activity[open] > summary .chevron { transform: rotate(90deg); }
+    .group-icon, .diff-added { color: var(--success); }
+
+    .activity-body {
+      min-width: 0;
+      margin: 3px 0 4px 7px;
+      padding: 1px 0 1px 15px;
+      border-inline-start: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .thought-body { max-width: 58ch; }
+    .thought-body p + p { margin-top: 8px; }
+
+    .tool-list {
+      display: grid;
+      gap: 1px;
+    }
+
+    code, pre { font-family: ui-monospace, Consolas, monospace; }
+    .activity-label code { font-size: 0.92em; }
+
+    pre {
+      width: fit-content;
+      max-width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .diff-removed { color: #f87171; }
+    .answer { max-width: 64ch; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .chevron { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="icon-brain" viewBox="0 0 24 24">
+      <path d="M12 18V5a3 3 0 1 0-5.9.8 4 4 0 0 0-2.1 6.8 4 4 0 0 0 2 5.5 3 3 0 0 0 6 0ZM12 18V5a3 3 0 1 1 5.9.8 4 4 0 0 1 2.1 6.8 4 4 0 0 1-2 5.5 3 3 0 0 1-6 0ZM9 13a4 4 0 0 0 3-4 4 4 0 0 0 3 4M6.1 5.8l.3.7m11.5-.7-.3.7M4 12.6l1.2.4m14.8-.4-1.2.4M6 18.1V17m12 1.1V17"/>
+    </symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8m-8 4h8"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24"><path d="M12 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v2M14 2v6h6M21 16l-5 5-3 1 1-3 5-5a1.4 1.4 0 0 1 2 2Z"/></symbol>
+    <symbol id="icon-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6m8 14h8"/></symbol>
+    <symbol id="icon-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="icon-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14-2.5h.01m3 0h.01"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  </svg>
+
+  <main class="preview">
+    <header><h1>Stream dashboard</h1></header>
+    <section class="transcript" aria-label="Example transcript">
+      <p class="user-message">Fix the build cache and run the checks.</p>
+      <article class="assistant-message" aria-label="Assistant response">
+        <details class="activity" open>
+          <summary>
+            <svg class="icon" aria-hidden="true"><use href="#icon-brain"/></svg>
+            <span class="activity-label">Thought for 5s</span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+          </summary>
+          <div class="activity-body thought-body">
+            <p>Install and compile times look normal. Image optimization takes 3m&nbsp;50s because the cache key includes the commit SHA.</p>
+            <p>I’ll check the cache config, then run lint, tests, and the build.</p>
+          </div>
+        </details>
+
+        <details class="activity" open>
+          <summary>
+            <svg class="icon group-icon" aria-hidden="true"><use href="#icon-check"/></svg>
+            <span class="activity-label">8 tools</span>
+            <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+          </summary>
+          <div class="activity-body tool-list">
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
+                <span class="activity-label">Searched for <code>cacheKey</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre>build/cache.ts:14: const cacheKey = commitSha;</pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-file"/></svg>
+                <span class="activity-label">Read <code>build/cache.ts</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre>const cacheKey = commitSha;
+await optimizeImages({ cacheKey });</pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-web"/></svg>
+                <span class="activity-label">Searched the web</span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><p>Looked up how to invalidate an image cache when its inputs change.</p></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg>
+                <span class="activity-label">Edited <code>build/cache.ts</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre><span class="diff-removed">- const cacheKey = commitSha;</span>
+<span class="diff-added">+ const cacheKey = hashImageInputs();</span></pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-terminal"/></svg>
+                <span class="activity-label">Ran <code>pnpm lint</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre>$ pnpm lint
+No lint errors.</pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-terminal"/></svg>
+                <span class="activity-label">Ran <code>pnpm test</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre>$ pnpm test
+24 tests passed.</pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-terminal"/></svg>
+                <span class="activity-label">Ran <code>pnpm build</code></span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><pre>$ pnpm build
+Compiled both routes.</pre></div>
+            </details>
+            <details class="activity">
+              <summary>
+                <svg class="icon" aria-hidden="true"><use href="#icon-browser"/></svg>
+                <span class="activity-label">Opened the build preview</span>
+                <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </summary>
+              <div class="activity-body"><p>The image gallery loaded successfully in the preview.</p></div>
+            </details>
+          </div>
+        </details>
+
+        <p class="answer">The image cache now depends on its inputs. Lint and tests pass, and the build compiled both routes.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

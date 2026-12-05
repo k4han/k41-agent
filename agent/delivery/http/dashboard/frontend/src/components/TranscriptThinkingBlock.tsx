@@ -100,23 +100,23 @@ export function TranscriptThinkingBlock(props: TranscriptThinkingBlockProps) {
     >
       <button
         type="button"
-        class="thinking-block-summary"
+        class="activity-summary thinking-block-summary"
         aria-expanded={open()}
         aria-controls={bodyId}
         title={open() ? "Hide thinking" : "Show thinking"}
         onClick={toggle}
       >
-        <ChevronRight size={16} class="thinking-block-chevron" />
-        <Brain size={14} class="thinking-block-icon" />
-        <span class="thinking-block-label">{label()}</span>
+        <Brain size={16} class="activity-summary-icon thinking-block-icon" aria-hidden="true" />
+        <span class="activity-summary-label thinking-block-label">{label()}</span>
+        <ChevronRight size={13} class="activity-summary-chevron" aria-hidden="true" />
       </button>
       <Show when={latestLine()}>
-        {(line) => <p class="thinking-block-preview">{line()}</p>}
+        {(line) => <p class="activity-body thinking-block-preview">{line()}</p>}
       </Show>
       <div
         id={bodyId}
         ref={bodyRef}
-        class="thinking-block-body"
+        class="activity-body thinking-block-body"
         hidden={!open()}
         role="region"
         aria-label="Model thinking"
