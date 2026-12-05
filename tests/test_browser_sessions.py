@@ -17,6 +17,7 @@ from stagehand.rpc_client import RPCError
 from stagehand_middleware.facade import StagehandFacadeExecutionError, StagehandFacadeInputError, contract_error
 from stagehand_middleware.facade.tools import RUN_BATCH_TIMEOUT_MS
 
+from agent.modules.browser.driver import StagehandInitializationTimeout
 from agent.modules.browser.models import BrowserAccountProfile, BrowserArtifact, BrowserBinding, BrowserHandoffResume, BrowserInvocation, BrowserProfile, BrowserProjectProfile
 from agent.modules.browser import service as browser_service
 from agent.modules.browser.service import ACTION_OBSERVE_FAILED, MAX_RUN_RESULT_BYTES, MIN_OPERATION_TIMEOUT_SECONDS, BrowserError, BrowserService, storage_namespace, storage_root
@@ -723,6 +724,26 @@ async def test_launch_does_not_retry_without_leftover_browser(browser, monkeypat
     with pytest.raises(BrowserError) as caught:
         await browser.ensure("chat", "admin:1")
     assert caught.value.code == "browser_unavailable" and len(attempts) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_error", [StagehandInitializationTimeout, TimeoutError])
+async def test_stagehand_init_timeout_reports_failure_after_one_retry(browser, monkeypatch, retry_error):
+    attempts = []
+
+    async def launch(*args):
+        attempts.append(args)
+        if len(attempts) == 1:
+            raise StagehandInitializationTimeout("Stagehand runtime did not respond")
+        raise retry_error("Browser startup timed out on retry")
+
+    browser.launcher = launch
+    monkeypatch.setattr(browser_service, "terminate_profile_processes", lambda path: 0)
+    with pytest.raises(BrowserError, match="Stagehand timed out while initializing Chrome") as caught:
+        await browser.ensure("chat", "admin:1")
+    assert caught.value.code == "browser_unavailable"
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert "chat" not in browser.sessions
 
 
 @pytest.mark.asyncio

@@ -1170,7 +1170,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.0" },
-    { name = "stagehand", specifier = "==4.3.0" },
+    { name = "stagehand", specifier = "==4.5.0" },
     { name = "stagehand-middleware", specifier = "==0.1.2" },
     { name = "typer", specifier = ">=0.9.0,<1.0.0" },
     { name = "uvicorn", specifier = ">=0.42.0" },
@@ -2410,7 +2410,7 @@ wheels = [
 
 [[package]]
 name = "stagehand"
-version = "4.3.0"
+version = "4.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "browserbase" },
@@ -2420,9 +2420,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5d/c0/868c0a57d1028021306d75f37c2993195041878b7ac453519f9d48343868/stagehand-4.3.0.tar.gz", hash = "sha256:d2febed942526a0cf2a0b7a8e2a613fcea7142100cfc165317e506d049ebfb14", size = 513063, upload-time = "2026-10-20T00:38:24.653Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/04/05/b909c5a200f266930f3db2e7a5c88e26e859292ef0270d59354799cd130a/stagehand-4.5.0.tar.gz", hash = "sha256:105d7e4c19cecaaf250f25e50a6457a6a6e1954e04e952492f42c15a481ecd92", size = 436358, upload-time = "2026-11-25T18:57:27.466Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4f/71/99c873e72011f5477ad77ce25e362ceb2f6e875e538704a0d3004e7d945e/stagehand-4.3.0-py3-none-any.whl", hash = "sha256:664f64e6167cb79ccd679adf2ab6f91a47e0253c5188e9eb550158fdf9590aa4", size = 527183, upload-time = "2026-10-20T00:38:23.091Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/5a/91c903551a1a696ce92d1786c0f749630269f5b0f6567ead049363f58ca6/stagehand-4.5.0-py3-none-any.whl", hash = "sha256:864c98ab0409d68e5f3af6e8f57c6177d9536cf8f9b0a29ef5142f74190c3e70", size = 451085, upload-time = "2026-11-25T18:57:25.775Z" },
 ]
 
 [[package]]

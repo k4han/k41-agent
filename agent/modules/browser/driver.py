@@ -5,6 +5,7 @@ import base64
 import contextlib
 import io
 import json
+import logging
 import math
 import os
 import shutil
@@ -21,12 +22,18 @@ from websockets.asyncio.client import connect
 
 from agent.shared.infrastructure.browser import find_browser, headless_user_agent_args
 
+logger = logging.getLogger(__name__)
+
 # Without restoring, Chrome discards session cookies, which many sites use for their logins.
 PROFILE_ARGS = ("--restore-last-session", f"--disk-cache-size={100 * 1024 * 1024}")
 PROFILE_STOP_SCANS = 5
 OWNER_PREFIX = "--k41-owner="
 # Process start times read from another process can differ when the system clock is adjusted.
 OWNER_START_TOLERANCE_SECONDS = 2
+
+
+class StagehandInitializationTimeout(TimeoutError):
+    """Chrome launched and Stagehand timed out during initialization."""
 
 
 def available_port() -> int:
@@ -145,7 +152,10 @@ class StagehandDriver:
             viewport_width=1280, viewport_height=720, accept_downloads=False,
         )
         try:
-            stagehand = await Stagehand.create(browser=browser)
+            try:
+                stagehand = await Stagehand.create(browser=browser)
+            except TimeoutError as exc:
+                raise StagehandInitializationTimeout("Stagehand initialization timed out.") from exc
             # Chrome window dimensions include browser chrome on some platforms.
             for page in await browser.context.pages():
                 await page.set_viewport_size(1280, 720)
@@ -153,26 +163,28 @@ class StagehandDriver:
             await driver.reset_facade(artifacts)
             return driver
         except BaseException:
-            await browser.close()
+            try:
+                await browser.close()
+            except Exception:
+                logger.warning("Could not close Chrome after a startup failure.", exc_info=True)
             raise
 
     async def close(self):
         self.closed = True
-        # Browser.close flushes origin storage and also interrupts browser-side
-        # JavaScript. Do this before waiting for any extension RPC cleanup.
         try:
-            with contextlib.suppress(Exception):
-                async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
-                    version = (await client.get(f"http://127.0.0.1:{self.port}/json/version")).json()
-                async with connect(version["webSocketDebuggerUrl"]) as connection:
-                    await connection.send(json.dumps({"id": 1, "method": "Browser.close"}))
-                    await asyncio.wait_for(connection.wait_closed(), 5)
-        finally:
-            try:
-                await self.browser.close()
-            finally:
+            # The SDK sends Browser.close and waits for Chrome while connected.
+            # A lost SDK connection may still leave the browser endpoint available.
+            if not self.browser.connected and not self.browser.closed:
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(self.stagehand.close(), 5)
+                    async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
+                        version = (await client.get(f"http://127.0.0.1:{self.port}/json/version")).json()
+                    async with connect(version["webSocketDebuggerUrl"]) as connection:
+                        await connection.send(json.dumps({"id": 1, "method": "Browser.close"}))
+                        await asyncio.wait_for(connection.wait_closed(), 5)
+            await self.browser.close()
+        finally:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self.stagehand.close(), 5)
 
     async def tabs(self) -> list[dict]:
         async with httpx.AsyncClient(trust_env=False, timeout=5) as client:

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from sqlalchemy import URL, make_url
 
-from agent.modules.browser.driver import StagehandDriver, terminate_profile_processes
+from agent.modules.browser.driver import StagehandDriver, StagehandInitializationTimeout, terminate_profile_processes
 from agent.modules.browser.models import BrowserAccessDenied
 from agent.modules.browser.repository import BrowserRepository
 from agent.modules.browser.snapshot import compact_snapshot, diff_snapshot
@@ -300,6 +300,12 @@ class BrowserService:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 logger.exception("Could not start the local browser")
+                if isinstance(exc, StagehandInitializationTimeout):
+                    raise BrowserError(
+                        "browser_unavailable",
+                        "Stagehand timed out while initializing Chrome with this login profile. "
+                        "Check the server logs for the startup error.",
+                    ) from exc
                 raise BrowserError("browser_unavailable", "Could not start Chrome. Run 'k41 browser install' on the agent host to install and check Chrome, or 'k41 browser check' to diagnose an existing installation. Check browser.executable_path, profile locks, and server logs for the original error.") from exc
             current = BrowserSession(thread_id, owner_id, profile_key, driver, inherited_profile=inherited, source=source)
             self.reservations.pop(thread_id, None)
@@ -328,15 +334,26 @@ class BrowserService:
         executable = self.container.config_service.get_str("browser.executable_path", "")
         loop = asyncio.get_running_loop()
         # Both attempts share one deadline, because the profile stays reserved throughout.
-        deadline = loop.time() + self.timeout
+        timeout = self.timeout
+        deadline = loop.time() + timeout
         try:
-            return await asyncio.wait_for(self.launcher(profile, artifact_root, executable), self.timeout)
-        except Exception:
+            return await asyncio.wait_for(self.launcher(profile, artifact_root, executable), timeout)
+        except Exception as exc:
+            initialization_timed_out = isinstance(exc, StagehandInitializationTimeout)
             stopped = await asyncio.to_thread(terminate_profile_processes, profile)
-            if not stopped or loop.time() >= deadline:
+            remaining = deadline - loop.time()
+            if remaining <= 0 or (not stopped and not initialization_timed_out):
                 raise
-        logger.warning("Stopped a leftover browser that was holding a login profile.")
-        return await asyncio.wait_for(self.launcher(profile, artifact_root, executable), deadline - loop.time())
+            if stopped:
+                logger.warning("Stopped a leftover browser that was holding a login profile.")
+            if initialization_timed_out:
+                logger.warning("Stagehand initialization timed out for browser profile %s. Retrying startup.", profile.name)
+            try:
+                return await asyncio.wait_for(self.launcher(profile, artifact_root, executable), remaining)
+            except TimeoutError as retry_error:
+                if initialization_timed_out and not isinstance(retry_error, StagehandInitializationTimeout):
+                    raise StagehandInitializationTimeout("Browser startup exceeded its deadline during the retry.") from retry_error
+                raise
 
     async def _observe_tabs(self, current):
         while not current.closed:

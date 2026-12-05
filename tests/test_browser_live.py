@@ -129,6 +129,36 @@ async def live_browser(isolated_container, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_default_profile_recovers_from_stagehand_init_timeout(live_browser, fixture_url, monkeypatch):
+    from stagehand.rpc_client import RPCClient
+
+    await live_browser.execute("chat", "admin:1", "login", "browser_run", {
+        "code": f"await page.goto('{fixture_url}/login');",
+    })
+    profile_id = live_browser.sessions["chat"].profile_key
+    await live_browser.close("chat", "admin:1")
+
+    send = RPCClient.send
+    attempts = 0
+
+    async def fail_first_init(client, method, *args, **kwargs):
+        nonlocal attempts
+        if method == "stagehand.init":
+            attempts += 1
+            if attempts == 1:
+                raise TimeoutError("Stagehand initialization timed out")
+        return await send(client, method, *args, **kwargs)
+
+    monkeypatch.setattr(RPCClient, "send", fail_first_init)
+    result = await live_browser.execute("chat", "admin:1", "check-cookie", "browser_run", {
+        "code": f"await page.goto('{fixture_url}/check'); return (await context.cookies()).map(cookie => cookie.name);",
+    })
+    assert attempts == 2
+    assert live_browser.sessions["chat"].profile_key == profile_id
+    assert "server_session" in result["content"]
+
+
+@pytest.mark.asyncio
 async def test_run_failures_explain_themselves_and_snapshots_track_changes(live_browser, fixture_url):
     calls = itertools.count()
 
