@@ -136,6 +136,21 @@ class ToolGroupSummary:
     rich_markup: str
 
 
+def tool_diff_lines(content: str) -> list[tuple[str, str | None]] | None:
+    """Split a unified diff into printable lines with green/red change styles."""
+    first_hunk = re.search(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@", content, re.MULTILINE)
+    if first_hunk is None:
+        return None
+    lines: list[tuple[str, str | None]] = []
+    header = content[:first_hunk.start()].rstrip("\r\n")
+    if header:
+        lines.append((header, None))
+    for line in content[first_hunk.start():].splitlines():
+        style = "green" if line.startswith("+") else "red" if line.startswith("-") else None
+        lines.append((line, style))
+    return lines
+
+
 def format_tool_group_summary(
     tools: list[dict[str, Any]],
     running: bool = False,

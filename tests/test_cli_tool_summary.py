@@ -6,7 +6,29 @@ from agent.delivery.cli.tool_summary import (
     format_tool_group_summary,
     get_tool_category,
     is_tool_failed,
+    tool_diff_lines,
 )
+
+
+def test_tool_diff_lines_highlights_added_and_removed_lines():
+    content = (
+        "Changed notes.txt: +1/-1; version=abc\n"
+        "--- notes.txt\n"
+        "+++ notes.txt\n"
+        "@@ -1 +1 @@\n"
+        "-old line\n"
+        "+new line\n"
+        " context line\n"
+    )
+
+    assert tool_diff_lines(content) == [
+        ("Changed notes.txt: +1/-1; version=abc\n--- notes.txt\n+++ notes.txt", None),
+        ("@@ -1 +1 @@", None),
+        ("-old line", "red"),
+        ("+new line", "green"),
+        (" context line", None),
+    ]
+    assert tool_diff_lines("Changed notes.txt: +1/-0; version=abc") is None
 
 
 def test_tool_category_mapping():

@@ -23,7 +23,7 @@ from agent.delivery.cli.commands import (
 )
 from agent.delivery.cli.runtime import CLIRuntime
 from agent.delivery.cli.session import CLISession
-from agent.delivery.cli.tool_summary import format_tool_group_summary
+from agent.delivery.cli.tool_summary import format_tool_group_summary, tool_diff_lines
 from agent.modules.agent_runtime import run_agent_stream
 from agent.modules.workspaces import parse_workspace_command
 from agent.shared.infrastructure.errors import WorkspaceCommandError
@@ -77,6 +77,16 @@ def _get_prompt(session: CLISession) -> list[tuple[str, str]]:
     return [("class:prompt", "❯ ")]
 
 
+def _print_tool_diff(name: str | None, content: object) -> None:
+    if name not in {"edit", "write"} or not isinstance(content, str):
+        return
+    lines = tool_diff_lines(content)
+    if lines is None:
+        return
+    for text, style in lines:
+        console.print(text, style=style, markup=False, soft_wrap=True)
+
+
 def _print_welcome_banner(session: CLISession) -> None:
     short_thread = session.thread_id
     if "_" in short_thread:
@@ -123,6 +133,7 @@ async def _stream_agent_response(session: CLISession, user_input: str, *, worksp
                         t["result"] = content
                         if status:
                             t["status"] = status
+                        _print_tool_diff(tool_name, content)
                         break
             elif event_type == "final":
                 content = event.get("content", "")
