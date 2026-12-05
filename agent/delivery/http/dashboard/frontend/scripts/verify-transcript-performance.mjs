@@ -430,7 +430,22 @@ try {
   assert.equal(await js('document.querySelector(".thinking-block-summary").getAttribute("aria-expanded")'), 'true', 'manual expansion survives completion');
   console.log('PASS: thinking follows the saved default for new blocks and retains manual overrides on completion.');
 
-  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 820, deviceScaleFactor: 1, mobile: false });
+  for (const width of [1920, 320]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: false });
+    await until(() => js(`innerWidth === ${width} && !!document.querySelector('.thinking-markdown')`), 'expanded thinking after viewport resize');
+    const { markdownWidth, availableWidth } = await js(`(() => {
+      const body = document.querySelector('.thinking-block-body');
+      const style = getComputedStyle(body);
+      return {
+        markdownWidth: body.querySelector('.thinking-markdown').getBoundingClientRect().width,
+        availableWidth: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    })()`);
+    assert.ok(availableWidth > 0 && Math.abs(markdownWidth - availableWidth) <= 1,
+      `Expanded thinking uses ${markdownWidth}px of ${availableWidth}px available at ${width}px`);
+  }
+  console.log('PASS: Expanded thinking fills the available width on desktop and mobile.');
+
   await js(`
     setChatTranscriptDisplayMode('compact');
     setStreaming(true);
