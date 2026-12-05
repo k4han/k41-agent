@@ -484,7 +484,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     DISPLAY_TIMEZONE_CONFIG_KEY: DEFAULT_DISPLAY_TIMEZONE,
     "google_calendar.enabled": True,
     "security.jwt_secret": "",
-    "recursion_limit": 100,
+    "recursion_limit": 1000,
     "subagents.max_concurrency": 8,
     "subagents.max_concurrency_per_thread": 4,
     "subagents.run_timeout_seconds": 0,

@@ -174,7 +174,7 @@ def make_config(
     """Create runnable config used by checkpointing and recursion control."""
     if recursion_limit is None:
         from agent.shared.config.service import get_config_service
-        recursion_limit = get_config_service().get_int("recursion_limit", 100)
+        recursion_limit = get_config_service().get_int("recursion_limit", 1000)
     from agent.shared.thread_ids import resolve_thread_id
     from agent.modules.agent_runtime import resolve_approval_supported
 
