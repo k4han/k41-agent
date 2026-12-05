@@ -3264,6 +3264,38 @@ async def test_runtime_switch_checks_paused_child_conversations(switch_service, 
 
 
 @pytest.mark.asyncio
+async def test_git_reservation_allows_a_paused_run_but_still_stops_live_agents(switch_service, monkeypatch):
+    from contextlib import ExitStack
+    from agent.modules.projects.runtime_switch import WorkspaceRuntimeSwitcher
+    import agent.modules.acp as acp
+    import agent.modules.workflows as workflows
+
+    service = switch_service.service
+    # switch_service stubs the workflow lookup for backend switching tests.
+    monkeypatch.setattr(service.switcher, "_assert_no_interrupts",
+                        WorkspaceRuntimeSwitcher._assert_no_interrupts.__get__(service.switcher))
+
+    async def state(config):
+        return SimpleNamespace(next=("tools",), tasks=[])
+
+    monkeypatch.setattr(workflows, "get_workflow_graph", lambda name: SimpleNamespace(aget_state=state))
+    monkeypatch.setattr(acp, "peek_acp_service", lambda: None)
+
+    with ExitStack() as reservation:
+        await service.switcher._reserve_conversations({"paused-thread"}, reservation, allow_paused=True)
+
+    with ExitStack() as reservation:
+        with pytest.raises(ProjectWorkspaceError, match="pending"):
+            await service.switcher._reserve_conversations({"paused-thread"}, reservation)
+
+    live_agent = SimpleNamespace(has_active_turn=lambda thread_id: thread_id == "paused-thread")
+    monkeypatch.setattr(acp, "peek_acp_service", lambda: live_agent)
+    with ExitStack() as reservation:
+        with pytest.raises(ProjectWorkspaceError, match="agent turn"):
+            await service.switcher._reserve_conversations({"paused-thread"}, reservation, allow_paused=True)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "daytona", "modal"])
 async def test_runtime_switch_noop_does_not_reload_files(switch_service, monkeypatch, backend):
     fixture, service = switch_service, switch_service.service

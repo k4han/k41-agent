@@ -438,12 +438,16 @@ async def _create_remote(checkout: ThreadCheckout, git: WorkspaceGit, state: Git
 async def _reserve_checkout(checkout: ThreadCheckout):
     projects = get_project_workspace_service()
     with projects.switcher.checkout_write(checkout.ref):
+        # Git work is a user action on files a paused run already produced. Nothing
+        # writes while the reservation is held, so a checkpoint waiting for a resume
+        # must not block staging, committing or publishing those changes.
         if binding := checkout.binding:
             async with projects.mutation(binding.project_id, binding.project_workspace_id,
-                                         generation=binding.runtime_generation, require_idle=True):
+                                         generation=binding.runtime_generation, require_idle=True,
+                                         allow_paused=True):
                 yield
         else:
-            async with projects.switcher.reserve_unbound_mutation(checkout.rows, checkout.ref):
+            async with projects.switcher.reserve_unbound_mutation(checkout.rows, checkout.ref, allow_paused=True):
                 yield
 
 

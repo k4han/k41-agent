@@ -171,24 +171,35 @@ class WorkspaceRuntimeSwitcher:
             raise ProjectWorkspaceError("Finish or stop background tasks before switching backends.", "workspace_busy")
         return threads
 
-    async def _assert_no_interrupts(self, threads: set[str]):
+    async def _assert_no_active_agents(self, threads: set[str]):
+        """A paused ACP run ends its lease while the external agent keeps working."""
         if not threads:
             return
         from agent.modules.acp import peek_acp_service
-        from agent.modules.workflows import get_workflow_graph, graph_name_for_thread, make_run_config
         acp_service = peek_acp_service()
+        if acp_service is None:
+            return
         for thread_id in threads:
-            # A run lease ends when a run pauses, while the external agent keeps
-            # working in this workspace, so ask the ACP service as well.
-            if acp_service is not None and acp_service.has_active_turn(thread_id):
-                raise ProjectWorkspaceError("Finish or stop the running agent turn before switching backends.", "workspace_busy")
+            if acp_service.has_active_turn(thread_id):
+                raise ProjectWorkspaceError("Finish or stop the running agent turn before changing workspace files.", "workspace_busy")
+
+    async def _assert_no_pending_requests(self, threads: set[str]):
+        """Block operations that would invalidate a run paused on its checkpoint."""
+        if not threads:
+            return
+        from agent.modules.workflows import get_workflow_graph, graph_name_for_thread, make_run_config
+        for thread_id in threads:
             try:
                 graph = get_workflow_graph(await graph_name_for_thread(thread_id))
                 snapshot = await graph.aget_state(make_run_config(thread_id=thread_id))
             except Exception as exc:
                 raise ProjectWorkspaceError("Cannot verify pending workspace approvals. Retry after conversation history is available.", "workspace_busy") from exc
             if getattr(snapshot, "next", ()) or any(getattr(task, "interrupts", ()) for task in getattr(snapshot, "tasks", ())):
-                raise ProjectWorkspaceError("Resolve pending conversation requests before switching backends.", "workspace_busy")
+                raise ProjectWorkspaceError("Resolve pending conversation requests before changing workspace files.", "workspace_busy")
+
+    async def _assert_no_interrupts(self, threads: set[str]):
+        await self._assert_no_active_agents(threads)
+        await self._assert_no_pending_requests(threads)
 
     async def _assert_no_processes(self, workspace_id: int, ref: WorkspaceRef):
         if any(key[0] == workspace_id for key in self.service.running_processes):
@@ -218,27 +229,41 @@ class WorkspaceRuntimeSwitcher:
                 raise ProjectWorkspaceError("Finish or stop workspace operations before changing its environment or files.", "workspace_busy")
             self.switching.add(workspace_id)
 
-    async def _reserve_conversations(self, threads: set[str], reservation: ExitStack):
+    async def _reserve_conversations(self, threads: set[str], reservation: ExitStack, *, allow_paused: bool = False):
         from agent.modules.agent_runtime import get_active_session_registry, ThreadMutationConflictError
         registry = get_active_session_registry(self.service.container)
-        if any(session["thread_id"] in threads or any(session["thread_id"].startswith(thread + ":sub:") for thread in threads)
-               for session in registry.list_active()):
-            raise ProjectWorkspaceError("Finish or stop conversations using this workspace first.", "workspace_busy")
+        active = [
+            session for session in registry.list_active()
+            if session["thread_id"] in threads
+            or any(session["thread_id"].startswith(thread + ":sub:") for thread in threads)
+        ]
+        if active:
+            agents = sorted({str(session.get("agent_name") or "") for session in active} - {""})
+            suffix = f" ({', '.join(agents)})" if agents else ""
+            raise ProjectWorkspaceError(
+                f"Finish or stop conversations using this workspace first{suffix}.", "workspace_busy",
+            )
         try:
             for thread in sorted(threads):
                 reservation.enter_context(registry.reserve_thread_mutation(thread, require_idle=True))
         except ThreadMutationConflictError as exc:
             raise ProjectWorkspaceError(str(exc), "workspace_busy") from exc
-        await self._assert_no_interrupts(threads)
+        # A paused run holds no lease and writes nothing, so Git can commit the work
+        # it already produced. Changing the runtime still needs the run resolved.
+        if allow_paused:
+            await self._assert_no_active_agents(threads)
+        else:
+            await self._assert_no_interrupts(threads)
 
-    async def reserve_idle(self, workspace, runtime, expected_generation: int, *, allow_unavailable=False):
+    async def reserve_idle(self, workspace, runtime, expected_generation: int, *, allow_unavailable=False,
+                           allow_paused: bool = False):
         """Reserve the single writer across workspace operations that require an idle checkout."""
         workspace_id = workspace.id
         self._reserve(workspace_id, runtime, expected_generation)
         try:
             reservation = ExitStack()
             self.reservations[workspace_id] = reservation
-            await self._reserve_conversations(await self._threads(workspace_id), reservation)
+            await self._reserve_conversations(await self._threads(workspace_id), reservation, allow_paused=allow_paused)
             if not allow_unavailable:
                 await self._assert_no_processes(workspace_id, WorkspaceRef.model_validate_json(runtime.execution_json))
         except BaseException:
@@ -246,7 +271,7 @@ class WorkspaceRuntimeSwitcher:
             raise
 
     @asynccontextmanager
-    async def reserve_unbound_mutation(self, rows, ref: WorkspaceRef):
+    async def reserve_unbound_mutation(self, rows, ref: WorkspaceRef, *, allow_paused: bool = False):
         """Reserve a checkout shared by conversations outside a project."""
         from agent.modules.workspaces import thread_storage_key
 
@@ -261,7 +286,7 @@ class WorkspaceRuntimeSwitcher:
             self.switching.add(owner)
         try:
             with ExitStack() as reservation:
-                await self._reserve_conversations({row.thread_id for row in rows}, reservation)
+                await self._reserve_conversations({row.thread_id for row in rows}, reservation, allow_paused=allow_paused)
                 await self._assert_no_processes(owner, ref)
                 async with lock:
                     yield await mirrors._refresh_threads(rows, ref)

@@ -324,8 +324,33 @@ class ActiveSessionRegistry:
         if session_dict:
             self._broadcast("session_updated", session_dict)
 
+    def prune_finished(self) -> int:
+        """Drop sessions whose task ended without releasing its reference.
+
+        A run normally unregisters from its ``finally`` block. If the run is
+        abandoned before that block executes, the session would otherwise keep
+        reporting the thread as busy forever and block workspace mutations
+        such as Git actions.
+        """
+        stopped: list[tuple[str, str]] = []
+        with self._lock:
+            for session_id, task in list(self._tasks.items()):
+                done = getattr(task, "done", None)
+                if not callable(done) or not done() or self._refcounts.get(session_id, 0) > 1:
+                    continue
+                session = self._sessions.pop(session_id, None)
+                self._tasks.pop(session_id, None)
+                self._refcounts.pop(session_id, None)
+                if session is not None:
+                    stopped.append((session_id, session.thread_id))
+        for session_id, thread_id in stopped:
+            logger.warning("Pruned stale active session %s for thread %s.", session_id, thread_id)
+            self._broadcast("session_stopped", {"session_id": session_id, "thread_id": thread_id})
+        return len(stopped)
+
     def list_active(self) -> list[dict[str, Any]]:
         """Return all active sessions as serializable dicts."""
+        self.prune_finished()
         with self._lock:
             sessions = list(self._sessions.values())
         return [session.to_dict() for session in sessions]

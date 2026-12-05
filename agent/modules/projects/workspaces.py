@@ -824,11 +824,12 @@ class ProjectWorkspaceService:
 
     @asynccontextmanager
     async def mutation(self, project_id: int, workspace_id: int, *, generation: int | None = None,
-                       host_only: bool = False, require_idle: bool = False):
+                       host_only: bool = False, require_idle: bool = False, allow_paused: bool = False):
         async with AsyncExitStack() as stack:
             if require_idle:
                 _, workspace, runtime = await self.rows(project_id, workspace_id)
-                await self.switcher.reserve_idle(workspace, runtime, runtime.generation if generation is None else generation)
+                await self.switcher.reserve_idle(workspace, runtime, runtime.generation if generation is None else generation,
+                                                 allow_paused=allow_paused)
                 stack.callback(self.switcher._release, workspace_id)
             else:
                 self.switcher.assert_available(workspace_id)
