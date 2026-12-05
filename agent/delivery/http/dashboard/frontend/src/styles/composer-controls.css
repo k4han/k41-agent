@@ -517,6 +517,15 @@
   opacity: 1;
 }
 
+:root:not(.dark) .chat-composer-send[data-action="send"] {
+  --action-color: var(--fg);
+  background-color: transparent;
+}
+
+:root:not(.dark) .chat-composer-send[data-action="send"]:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
 .chat-composer-stop,
 .chat-composer-send[data-action="retry"] {
   --action-fill: light-dark(#fff0f1, #41262d);
