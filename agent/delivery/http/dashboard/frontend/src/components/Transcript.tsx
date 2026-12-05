@@ -1145,9 +1145,7 @@ export function ToolCallDetail(props: {
           <Show when={visited()}>
             <div class="activity-body">
               <div class="tool-call-body">
-                <Show when={shell()} fallback={<pre>{formatValue(props.args)}</pre>}>
-                  <ToolCallArguments args={props.args} />
-                </Show>
+                <ToolCallArguments args={props.args} />
                 <Show when={generatedImage()}>
                   {(image) => (
                     <a

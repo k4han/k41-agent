@@ -317,13 +317,15 @@ try {
   await js('document.querySelectorAll("[data-layout-case], .tool-html-preview").forEach(element => element.remove())');
   console.log('PASS: New components, extra wrappers and standalone status rows share one centered column across four widths and both workspace states; HTML previews can expand and restore.');
 
-  const editResult = 'Changed notes.txt\n--- notes.txt\n+++ notes.txt\n@@ -1 +1 @@\n-Before\n+After <ready>\n';
+  const replacement = `After <ready> ${'More content. '.repeat(80).trimEnd()}`;
+  const editArgs = { path: 'notes.txt', old_string: 'Before', new_string: replacement };
+  const editResult = `Changed notes.txt\n--- notes.txt\n+++ notes.txt\n@@ -1 +1 @@\n-Before\n+${replacement}\n`;
   await js(`showHistory(${JSON.stringify([
     { id: 'assistant', role: 'assistant', content: '', tool_calls: [
       { id: 'search', name: 'search_tools', args: { query: 'web' } },
       { id: 'fetch', name: 'execute_tool', args: { tool_name: 'web_fetch', arguments: { url: 'https://example.test' } } },
       { id: 'read', name: 'read', args: { path: 'notes.txt' } },
-      { id: 'edit', name: 'edit', args: { path: 'notes.txt' } },
+      { id: 'edit', name: 'edit', args: editArgs },
     ] },
     { id: 'search-result', role: 'tool', tool_call_id: 'search', name: 'search_tools', content: JSON.stringify([
       { name: 'web_fetch', description: 'Fetch a URL.\nDetailed instructions', parameters: { type: 'object' } },
@@ -361,10 +363,10 @@ try {
   assert.deepEqual(toolRows.map(({ icon }) => icon), ['lucide-search', 'lucide-globe', 'lucide-file-text', 'lucide-file-pen-line']);
   assert.deepEqual(toolRows.map(({ chevronPaths }) => chevronPaths), [1, 2, 1, 1]);
   await js('document.querySelector(".tool-call.is-dispatched > summary").click()');
-  await until(() => js('document.querySelectorAll(".tool-call.is-dispatched pre").length === 2'), 'expanded dispatched tool');
+  await until(() => js('!!document.querySelector(".tool-call.is-dispatched .tool-call-arguments-preview")'), 'expanded dispatched tool');
   const chevronTransform = () => js('getComputedStyle(document.querySelector(".tool-call.is-dispatched .activity-summary-chevron")).transform');
   await until(async () => await chevronTransform() === 'matrix(0, 1, -1, 0, 0, 0)', 'double chevron points down');
-  const [parameters, result] = await js('Array.from(document.querySelectorAll(".tool-call.is-dispatched pre"), pre => pre.textContent)');
+  const [parameters, result] = await js('Array.from(document.querySelector(".tool-call.is-dispatched .tool-call-body").children, section => section.textContent)');
   assert.deepEqual(JSON.parse(parameters), { url: 'https://example.test' });
   assert.equal(result, 'Fetched');
   await assertToolPanelLayout('.tool-call.is-dispatched .tool-call-body', 2);
@@ -382,17 +384,29 @@ try {
   assert.deepEqual(await js(`(() => {
     const output = document.querySelector('.tool-call[open] pre:last-child');
     return [output.textContent, output.querySelector('.tool-diff-removed').textContent, output.querySelector('.tool-diff-added').textContent];
-  })()`), [editResult, '-Before\n', '+After <ready>\n']);
+  })()`), [editResult, '-Before\n', `+${replacement}\n`]);
   assert.equal(await js('window.expandedTool === document.querySelector(".tool-call[open]")'), true, 'the opened tool notifies the scroll controller');
+  const editParameters = '.tool-call[open] .tool-call-arguments';
+  await until(() => js(`!!document.querySelector('${editParameters}.is-expandable')`), 'long edit parameters offer expansion');
+  assert.equal(await js(`(() => {
+    const parameters = document.querySelector('${editParameters}');
+    const preview = parameters.querySelector('.tool-call-arguments-preview');
+    const style = getComputedStyle(preview);
+    return !parameters.open && preview.scrollWidth > preview.clientWidth && style.textOverflow === 'ellipsis'
+      && preview.clientHeight <= Math.ceil(parseFloat(style.lineHeight));
+  })()`), true, 'long edit parameters display a single truncated line by default');
+  await js(`document.querySelector('${editParameters} > summary').click()`);
+  assert.equal(await js(`document.querySelector('${editParameters}[open]')?.textContent`), JSON.stringify(editArgs), 'expanded edit parameters display the full payload');
+  await js(`document.querySelector('${editParameters} > summary').click()`);
 
   await js('document.querySelector(".tool-call > summary").click()');
-  await until(() => js('document.querySelectorAll(".tool-call:first-child pre").length === 2'), 'expanded search tool');
-  const [query, discovery] = await js('Array.from(document.querySelectorAll(".tool-call:first-child pre"), pre => pre.textContent)');
+  await until(() => js('!!document.querySelector(".tool-call:first-child .tool-call-arguments-preview")'), 'expanded search tool');
+  const [query, discovery] = await js('Array.from(document.querySelector(".tool-call:first-child .tool-call-body").children, section => section.textContent)');
   assert.deepEqual(JSON.parse(query), { query: 'web' });
   assert.equal(discovery, 'web_fetch\nweb_search');
   await js('document.querySelectorAll(".activity-group-toggle")[1].click()');
   await js('document.querySelectorAll(".activity-group")[1].querySelectorAll(".tool-call > summary").forEach(summary => summary.click())');
-  await until(() => js('document.querySelectorAll(".activity-group")[1].querySelectorAll(".tool-call pre").length === 4'), 'expanded empty and failed searches');
+  await until(() => js('document.querySelectorAll(".activity-group")[1].querySelectorAll(".tool-call-body > pre").length === 2'), 'expanded empty and failed searches');
   assert.deepEqual(await js(`Array.from(document.querySelectorAll('.activity-group')[1].querySelectorAll('.tool-call pre:last-child'), pre => pre.textContent)`), [
     'No matching on-demand tools.', 'Access denied by tool policy.',
   ]);
