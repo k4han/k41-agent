@@ -4,33 +4,26 @@ export type DiffLineKind = "context" | "add" | "del";
 
 export interface DiffCell {
   kind: DiffLineKind;
-  /** 1-based line number in the file this side represents. */
+  /** 1-based line number for the side this row belongs to. */
   number: number;
   /** Line content without the unified diff prefix. */
   text: string;
-  /** Index into the highlightable side text (oldText/newText). */
+  /** Index into the highlightable source text for this side. */
   index: number;
-}
-
-export interface DiffRow {
-  left?: DiffCell;
-  right?: DiffCell;
 }
 
 export interface DiffHunk {
   header: string;
-  rows: DiffRow[];
+  lines: DiffCell[];
 }
 
 export interface ParsedToolDiff {
-  /** Tool summary printed before the unified diff header, if any. */
-  summary: string;
   /** Path taken from the ``+++`` header, if any. */
   path: string;
   hunks: DiffHunk[];
-  /** Left-hand code lines, in highlight order. */
+  /** Removed-side code lines, in highlight order. */
   oldText: string[];
-  /** Right-hand code lines, in highlight order. */
+  /** Added-side code lines, in highlight order. */
   newText: string[];
   /** Trailing text that is not part of the diff (for example a truncation marker). */
   notice: string;
@@ -108,15 +101,6 @@ export function parseToolDiff(content: string): ParsedToolDiff | null {
     return "";
   })();
 
-  const summaryLines: string[] = [];
-  for (let index = 0; index < firstHunk; index += 1) {
-    const line = lines[index];
-    if (line.startsWith("--- ") || line.startsWith("+++ ")) continue;
-    if (line.startsWith("diff --git ") || line.startsWith("index ") || line.startsWith("new file mode ")
-      || line.startsWith("deleted file mode ")) continue;
-    summaryLines.push(line);
-  }
-
   const oldText: string[] = [];
   const newText: string[] = [];
   const hunks: DiffHunk[] = [];
@@ -126,34 +110,17 @@ export function parseToolDiff(content: string): ParsedToolDiff | null {
   let oldRemaining = 0;
   let newRemaining = 0;
   let hunkComplete = false;
-  let pendingDel: DiffCell[] = [];
-  let pendingAdd: DiffCell[] = [];
   let notice = "";
-
-  const flush = () => {
-    if (!hunk) {
-      pendingDel = [];
-      pendingAdd = [];
-      return;
-    }
-    const count = Math.max(pendingDel.length, pendingAdd.length);
-    for (let index = 0; index < count; index += 1) {
-      hunk.rows.push({ left: pendingDel[index], right: pendingAdd[index] });
-    }
-    pendingDel = [];
-    pendingAdd = [];
-  };
 
   for (let index = firstHunk; index < lines.length; index += 1) {
     const line = lines[index];
     const range = HUNK_RANGE.exec(line);
     if (range) {
-      flush();
       oldNumber = Number(range[1]);
       newNumber = Number(range[3]);
       oldRemaining = range[2] === undefined ? 1 : Number(range[2]);
       newRemaining = range[4] === undefined ? 1 : Number(range[4]);
-      hunk = { header: line.trimEnd(), rows: [] };
+      hunk = { header: line.trimEnd(), lines: [] };
       hunkComplete = oldRemaining <= 0 && newRemaining <= 0;
       hunks.push(hunk);
       continue;
@@ -165,7 +132,6 @@ export function parseToolDiff(content: string): ParsedToolDiff | null {
       if (index === lines.length - 1 && line === "") {
         continue;
       }
-      flush();
       notice = lines.slice(index).join("\n").trim();
       break;
     }
@@ -174,49 +140,49 @@ export function parseToolDiff(content: string): ParsedToolDiff | null {
       continue;
     }
     const prefix = line[0];
-    if (prefix === "-") {
-      const cell: DiffCell = { kind: "del", number: oldNumber, text: line.slice(1), index: oldText.length };
-      oldText.push(cell.text);
-      oldNumber += 1;
-      oldRemaining -= 1;
-      pendingDel.push(cell);
-    } else if (prefix === "+") {
-      const cell: DiffCell = { kind: "add", number: newNumber, text: line.slice(1), index: newText.length };
-      newText.push(cell.text);
-      newNumber += 1;
-      newRemaining -= 1;
-      pendingAdd.push(cell);
+    if (prefix === "-" || prefix === "+") {
+      const added = prefix === "+";
+      const source = added ? newText : oldText;
+      const cell: DiffCell = {
+        kind: added ? "add" : "del",
+        number: added ? newNumber : oldNumber,
+        text: line.slice(1),
+        index: source.length,
+      };
+      source.push(cell.text);
+      if (added) {
+        newNumber += 1;
+        newRemaining -= 1;
+      } else {
+        oldNumber += 1;
+        oldRemaining -= 1;
+      }
+      hunk.lines.push(cell);
     } else if (prefix === " ") {
-      flush();
-      const text = line.slice(1);
-      const left: DiffCell = { kind: "context", number: oldNumber, text, index: oldText.length };
-      const right: DiffCell = { kind: "context", number: newNumber, text, index: newText.length };
-      oldText.push(text);
-      newText.push(text);
+      // Context highlights identically on both sides, so one cell is enough.
+      const cell: DiffCell = {
+        kind: "context",
+        number: newNumber,
+        text: line.slice(1),
+        index: newText.length,
+      };
+      oldText.push(cell.text);
+      newText.push(cell.text);
       oldNumber += 1;
       newNumber += 1;
       oldRemaining -= 1;
       newRemaining -= 1;
-      hunk.rows.push({ left, right });
+      hunk.lines.push(cell);
     } else {
-      flush();
       notice = lines.slice(index).join("\n").trim();
       break;
     }
     hunkComplete = oldRemaining <= 0 && newRemaining <= 0;
   }
-  flush();
 
-  if (hunks.length === 0 || hunks.every((item) => item.rows.length === 0)) {
+  if (hunks.length === 0 || hunks.every((item) => item.lines.length === 0)) {
     return null;
   }
 
-  return {
-    summary: summaryLines.join("\n").trim(),
-    path,
-    hunks,
-    oldText,
-    newText,
-    notice,
-  };
+  return { path, hunks, oldText, newText, notice };
 }

@@ -380,21 +380,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Side-by-side diff returned by the edit tools. */
+/* Unified diff returned by the edit tools. */
 .tool-call-diff {
   display: flex;
   min-width: 0;
   flex-direction: column;
   background: var(--surface);
-}
-
-.tool-call-diff-summary {
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: calc(var(--font-size-chat) * 0.85);
-  overflow-wrap: anywhere;
 }
 
 .tool-call-diff-scroll {
@@ -430,13 +421,8 @@
   user-select: none;
 }
 
-.tool-call-diff-lineno.is-right {
-  border-right: none;
-  border-left: 1px solid var(--border);
-}
-
 .tool-call-diff-code {
-  width: 50%;
+  width: 100%;
   padding: 0 10px;
   white-space: pre;
   vertical-align: top;
@@ -450,10 +436,6 @@
 .tool-call-diff-code.is-added {
   background: color-mix(in srgb, var(--success) 18%, transparent);
   box-shadow: inset 2px 0 var(--success);
-}
-
-.tool-call-diff-code.is-empty {
-  background: var(--surface-2);
 }
 
 .tool-call-diff-hunk td {

@@ -8,15 +8,6 @@ import {
   type ParsedToolDiff,
 } from "@/lib/toolDiff";
 
-type DiffSide = "left" | "right";
-
-interface HighlightedSides {
-  left: string[];
-  right: string[];
-}
-
-const EMPTY_SIDES: HighlightedSides = { left: [], right: [] };
-
 /** Split Shiki output into one HTML fragment per source line. */
 function splitHighlightedLines(html: string): string[] {
   const template = document.createElement("template");
@@ -38,17 +29,19 @@ function splitHighlightedLines(html: string): string[] {
 export function ToolCallDiff(props: { diff: ParsedToolDiff; path?: string }) {
   const dark = getSharedDarkMode();
   const language = createMemo(() => languageFromPath(props.path || props.diff.path));
-  const [highlighted, setHighlighted] = createSignal<HighlightedSides>(EMPTY_SIDES);
+  const [highlighted, setHighlighted] = createSignal<{ old: string[]; added: string[] }>(
+    { old: [], added: [] },
+  );
 
   createEffect(() => {
     const diff = props.diff;
     const lang = language();
     const isDark = dark();
     let cancelled = false;
-    setHighlighted(EMPTY_SIDES);
-    const leftSource = diff.oldText.join("\n");
-    const rightSource = diff.newText.join("\n");
-    if (!leftSource && !rightSource) {
+    setHighlighted({ old: [], added: [] });
+    const oldSource = diff.oldText.join("\n");
+    const addedSource = diff.newText.join("\n");
+    if (!oldSource && !addedSource) {
       return;
     }
     const request = (source: string) => (source
@@ -56,13 +49,13 @@ export function ToolCallDiff(props: { diff: ParsedToolDiff; path?: string }) {
       : Promise.resolve(
         `<pre class="shiki"><code>${escapeDiffText(source)}</code></pre>`,
       ));
-    void Promise.all([request(leftSource), request(rightSource)]).then(([left, right]) => {
+    void Promise.all([request(oldSource), request(addedSource)]).then(([oldHtml, addedHtml]) => {
       if (cancelled) {
         return;
       }
       setHighlighted({
-        left: splitHighlightedLines(left),
-        right: splitHighlightedLines(right),
+        old: splitHighlightedLines(oldHtml),
+        added: splitHighlightedLines(addedHtml),
       });
     });
     onCleanup(() => {
@@ -70,11 +63,9 @@ export function ToolCallDiff(props: { diff: ParsedToolDiff; path?: string }) {
     });
   });
 
-  const cellHtml = (side: DiffSide, cell: DiffCell | undefined): string => {
-    if (!cell) {
-      return "";
-    }
-    const lines = highlighted()[side];
+  const cellHtml = (cell: DiffCell): string => {
+    const source = cell.kind === "del" ? "old" : "added";
+    const lines = highlighted()[source];
     const html = lines[cell.index] ?? escapeDiffText(cell.text);
     // Keep the line box alive for blank lines so rows never collapse.
     return html || "&#8203;";
@@ -82,14 +73,9 @@ export function ToolCallDiff(props: { diff: ParsedToolDiff; path?: string }) {
 
   return (
     <div class="tool-call-diff">
-      <Show when={props.diff.summary}>
-        <div class="tool-call-diff-summary">{props.diff.summary}</div>
-      </Show>
       <div class="tool-call-diff-scroll">
         <table class="tool-call-diff-table">
           <colgroup>
-            <col class="tool-call-diff-gutter" />
-            <col />
             <col class="tool-call-diff-gutter" />
             <col />
           </colgroup>
@@ -97,27 +83,18 @@ export function ToolCallDiff(props: { diff: ParsedToolDiff; path?: string }) {
             <For each={props.diff.hunks}>{(hunk) => (
               <>
                 <tr class="tool-call-diff-hunk">
-                  <td colSpan={4}>{hunk.header}</td>
+                  <td colSpan={2}>{hunk.header}</td>
                 </tr>
-                <For each={hunk.rows}>{(row) => (
+                <For each={hunk.lines}>{(cell) => (
                   <tr>
-                    <td class="tool-call-diff-lineno">{row.left?.number ?? ""}</td>
+                    <td class="tool-call-diff-lineno">{cell.number}</td>
                     <td
                       class="tool-call-diff-code"
                       classList={{
-                        "is-removed": row.left?.kind === "del",
-                        "is-empty": !row.left,
+                        "is-removed": cell.kind === "del",
+                        "is-added": cell.kind === "add",
                       }}
-                      innerHTML={cellHtml("left", row.left)}
-                    />
-                    <td class="tool-call-diff-lineno is-right">{row.right?.number ?? ""}</td>
-                    <td
-                      class="tool-call-diff-code"
-                      classList={{
-                        "is-added": row.right?.kind === "add",
-                        "is-empty": !row.right,
-                      }}
-                      innerHTML={cellHtml("right", row.right)}
+                      innerHTML={cellHtml(cell)}
                     />
                   </tr>
                 )}</For>

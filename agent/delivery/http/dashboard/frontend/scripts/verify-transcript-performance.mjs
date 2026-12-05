@@ -386,15 +386,16 @@ try {
     const cells = Array.from(diff.querySelectorAll('.tool-call-diff-code'));
     const gutters = Array.from(diff.querySelectorAll('.tool-call-diff-lineno'), cell => cell.textContent);
     return [
-      diff.querySelector('.tool-call-diff-summary').textContent,
       diff.querySelector('.tool-call-diff-hunk').textContent,
       gutters,
       cells.map(cell => [cell.className, cell.textContent]),
     ];
   })()`), [
-    'Changed notes.c', '@@ -1 +1 @@', ['1', '1'],
+    '@@ -1 +1 @@', ['1', '1'],
     [['tool-call-diff-code is-removed', 'Before'], ['tool-call-diff-code is-added', replacement]],
   ]);
+  assert.equal(await js(`!!document.querySelector('.tool-call[open] .tool-call-diff-summary')`), false,
+    'the diff shows only the changed content');
   await until(() => js(`document.querySelectorAll('.tool-call[open] .tool-call-diff-code.is-added span[style]').length > 0`),
     'edit diff receives syntax highlighting');
   assert.equal(await js(`document.querySelector('.tool-call[open] .tool-call-diff-code.is-removed span[style]').textContent`),
