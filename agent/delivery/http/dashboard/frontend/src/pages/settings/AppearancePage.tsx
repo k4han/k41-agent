@@ -5,6 +5,7 @@ import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { FormSelect } from "@/components/FormSelect";
 import { apiFetch, putJson } from "@/lib/api";
+import { CHAT_TRANSCRIPT_DISPLAY_OPTIONS, chatTranscriptDisplayMode, setChatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
 import { STORAGE_KEYS, THEME_OPTIONS } from "@/lib/uiConstants";
 import { useShowThinking } from "@/lib/useShowThinking";
 import type { SettingsPayload } from "@/types";
@@ -273,6 +274,16 @@ export function AppearancePage() {
           </div>
           <div class="panel-body">
             <div class="stack">
+              <div class="form-field">
+                <label class="form-label" for="setting-chat-display">Chat display</label>
+                <FormSelect
+                  id="setting-chat-display"
+                  ariaLabel="Chat display"
+                  value={chatTranscriptDisplayMode()}
+                  options={CHAT_TRANSCRIPT_DISPLAY_OPTIONS}
+                  onChange={setChatTranscriptDisplayMode}
+                />
+              </div>
               <div class="row appearance-row-between">
                 <div class="settings-label-row">
                   <div id="appearance-show-thinking-label" class="appearance-option-title">Show model thinking</div>

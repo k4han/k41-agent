@@ -45,6 +45,7 @@ try {
           import { render } from 'solid-js/web';
           import { ChatTranscript } from '@/components/ChatTranscript';
           import { ToastProvider } from '@/components/Toast';
+          import { setChatTranscriptDisplayMode } from '@/lib/chatTranscriptPreference';
           import { useChatScroll } from '@/lib/useChatScroll';
           import { createTranscriptItems } from '@/lib/chatStreamStore';
           import { toThreadTranscript } from '@/lib/chatThreads';
@@ -79,12 +80,13 @@ try {
             })));
             const [thread, setThread] = createSignal('large');
             const [streaming, setStreaming] = createSignal(false);
-            Object.assign(window, { scroll, setItems, setThread, setStreaming, items, appendChunks, appendItem });
+            Object.assign(window, { scroll, setItems, setThread, setStreaming, items, appendChunks, appendItem, setChatTranscriptDisplayMode });
             window.showHistory = messages => setItems(toThreadTranscript(messages, thread())
               .map((item, id) => ({ ...item, id })));
             return <ChatTranscript
               setTranscriptRef={el => { element = el; window.transcript = el; scroll.observeTranscript(el); }}
               onScroll={scroll.handleTranscriptScroll} onUserScroll={scroll.handleUserScroll}
+              following={scroll.autoScroll()}
               items={items()} layoutRevision={metadata.layoutRevision()} currentThreadId={thread()}
               streaming={streaming()} backgroundLive={false} threadLoading={false}
               showScrollToBottom={scroll.showScrollToBottom()}
@@ -375,6 +377,93 @@ try {
   await js('const toggle = document.querySelector(".thinking-block-summary"); toggle.click(); toggle.click(); setStreaming(false)');
   assert.equal(await js('document.querySelector(".thinking-block-summary").getAttribute("aria-expanded")'), 'true', 'manual expansion survives completion');
   console.log('PASS: thinking follows the saved default for new blocks and retains manual overrides on completion.');
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 420, height: 820, deviceScaleFactor: 1, mobile: false });
+  await js(`
+    setChatTranscriptDisplayMode('compact');
+    setStreaming(true);
+    setItems([
+      { id: 4100, type: 'message', role: 'user', text: 'Check the output.' },
+      { id: 4101, type: 'tool', name: 'read', args: { path: 'first.txt' }, result: 'contents' },
+      { id: 4102, type: 'message', role: 'assistant', text: 'I found the logs.' },
+      { id: 4103, type: 'tool', name: 'read', args: { path: 'second.txt' }, result: 'contents' },
+      { id: 4104, type: 'tool', name: 'write', args: { path: 'out.txt' }, result: 'saved' },
+      { id: 4105, type: 'message', role: 'assistant', text: 'Checking output.' },
+    ]);
+  `);
+  const groupSelector = '.activity-group.is-compact';
+  const group = expression => js(`(element => element && (${expression}))(document.querySelector(${JSON.stringify(groupSelector)}))`);
+  await until(() => group('element.matches(".is-live") && element.querySelector("button").ariaExpanded === "false"'), 'compact live group starts closed');
+  assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4105"]\')'), true);
+  await js(`
+    window.compactGroup = document.querySelector('.activity-group.is-compact');
+    appendItem({ id: 4106, type: 'tool', name: 'read', args: { path: 'final.txt' }, result: 'contents' });
+    appendItem({ id: 4107, type: 'message', role: 'assistant', text: 'Output checked.' });
+  `);
+  await until(() => group('element.querySelector(".activity-group-label").textContent === "4 tools: 3 reads, 1 edit"'), 'compact tool breakdown updates live');
+  assert.equal(await group('element === window.compactGroup'), true);
+  assert.deepEqual(await group('Array.from(element.querySelectorAll(".activity-group-preview li"), row => row.textContent)'), [
+    'read second.txt', 'write out.txt', 'Checking output.', 'read final.txt',
+  ]);
+  assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4105"]\')'), false);
+  assert.equal(await js('!!document.querySelector(\'.message[data-transcript-item-id="4107"]\')'), true);
+  assert.equal(await group('element.scrollWidth <= element.clientWidth'), true);
+  await group('element.querySelector("button").focus()');
+  assert.equal(await group('document.activeElement === element.querySelector("button")'), true);
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await until(() => group('element.querySelector("button").ariaExpanded === "true"'), 'keyboard opens compact activity');
+  assert.deepEqual(await group('Array.from(element.querySelectorAll(".activity-group-content [data-transcript-item-id]"), row => Number(row.dataset.transcriptItemId))'), [
+    4101, 4102, 4103, 4104, 4105, 4106,
+  ]);
+  await js('setStreaming(false)');
+  await until(() => group('!element.matches(".is-live") && element.querySelector("button").ariaExpanded === "true"'), 'compact activity stays open after completion');
+  await js('setChatTranscriptDisplayMode("default")');
+  await until(() => js('document.querySelectorAll(".activity-group:not(.is-compact)").length === 3'), 'switching back restores detailed groups');
+  console.log('PASS: Compact activity updates during streaming, previews four recent actions, and expands with the keyboard.');
+  await call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 820, deviceScaleFactor: 1, mobile: false });
+
+  await js(`
+    setThread('display-scroll');
+    setItems(Array.from({ length: 30 }, (_, turn) => {
+      const id = 5000 + turn * 5;
+      return [
+        { id, type: 'message', role: 'user', text: 'Prompt ' + turn },
+        { id: id + 1, type: 'tool', name: 'read', args: null, result: 'contents' },
+        { id: id + 2, type: 'message', role: 'assistant', text: 'Progress update. '.repeat(40) },
+        { id: id + 3, type: 'tool', name: 'write', args: null, result: 'done' },
+        { id: id + 4, type: 'message', role: 'assistant', text: 'Answer ' + turn },
+      ];
+    }).flat());
+    scroll.handleScrollToBottomClick();
+  `);
+  await until(bottom, 'following the end before display changes');
+  await js('scroll.pauseAutoScroll(); transcript.scrollTop = transcript.scrollHeight / 2');
+  const middlePrompt = `Array.from(transcript.querySelectorAll('.message.user')).find(row => {
+    const id = Number(row.dataset.transcriptItemId);
+    const bounds = transcript.getBoundingClientRect();
+    const top = row.getBoundingClientRect().top;
+    return id > 5025 && id < 5125 && top > bounds.top + 8 && top < bounds.bottom - 8;
+  })`;
+  await until(() => js(`!!(${middlePrompt})`), 'visible prompt in the middle of history');
+  await js(`(() => {
+    const offset = row => row.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
+    const prompt = ${middlePrompt};
+    scroll.pauseAutoScroll();
+    window.displayAnchor = prompt.dataset.transcriptItemId;
+    transcript.scrollTop += offset(prompt.closest('.transcript-virtual-row')) + 8;
+    window.displayAnchorOffset = offset(prompt);
+  })()`);
+  assert.equal(await js('scroll.autoScroll()'), false, 'the reader is paused before switching');
+  await js('setChatTranscriptDisplayMode("compact")');
+  await until(() => js(`(() => {
+    const prompt = transcript.querySelector('[data-transcript-item-id="' + displayAnchor + '"]');
+    return !scroll.autoScroll() && prompt && transcript.querySelector('.activity-group.is-compact')
+      && Math.abs(prompt.getBoundingClientRect().top - transcript.getBoundingClientRect().top - displayAnchorOffset) < 4;
+  })()`), 'display change keeps the visible history prompt in place');
+  await js('scroll.handleScrollToBottomClick(); setChatTranscriptDisplayMode("default")');
+  await until(bottom, 'display change keeps following the end');
+  console.log('PASS: Changing chat display preserves the reading position and keeps following the end when enabled.');
 
   await js('setItems([])');
   await until(() => js('document.querySelectorAll(".transcript-virtual-row").length === 0'), 'empty history');

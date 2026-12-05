@@ -1,7 +1,9 @@
 import { createMemo, untrack, type Accessor } from "solid-js";
 
+import type { ChatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
 import {
   appendTranscriptActivityItems,
+  buildCompactTranscriptActivityLayout,
   liveActivityKey,
   transcriptRowKind,
   type TranscriptActivityLayout,
@@ -13,6 +15,7 @@ export function useTranscriptActivityView<T extends TranscriptActivitySource>(
   streaming: Accessor<boolean>,
   layoutRevision: Accessor<number>,
   includeItem?: Accessor<(item: T) => boolean>,
+  displayMode?: Accessor<ChatTranscriptDisplayMode>,
 ) {
   const classifier = createMemo(() => {
     const include = includeItem?.();
@@ -23,7 +26,8 @@ export function useTranscriptActivityView<T extends TranscriptActivitySource>(
   const tailKind = createMemo(() => {
     const transcript = items();
     const last = transcript[transcript.length - 1];
-    return last ? classifier()(last) : "hidden";
+    if (!last) return "hidden";
+    return displayMode?.() === "compact" ? transcriptRowKind(last) : classifier()(last);
   });
   let previous: {
     items: T[];
@@ -39,6 +43,17 @@ export function useTranscriptActivityView<T extends TranscriptActivitySource>(
     const revision = layoutRevision();
     const classify = classifier();
     const kind = tailKind();
+    if (displayMode?.() === "compact") {
+      previous = undefined;
+      return untrack(() => {
+        const next = buildCompactTranscriptActivityLayout(transcript, classify);
+        if (current && next.keys.length === current.keys.length
+          && next.keys.every((key, index) => key === current.keys[index])) {
+          next.keys = current.keys;
+        }
+        return next;
+      });
+    }
     const before = previous;
     previous = { items: transcript, length, revision, classify, tailKind: kind };
     return untrack(() => {

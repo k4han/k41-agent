@@ -15,6 +15,7 @@ export interface TranscriptActivityGroupProps
   > {
   /** Folded process rows, in transcript order. */
   rows: ChatTranscriptItem[];
+  compact?: boolean;
   /** True while this group may receive more calls from the running turn. */
   live: boolean;
   isItemStreaming?: (id: number) => boolean;
@@ -29,7 +30,7 @@ export interface TranscriptActivityGroupProps
 export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
   // null means "follow the automatic state".
   const [userOpen, setUserOpen] = createSignal<boolean | null>(null);
-  const [autoOpen, setAutoOpen] = createSignal(props.live);
+  const [autoOpen, setAutoOpen] = createSignal(props.live && !props.compact);
   const open = () => userOpen() ?? autoOpen();
   const [visited, setVisited] = createSignal(open());
   const mounted = () => visited() || open();
@@ -74,7 +75,7 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
   };
 
   createEffect(() => {
-    if (props.live) setAutoOpen(true);
+    if (props.live && !props.compact) setAutoOpen(true);
     if (open()) setVisited(true);
     if (props.live && open()) scheduleFollow();
   });
@@ -114,12 +115,16 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
   const summary = createMemo(() =>
     formatToolGroupSummary(toolRows(), { live: props.live, running: running() }),
   );
-  const label = () => summary().fullLabel;
+  const label = () => props.compact && summary().total === 0 ? "Agent activity" : summary().fullLabel;
+  const regionLabel = () => props.compact ? "Agent activity" : "Tool calls";
+  const preview = createMemo(() => props.compact && !open()
+    ? props.rows.filter(row => row.type === "tool" || row.type === "message").slice(-4)
+    : []);
 
   return (
     <div
       class="activity-group"
-      classList={{ "is-live": props.live, "is-open": open() }}
+      classList={{ "is-live": props.live, "is-open": open(), "is-compact": props.compact }}
       ref={groupRef}
     >
       <button
@@ -127,7 +132,7 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
         class="activity-group-summary activity-group-toggle"
         aria-expanded={open()}
         aria-controls={bodyId}
-        title={open() ? "Collapse tool calls" : "Expand tool calls"}
+        title={`${open() ? "Collapse" : "Expand"} ${regionLabel().toLowerCase()}`}
         onClick={toggle}
       >
         <ChevronRight size={16} class="activity-group-chevron" />
@@ -158,17 +163,24 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
         >
           {label()}
         </span>
-        <Show when={running() && liveDetail()}>
+        <Show when={!props.compact && running() && liveDetail()}>
           {(detail) => <span class="activity-group-detail">{detail()}</span>}
         </Show>
       </button>
+      <Show when={preview().length > 0}>
+        <ul class="activity-group-preview" aria-label="Recent activity">
+          <For each={preview()}>{(row) => (
+            <li>{row.type === "tool" ? toolCallSummary(row.name, row.args) : row.text.replace(/\s+/g, " ").trim()}</li>
+          )}</For>
+        </ul>
+      </Show>
       <div
         id={bodyId}
         ref={bodyRef}
         class="activity-group-body"
         hidden={!open()}
         role="region"
-        aria-label="Tool calls"
+        aria-label={regionLabel()}
         tabIndex={0}
         onWheel={(event) => {
           event.stopPropagation();
@@ -202,6 +214,7 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
                   item={row}
                   itemId={row.id}
                   deferHighlight={props.isItemStreaming?.(row.id)}
+                  streaming={props.compact && props.isItemStreaming?.(row.id)}
                   agents={props.agents}
                   activeAgentName={props.activeAgentName}
                   actionsDisabled={props.actionsDisabled}

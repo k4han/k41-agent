@@ -21,7 +21,7 @@ function loadModule(path, dependencies = {}) {
 }
 
 const toolCallStatus = loadModule('../src/lib/toolCallStatus.ts');
-const { buildTranscriptActivityView, findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptActivityBoundary, isTranscriptWaitingForModel } = loadModule(
+const { buildCompactTranscriptActivityLayout, buildTranscriptActivityView, findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptActivityBoundary, isTranscriptWaitingForModel, transcriptRowKind } = loadModule(
   '../src/lib/transcriptActivity.ts',
   {
     '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
@@ -43,6 +43,48 @@ const userInputRequest = (id) => ({
 
 const groupIds = (view, key) =>
   Array.from(view.entries.get(key).items, item => item.id);
+
+test('compact activity groups progress once per turn while exposing answers, rich results and controls', () => {
+  const view = buildCompactTranscriptActivityLayout([
+    userMessage(1),
+    toolCall(2),
+    assistantMessage(3, 'Progress update'),
+    toolCall(4, 'html_preview'),
+    assistantMessage(5, '', { attachments: [{ name: 'chart.png' }] }),
+    toolCall(6, 'delegate_task'),
+    planReview(7),
+    toolCall(8, 'write'),
+    { id: 9, type: 'thinking', text: 'Check the result.' },
+    assistantMessage(10, 'Done'),
+    assistantMessage(11, ' '),
+    { id: 12, type: 'async_wakeup', wakeup_id: 'wake', agentNames: [] },
+    assistantMessage(13, 'Background update'),
+    toolCall(14),
+    { id: 15, type: 'message', role: 'error', text: 'Timed out', resumable: true },
+    userMessage(16),
+    assistantMessage(17),
+  ]);
+  assert.deepEqual(Array.from(view.keys), [
+    'item-1', 'compact-activity-1', 'item-4', 'item-5', 'item-6', 'item-7', 'item-10',
+    'item-12', 'compact-activity-12', 'item-15', 'item-16', 'item-17',
+  ]);
+  assert.deepEqual(groupIds(view, 'compact-activity-1'), [2, 3, 8, 9]);
+  assert.deepEqual(groupIds(view, 'compact-activity-12'), [13, 14]);
+  assert.equal(view.compactLiveKey, null);
+});
+
+test('hidden progress still ends a compact answer candidate', () => {
+  const classify = item => item.type === 'thinking' || item.type === 'user_input_request'
+    ? 'hidden' : transcriptRowKind(item);
+  const view = buildCompactTranscriptActivityLayout([
+    userMessage(1),
+    assistantMessage(2, 'Waiting for input'),
+    { id: 3, type: 'thinking', text: 'Determine what to ask.' },
+    userInputRequest(4),
+  ], classify);
+  assert.deepEqual(Array.from(view.keys), ['item-1', 'compact-activity-1']);
+  assert.deepEqual(groupIds(view, 'compact-activity-1'), [2]);
+});
 
 test('delegated activity stays visible outside collapsed tool groups', () => {
   assert.equal(isTranscriptActivityBoundary(toolCall(1, 'delegate_task')), true);

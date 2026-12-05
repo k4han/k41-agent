@@ -2674,6 +2674,7 @@ export function ChatPage() {
             }}
             onScroll={handleTranscriptScroll}
             onUserScroll={scroll.handleUserScroll}
+            following={scroll.autoScroll()}
             onLoadEarlierMessages={preservePosition => void loadEarlierMessages(preservePosition)}
             loadingEarlierMessages={earlierMessagesLoad() === "scroll"}
             items={items()}

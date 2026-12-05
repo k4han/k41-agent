@@ -1,7 +1,8 @@
-import { ChartNoAxesCombined, Download, Ellipsis, Globe, Pencil } from "lucide-solid";
-import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { ChartNoAxesCombined, Check, Download, Ellipsis, Globe, Pencil } from "lucide-solid";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { CHAT_TRANSCRIPT_DISPLAY_OPTIONS, chatTranscriptDisplayMode, setChatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
 import { computeFloatingPosition, floatingMenuStyle } from "@/lib/floating";
 import type { ThreadUsagePayload, WorkspaceBackendKey } from "@/types";
 
@@ -109,6 +110,15 @@ export function ChatActionsMenu(props: {
         <Show when={props.browserAvailable}>
           <button role="menuitem" type="button" onClick={() => { close(); props.onOpenBrowser(); }}><Globe size={15} />Open browser</button>
         </Show>
+        <div class="chat-actions-display" role="group" aria-label="Chat display">
+          <div class="chat-actions-display-label" aria-hidden="true">Chat display</div>
+          <For each={CHAT_TRANSCRIPT_DISPLAY_OPTIONS}>{(option) => (
+            <button role="menuitemradio" type="button" aria-checked={chatTranscriptDisplayMode() === option.value}
+              onClick={() => { setChatTranscriptDisplayMode(option.value); close(); }}>
+              <Check size={15} aria-hidden="true" />{option.label}
+            </button>
+          )}</For>
+        </div>
         <div class="chat-session-insights" role="group" aria-label="Session insights">
           <div class="chat-session-insights-title"><ChartNoAxesCombined size={14} /><span>Session insights</span></div>
           <dl>

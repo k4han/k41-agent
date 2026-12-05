@@ -212,12 +212,41 @@
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
+.activity-group.is-compact .activity-group-label {
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
+
+.activity-group-preview {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0 11px;
+  padding: 0 0 0 18px;
+  border-left: 1px solid var(--border);
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--font-size-chat);
+  line-height: 1.4;
+}
+
+.activity-group-preview > li {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .activity-group-body {
   box-sizing: border-box;
   min-width: 0;
   margin: 6px 0 0 11px;
   padding: 4px 8px 4px 18px;
   border-left: 1px solid var(--border);
+}
+
+.activity-group.is-compact .activity-group-body {
+  max-height: min(50vh, 28rem);
+  overflow-y: auto;
 }
 
 .activity-group-body[hidden] {

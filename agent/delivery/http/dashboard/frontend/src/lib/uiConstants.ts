@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
   ONBOARDING_COLLAPSED: "k41-dashboard-onboarding-collapsed",
   SHOW_THINKING: "k41-dashboard-show-thinking",
   AUTO_EXPAND_THINKING: "k41-dashboard-auto-expand-thinking",
+  CHAT_TRANSCRIPT_DISPLAY: "k41-dashboard-chat-transcript-display",
 } as const;
 
 export const HOME_CACHE_MAX_AGE_MS = 10 * 60_000;

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { protocolFixture } from './protocol-fixture.mjs';
 
-const staticRoot = fileURLToPath(new URL('../../static/', import.meta.url));
+const staticRoot = process.argv[2] || fileURLToPath(new URL('../../static/', import.meta.url));
 const executable = process.env.BROWSER_EXECUTABLE || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -1067,7 +1067,36 @@ try {
     ) < 4;
   })()`), 'prepend preserves the reading position and ID');
   assert.deepEqual(pagedHistoryStarts, [60, 0]);
+
+  history.display = { ...history.first, thread_id: 'display', active_checkpoint_id: 'display-checkpoint',
+    messages: [
+      { id: 'display-user', role: 'user', content: 'Inspect the files.' },
+      { id: 'display-read', role: 'assistant', content: '', tool_calls: [{ id: 'read', name: 'read', args: { path: 'notes.txt' } }] },
+      { id: 'display-update', role: 'assistant', content: 'File checked.' },
+      { id: 'display-edit', role: 'assistant', content: '', tool_calls: [{ id: 'edit', name: 'edit', args: { path: 'notes.txt' } }] },
+      { id: 'display-answer', role: 'assistant', content: 'Files are ready.' },
+    ] };
+  await navigate('/c/display');
+  await until(() => js('document.querySelectorAll(".activity-group:not(.is-compact)").length === 2'), 'default activity groups');
+  await js('document.querySelector(".chat-actions-trigger").click()');
+  const checkedDisplay = () => js('document.querySelector(\'.chat-actions-display [aria-checked="true"]\')?.textContent.trim()');
+  assert.equal(await checkedDisplay(), 'Default');
+  await js('Array.from(document.querySelectorAll(".chat-actions-display button")).find(button => button.textContent === "Compact").click()');
+  await until(() => js('document.querySelectorAll(".activity-group.is-compact").length === 1'), 'chat menu enables compact activity');
+  await reload();
+  await until(() => js('document.querySelectorAll(".activity-group.is-compact").length === 1'), 'compact activity persists after reload');
+  await navigate('/settings/appearance');
+  const displaySelect = 'document.querySelector("#setting-chat-display")';
+  await until(() => js(`${displaySelect}?.textContent.trim() === "Compact"`), 'appearance reflects the chat menu selection');
+  await js(`${displaySelect}.click()`);
+  await js('document.querySelector(\'[role="listbox"][aria-label="Chat display"] [title="Default"]\').click()');
+  await navigate('/c/display');
+  await until(() => js('document.querySelectorAll(".activity-group:not(.is-compact)").length === 2'), 'appearance restores detailed groups');
+  await js('document.querySelector(".chat-actions-trigger").click()');
+  assert.equal(await checkedDisplay(), 'Default');
+
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
+  console.log('PASS: Chat display stays in sync between the conversation menu and Appearance and persists after reload.');
   console.log('PASS: chat history loads before chat options and preserves position when paginated. Chat switching, model preferences, branching, OpenCode options, queued messages and live task output work.');
 } finally {
   pendingQueueResponse?.end();

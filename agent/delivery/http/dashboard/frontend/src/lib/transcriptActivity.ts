@@ -10,12 +10,13 @@ export type TranscriptActivitySource = TranscriptItem & { id: number };
 
 export type TranscriptActivityEntry<T extends TranscriptActivitySource> =
   | { kind: "item"; key: string; item: T }
-  | { kind: "activity"; key: string; items: T[] };
+  | { kind: "activity"; key: string; items: T[]; compact?: boolean };
 
 export type TranscriptActivityLayout<T extends TranscriptActivitySource> = {
   /** Ordered row keys. A key stays stable while its row keeps its identity. */
   keys: string[];
   entries: Map<string, TranscriptActivityEntry<T>>;
+  compactLiveKey?: string | null;
 };
 
 export type TranscriptActivityView<T extends TranscriptActivitySource> = TranscriptActivityLayout<T> & {
@@ -106,6 +107,10 @@ export function findTranscriptAnswerId<T extends TranscriptActivitySource>(
   return null;
 }
 
+function startsTranscriptTurn(item: TranscriptItem): boolean {
+  return item.type === "async_wakeup" || (item.type === "message" && item.role === "user");
+}
+
 /** Find the final visible answer in each completed conversation turn. */
 export function findTranscriptCompletedAnswerIds<T extends TranscriptActivitySource>(
   items: readonly T[],
@@ -114,7 +119,7 @@ export function findTranscriptCompletedAnswerIds<T extends TranscriptActivitySou
   let candidate: number | null = null;
   for (const item of items) {
     if (isEmptyTranscriptRow(item)) continue;
-    if (item.type === "async_wakeup" || (item.type === "message" && item.role === "user")) {
+    if (startsTranscriptTurn(item)) {
       if (candidate !== null) answers.add(candidate);
       candidate = null;
     } else if (item.type === "message" && item.role === "assistant") {
@@ -158,8 +163,60 @@ export function buildTranscriptActivityView<T extends TranscriptActivitySource>(
 }
 
 export function liveActivityKey<T extends TranscriptActivitySource>(layout: TranscriptActivityLayout<T>): string | null {
+  if (layout.compactLiveKey !== undefined) return layout.compactLiveKey;
   const lastKey = layout.keys.at(-1);
   return lastKey && layout.entries.get(lastKey)?.kind === "activity" ? lastKey : null;
+}
+
+export function buildCompactTranscriptActivityLayout<T extends TranscriptActivitySource>(
+  items: readonly T[],
+  classify: (item: T) => ReturnType<typeof transcriptRowKind> = transcriptRowKind,
+): TranscriptActivityLayout<T> {
+  // Hidden progress can end an answer candidate, even when it draws no row.
+  const answers = findTranscriptCompletedAnswerIds(items);
+  const keys: string[] = [];
+  const entries = new Map<string, TranscriptActivityEntry<T>>();
+  let turnId: number | undefined;
+  let activity: T[] = [];
+  let visible: T[] = [];
+
+  const pushItem = (item: T) => {
+    const key = `item-${item.id}`;
+    keys.push(key);
+    entries.set(key, { kind: "item", key, item });
+  };
+  const flushTurn = () => {
+    let activityKey: string | null = null;
+    if (activity.length > 0) {
+      activityKey = `compact-activity-${turnId ?? activity[0].id}`;
+      keys.push(activityKey);
+      entries.set(activityKey, { kind: "activity", key: activityKey, items: activity, compact: true });
+    }
+    visible.forEach(pushItem);
+    activity = [];
+    visible = [];
+    return activityKey;
+  };
+
+  for (const item of items) {
+    const kind = classify(item);
+    if (kind === "hidden") continue;
+    if (startsTranscriptTurn(item)) {
+      flushTurn();
+      turnId = item.id;
+      pushItem(item);
+      continue;
+    }
+    const narration = item.type === "message" && item.role === "assistant"
+      && !answers.has(item.id) && !item.attachments?.length && !item.generatedImagePending;
+    if (kind === "activity" || item.type === "thinking" || narration) {
+      activity.push(item);
+    } else {
+      visible.push(item);
+    }
+  }
+  const compactLiveKey = flushTurn();
+  return { keys, entries, compactLiveKey };
 }
 
 export function appendTranscriptActivityItems<T extends TranscriptActivitySource>(

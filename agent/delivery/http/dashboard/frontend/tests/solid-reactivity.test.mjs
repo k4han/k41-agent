@@ -309,6 +309,47 @@ function loadActivityView() {
   return loadModule('../src/lib/useTranscriptActivityView.ts').useTranscriptActivityView;
 }
 
+test('compact activity retains its identity when a streamed reply becomes narration', t => {
+  const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
+    '@/lib/utils': loadModule('../src/lib/utils.ts'),
+  });
+  const useTranscriptActivityView = loadActivityView();
+  mount(t, () => {
+    const [items, , appendChunks, appendItem, , , , metadata] = createTranscriptItems([
+      { id: 1, type: 'message', role: 'user', text: 'Prompt' },
+      { id: 2, type: 'tool', name: 'read', result: null },
+    ]);
+    const [mode, setMode] = solid.createSignal('compact');
+    const [streaming, setStreaming] = solid.createSignal(true);
+    const include = () => row => row.type !== 'thinking';
+    const { layout, liveKey } = useTranscriptActivityView(items, streaming, metadata.layoutRevision, include, mode);
+    const group = liveKey();
+    assert.equal(group, 'compact-activity-1');
+    appendItem({ id: 3, type: 'message', role: 'assistant', text: '' });
+    appendChunks(new Map([[3, 'Progress']]));
+    assert.equal(layout().keys.at(-1), 'item-3');
+    const beforeDelta = layout();
+    appendChunks(new Map([[3, ' update']]));
+    assert.equal(layout(), beforeDelta);
+
+    appendItem({ id: 4, type: 'thinking', text: '' });
+    appendChunks(new Map([[4, 'Hidden reasoning']]));
+    assert.deepEqual(layout().entries.get(group).items.map(item => item.id), [2, 3]);
+    appendItem({ id: 5, type: 'tool', name: 'write', result: null });
+    appendItem({ id: 6, type: 'message', role: 'assistant', text: 'Final answer' });
+    assert.equal(liveKey(), group);
+    assert.deepEqual(layout().entries.get(group).items.map(item => item.id), [2, 3, 5]);
+    assert.equal(layout().keys.at(-1), 'item-6');
+    setStreaming(false);
+    assert.equal(liveKey(), null);
+
+    setMode('default');
+    assert.deepEqual(layout().keys, ['item-1', 'activity-2', 'item-3', 'activity-5', 'item-6']);
+    setMode('compact');
+    assert.deepEqual(layout().keys, ['item-1', group, 'item-6']);
+  });
+});
+
 test('streamed text does not rebuild activity entries in a long transcript', t => {
   const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
     '@/lib/utils': loadModule('../src/lib/utils.ts'),

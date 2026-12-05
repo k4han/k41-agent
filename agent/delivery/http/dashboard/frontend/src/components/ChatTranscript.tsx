@@ -7,6 +7,7 @@ import { StatusIndicator } from "@/components/StatusIndicator";
 import { PLAN_MODE_TOOL_NAME, TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole } from "@/components/Transcript";
 import type { ChatTranscriptItem } from "@/lib/chatStreamStore";
 import { liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
+import { chatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
 import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, findTranscriptResumeId, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
 import { THINKING_TEXT } from "@/lib/chatStatus";
 import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
@@ -41,6 +42,7 @@ export interface ChatTranscriptProps {
   setTranscriptRef: (el: HTMLDivElement) => void;
   onScroll: () => void;
   onUserScroll: (direction?: number) => void;
+  following?: boolean;
   onLoadEarlierMessages?: (preservePosition: (apply: () => void) => void) => void;
   loadingEarlierMessages?: boolean;
   items: ChatTranscriptItem[];
@@ -96,6 +98,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   let previousTouchY: number | undefined;
   let transcriptElement: HTMLDivElement | undefined;
   let previousScrollTop = 0;
+  const [displayMode, setDisplayMode] = createSignal(chatTranscriptDisplayMode());
   const [historyAnchorPadding, setHistoryAnchorPadding] = createSignal(0);
   createEffect(on([() => props.currentThreadId, () => props.threadLoading], () => {
     previousScrollTop = 0;
@@ -116,6 +119,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     streamActive,
     () => props.layoutRevision,
     includeItem,
+    displayMode,
   );
   const activityKeys = createMemo(() => activityView().keys);
   // Keep a newly submitted prompt mounted until the scroll controller anchors it.
@@ -172,7 +176,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const showAssistantActions = (itemId: number) =>
     !streamActive() && (completedAnswerIds().has(itemId) || answerItemId() === itemId);
 
-  const preserveHistoryPosition = (apply: () => void) => {
+  const preservePosition = (apply: () => void, preserveGroupOffset = true) => {
     const scrollTop = Math.max(0, transcriptElement?.scrollTop ?? 0);
     const anchor = virtualizer.getVirtualItemForOffset(scrollTop);
     const view = activityView();
@@ -182,23 +186,31 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     if (!entry || !transcriptElement?.isConnected) return;
 
     const next = activityView();
-    let index = next.keys.indexOf(entry.key);
-    if (index < 0 && entry.kind === "activity") {
-      // The older page may extend this group and change its leading item's key.
-      const itemIds = new Set(entry.items.map(item => item.id));
+    const sameIndex = next.keys.indexOf(entry.key);
+    let index = sameIndex;
+    if (index < 0) {
+      // A prepended page can extend a group, and a display change can fold or reveal a row.
+      const itemIds = new Set(entry.kind === "activity" ? entry.items.map(item => item.id) : [entry.item.id]);
       index = next.keys.findIndex(key => {
         const candidate = next.entries.get(key);
-        return candidate?.kind === "activity" && candidate.items.some(item => itemIds.has(item.id));
+        if (!candidate) return false;
+        return candidate.kind === "activity" ? candidate.items.some(item => itemIds.has(item.id))
+          : itemIds.has(candidate.item.id);
       });
     }
     if (index >= 0) {
       // Target the surviving row so the virtualizer can refine the scroll
       // position as the prepended rows replace estimates with measurements.
-      setHistoryAnchorPadding(-offset);
+      setHistoryAnchorPadding(sameIndex >= 0 || preserveGroupOffset ? -offset : 0);
       virtualizer.scrollToIndex(index, { align: "start" });
       previousScrollTop = transcriptElement.scrollTop;
     }
   };
+
+  createEffect(on(chatTranscriptDisplayMode, (mode) => {
+    if (props.following) setDisplayMode(mode);
+    else preservePosition(() => setDisplayMode(mode), false);
+  }, { defer: true }));
 
   const handleScroll = (event: Event & { currentTarget: HTMLDivElement }) => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
@@ -206,14 +218,14 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       && scrollHeight - clientHeight > HISTORY_START_THRESHOLD;
     previousScrollTop = scrollTop;
     props.onScroll();
-    if (reachedStart) props.onLoadEarlierMessages?.(preserveHistoryPosition);
+    if (reachedStart) props.onLoadEarlierMessages?.(preservePosition);
   };
 
   const handleUserScroll = (direction: number) => {
     props.onUserScroll(direction);
     // At the top, an upward gesture can leave scrollTop unchanged.
     if (direction < 0 && transcriptElement && transcriptElement.scrollTop <= HISTORY_START_THRESHOLD) {
-      props.onLoadEarlierMessages?.(preserveHistoryPosition);
+      props.onLoadEarlierMessages?.(preservePosition);
     }
   };
 
@@ -292,12 +304,12 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                   }
                   return current.item;
                 };
-                const rows = () => {
+                const group = () => {
                   const current = entry();
                   if (!current || current.kind !== "activity") {
                     return null;
                   }
-                  return current.items;
+                  return current;
                 };
                 return (
                   <div
@@ -315,10 +327,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     <Show
                       when={item()}
                       fallback={
-                        <Show when={rows()}>
-                          {(groupRows) => (
+                        <Show when={group()}>
+                          {(activity) => (
                             <TranscriptActivityGroup
-                              rows={groupRows()}
+                              rows={activity().items}
+                              compact={activity().compact}
                               live={liveKey() === entryKey}
                               isItemStreaming={isStreamingItem}
                               agents={props.agents}
