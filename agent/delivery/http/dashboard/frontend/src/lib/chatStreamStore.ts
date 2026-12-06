@@ -6,8 +6,10 @@ import { cloneValue } from "@/lib/utils";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
 import { isEmptyTranscriptRow } from "@/lib/transcriptActivity";
 import type { ChatModelPreference } from "@/lib/chatModelPreference";
+import type { ToolOutputReference } from "@/lib/toolOutput";
 
 export type ChatTranscriptItem = TranscriptItem & { id: number; key?: string };
+export type ChatTranscriptTool = Extract<ChatTranscriptItem, { type: "tool" }>;
 
 /** Incoming tool outputs transfer ownership as immutable snapshots. */
 function copyTranscriptItem(item: ChatTranscriptItem): ChatTranscriptItem {
@@ -36,9 +38,13 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
   appendChunks: (chunks: ReadonlyMap<number, string>) => void,
   appendItem: (item: ChatTranscriptItem) => void,
   replaceMessage: (id: number, text: string) => void,
-  setToolResult: (toolCallId: string, name: string, result: unknown) => boolean,
+  setToolResult: (toolCallId: string, name: string, result: unknown, reference?: ToolOutputReference) => boolean,
   finishThinking: (id: number, durationMs: number) => void,
-  metadata: { layoutRevision: Accessor<number>; composerItems: Accessor<ChatTranscriptItem[]> },
+  metadata: {
+    layoutRevision: Accessor<number>;
+    composerItems: Accessor<ChatTranscriptItem[]>;
+    updateTool: (toolCallId: string, update: (item: ChatTranscriptTool) => ChatTranscriptTool) => void;
+  },
 ] {
   const [state, setState] = createStore({
     items: initialItems.map(copyTranscriptItem),
@@ -46,11 +52,13 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
   });
   const [layoutRevision, setLayoutRevision] = createSignal(0);
   const indices = new Map<number, number>();
-  const toolIndices = new Map<string, number>();
+  const toolIndices = new Map<string, number[]>();
   const indexItem = (item: ChatTranscriptItem, index: number) => {
     indices.set(item.id, index);
-    if (item.type === "tool" && item.tool_call_id && !toolIndices.has(item.tool_call_id)) {
-      toolIndices.set(item.tool_call_id, index);
+    if (item.type === "tool" && item.tool_call_id) {
+      const matches = toolIndices.get(item.tool_call_id);
+      if (matches) matches.push(index);
+      else toolIndices.set(item.tool_call_id, [index]);
     }
   };
   initialItems.forEach(indexItem);
@@ -112,8 +120,8 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
       if (index === undefined) return;
       writeText(index, () => text);
     })),
-    (toolCallId, name, result) => untrack(() => {
-      let index = toolCallId ? toolIndices.get(toolCallId) : undefined;
+    (toolCallId, name, result, reference) => untrack(() => {
+      let index = toolCallId ? toolIndices.get(toolCallId)?.[0] : undefined;
       if (index === undefined && name) {
         // Legacy results without a matching call ID target the last pending
         // tool of that name, preserving the existing stream behavior.
@@ -131,6 +139,8 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
         if (item.type === "tool") {
           item.result = nextResult;
           item.resultReceived = true;
+          if (reference) item.resultReference = reference;
+          else delete item.resultReference;
         }
       }));
       return true;
@@ -142,7 +152,24 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
         if (item.type === "thinking") item.durationMs = durationMs;
       }));
     }),
-    { layoutRevision, composerItems: () => state.composerItemIndices.map((index) => state.items[index]) },
+    {
+      layoutRevision,
+      composerItems: () => state.composerItemIndices.map((index) => state.items[index]),
+      updateTool: (toolCallId, update) => untrack(() => batch(() => {
+        let layoutChanged = false;
+        let composerChanged = false;
+        for (const index of toolIndices.get(toolCallId) ?? []) {
+          const item = unwrap(state.items[index]);
+          if (item.type !== "tool") continue;
+          const next = update(item);
+          layoutChanged ||= next.name !== item.name || Boolean(next.subagent) !== Boolean(item.subagent);
+          composerChanged ||= isComposerItem(next) !== isComposerItem(item);
+          setState("items", index, next);
+        }
+        if (layoutChanged) setLayoutRevision((revision) => revision + 1);
+        if (composerChanged) setState("composerItemIndices", composerItemIndices(state.items));
+      })),
+    },
   ];
 }
 

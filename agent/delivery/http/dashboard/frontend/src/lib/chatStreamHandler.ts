@@ -12,6 +12,7 @@ import { CUSTOM_DOM_EVENTS, STREAM_ERROR_CODES, STREAM_EVENTS } from "@/lib/even
 import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
 import type { ProtocolState } from "@/lib/protocolStreamHandler";
 import type { ChatQueueSnapshot } from "@/lib/useChatMessageQueue";
+import type { ToolOutputReference } from "@/lib/toolOutput";
 import {
   ASK_USER_TOOL_NAME,
   normalizeUserInputRequest,
@@ -25,7 +26,7 @@ export interface StreamCallbacks {
   replaceMessage?: (id: number, text: string, threadId?: string) => void;
   finishThinking?: (id: number, durationMs: number, threadId?: string) => void;
   removeItem?: (id: number, threadId?: string) => void;
-  updateToolResult: (toolCallId: string, name: string, result: unknown, threadId?: string) => void;
+  updateToolResult: (toolCallId: string, name: string, result: unknown, threadId?: string, reference?: ToolOutputReference) => void;
   updatePlanReviewResult: (toolCallId: string, result: unknown, threadId?: string) => void;
   updateUserInputRequestResult: (toolCallId: string, result: unknown, threadId?: string) => void;
   onThreadCreated: (threadId: string, streamThreadIdRef: StreamThreadIdRef) => void;
@@ -35,6 +36,15 @@ export interface StreamCallbacks {
   onContextUsage?: (usage: ContextUsage, threadId: string) => void;
   onBrowserHandoffChange?: (pending: boolean, threadId: string) => void;
   updateToolActivity?: (toolCallId: string, patch: Partial<TranscriptTool>, threadId: string) => void;
+}
+
+function streamToolOutputReference(value: unknown): ToolOutputReference | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { run_id, seq, message_id } = value as Record<string, unknown>;
+  if (typeof run_id === "string" && run_id && typeof seq === "number" && Number.isSafeInteger(seq)
+    && seq > 0 && typeof message_id === "string" && message_id) {
+    return { run_id, seq, message_id };
+  }
 }
 
 export function mergeToolActivity<T extends TranscriptTool>(item: T, patch: Partial<TranscriptTool>): T {
@@ -364,6 +374,7 @@ export function applyApplicationEvent(
       toolName,
       event.content ?? null,
       streamThreadIdRef.id,
+      streamToolOutputReference(event.tool_output),
     );
     if (failed) {
       callbacks.updateToolActivity?.(toolCallId, { executionStatus: "failed" }, streamThreadIdRef.id);

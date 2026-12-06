@@ -24,6 +24,11 @@ export type TranscriptActivityView<T extends TranscriptActivitySource> = Transcr
   liveKey: string | null;
 };
 
+type CompactTranscriptActivityLayout<T extends TranscriptActivitySource> = TranscriptActivityLayout<T> & {
+  turnStart: number;
+  turnKeyIndex: number;
+};
+
 export function transcriptRowKind(item: TranscriptItem): "hidden" | "item" | "activity" {
   if (isEmptyTranscriptRow(item)) return "hidden";
   return isTranscriptActivityBoundary(item) ? "item" : "activity";
@@ -114,10 +119,12 @@ function startsTranscriptTurn(item: TranscriptItem): boolean {
 /** Find the final visible answer in each completed conversation turn. */
 export function findTranscriptCompletedAnswerIds<T extends TranscriptActivitySource>(
   items: readonly T[],
+  start = 0,
 ): Set<number> {
   const answers = new Set<number>();
   let candidate: number | null = null;
-  for (const item of items) {
+  for (let index = start; index < items.length; index += 1) {
+    const item = items[index];
     if (isEmptyTranscriptRow(item)) continue;
     if (startsTranscriptTurn(item)) {
       if (candidate !== null) answers.add(candidate);
@@ -157,11 +164,16 @@ export function liveActivityKey<T extends TranscriptActivitySource>(layout: Tran
 export function buildCompactTranscriptActivityLayout<T extends TranscriptActivitySource>(
   items: readonly T[],
   classify: (item: T) => ReturnType<typeof transcriptRowKind> = transcriptRowKind,
-): TranscriptActivityLayout<T> {
+  previous?: CompactTranscriptActivityLayout<T>,
+): CompactTranscriptActivityLayout<T> {
+  const start = previous?.turnStart ?? 0;
+  const prefixLength = previous?.turnKeyIndex ?? 0;
   // Hidden progress can end an answer candidate, even when it draws no row.
-  const answers = findTranscriptCompletedAnswerIds(items);
+  const answers = findTranscriptCompletedAnswerIds(items, start);
   const keys: string[] = [];
   const entries = new Map<string, TranscriptActivityEntry<T>>();
+  let turnStart = start;
+  let turnKeyIndex = prefixLength;
   let turnId: number | undefined;
   let activity: T[] = [];
   let visible: T[] = [];
@@ -184,11 +196,14 @@ export function buildCompactTranscriptActivityLayout<T extends TranscriptActivit
     return activityKey;
   };
 
-  for (const item of items) {
+  for (let index = start; index < items.length; index += 1) {
+    const item = items[index];
     const kind = classify(item);
     if (kind === "hidden") continue;
     if (startsTranscriptTurn(item)) {
       flushTurn();
+      turnStart = index;
+      turnKeyIndex = prefixLength + keys.length;
       turnId = item.id;
       pushItem(item);
       continue;
@@ -202,7 +217,24 @@ export function buildCompactTranscriptActivityLayout<T extends TranscriptActivit
     }
   }
   const compactLiveKey = flushTurn();
-  return { keys, entries, compactLiveKey };
+  if (!previous) return { keys, entries, compactLiveKey, turnStart, turnKeyIndex };
+
+  // Completed turns keep their entries and their virtual row keys.
+  const nextEntries = new Map(previous.entries);
+  for (let index = prefixLength; index < previous.keys.length; index += 1) {
+    const key = previous.keys[index];
+    if (!entries.has(key)) nextEntries.delete(key);
+  }
+  for (const [key, entry] of entries) nextEntries.set(key, entry);
+  const sameKeys = previous.keys.length === prefixLength + keys.length
+    && keys.every((key, index) => key === previous.keys[prefixLength + index]);
+  return {
+    keys: sameKeys ? previous.keys : [...previous.keys.slice(0, prefixLength), ...keys],
+    entries: nextEntries,
+    compactLiveKey,
+    turnStart,
+    turnKeyIndex,
+  };
 }
 
 export function appendTranscriptActivityItems<T extends TranscriptActivitySource>(

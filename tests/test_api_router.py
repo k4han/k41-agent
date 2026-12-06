@@ -32,6 +32,11 @@ def application_updates(response):
     return [update for event in events if (update := application_event(event)) is not None]
 
 
+def _assert_stream_run_params(params, expected):
+    assert params.pop("_protocol_events") is True
+    assert params.pop("_checkpoint_metadata")["k41_stream_run_id"]
+    assert params == expected
+
 
 @pytest.mark.parametrize("effort", ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max", "custom_level"])
 def test_chat_request_passes_reasoning_effort_to_run_params(effort):
@@ -107,7 +112,7 @@ async def test_chat_events_survives_http_disconnect_and_reconnects(monkeypatch):
     monkeypatch.setattr(router_module, "resolve_thread_id", lambda value: value)
     try:
         response = await events_module.chat_events(
-            ChatRequest(message="hello"), Request({"type": "http"}, receive), admin="test",
+            ChatRequest(message="hello"), Request({"type": "http", "headers": []}, receive), admin="test",
         )
         await asyncio.wait_for(response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send), timeout=1)
         session = await manager.get_session("http-disconnect")
@@ -118,7 +123,7 @@ async def test_chat_events_survives_http_disconnect_and_reconnects(monkeypatch):
         await asyncio.wait_for(session.task, timeout=1)
         response = await events_module.reconnect(
             ReconnectRequest(thread_id=session.thread_id),
-            Request({"type": "http"}, asyncio.Queue().get),
+            Request({"type": "http", "headers": []}, asyncio.Queue().get),
         )
         replay = [application_event(json.loads(chunk)) async for chunk in response.body_iterator]
         assert replay == events
@@ -398,8 +403,7 @@ def test_chat_events_passes_attachments(monkeypatch):
         return dict(built_params)
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == built_params
+        _assert_stream_run_params(params, built_params)
         yield {"type": "final", "content": "attached"}
 
     monkeypatch.setattr(router_module, "build_run_params", fake_build_run_params)
@@ -464,8 +468,7 @@ def test_chat_events_can_resume_existing_thread(monkeypatch):
         return dict(built_params)
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == built_params
+        _assert_stream_run_params(params, built_params)
         yield {"type": "final", "content": "resumed"}
 
     monkeypatch.setattr(router_module, "build_run_params", fake_build_run_params)
@@ -529,8 +532,7 @@ def test_chat_events_can_create_new_thread(monkeypatch, tmp_path):
         return workspace
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == {**built_params, "workspace": resolved_workspace}
+        _assert_stream_run_params(params, {**built_params, "workspace": resolved_workspace})
         yield {"type": "final", "content": "started"}
 
     monkeypatch.setattr(router_module, "build_run_params", fake_build_run_params)
@@ -593,8 +595,7 @@ def test_chat_events_creates_temp_workspace_for_dashboard_new_thread_without_wor
         return {**built_params, "workspace": params["workspace"]}
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == built_params
+        _assert_stream_run_params(params, built_params)
         yield {"type": "final", "content": "started"}
 
     monkeypatch.setattr(router_module, "create_temp_workspace", fake_create_temp_workspace)
@@ -644,8 +645,7 @@ def test_chat_events_resolves_and_remembers_workspace(monkeypatch, tmp_path):
         return workspace
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == {**built_params, "workspace": resolved_workspace}
+        _assert_stream_run_params(params, {**built_params, "workspace": resolved_workspace})
         yield {"type": "final", "content": "done"}
 
     monkeypatch.setattr(router_module, "build_run_params", fake_build_run_params)
@@ -710,8 +710,7 @@ def test_chat_events_keeps_stored_sandbox_dormant_before_stream(monkeypatch, exp
         return workspace
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == {**built_params, "workspace": stored_workspace}
+        _assert_stream_run_params(params, {**built_params, "workspace": stored_workspace})
         yield {"type": "final", "content": "continued"}
 
     monkeypatch.setattr(router_module, "build_run_params", fake_build_run_params)
@@ -755,8 +754,7 @@ def test_chat_events_streams_tool_calls_as_ndjson(monkeypatch):
         return dict(built_params)
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == built_params
+        _assert_stream_run_params(params, built_params)
         yield {"type": "tool_call", "id": "call-1", "name": "list_dir", "args": {"path": "."}}
         yield {
             "type": "tool_result",
@@ -802,8 +800,7 @@ def test_chat_events_streams_classified_agent_errors(monkeypatch):
         return dict(built_params)
 
     async def fake_run_agent_stream(**params):
-        assert params.pop("_protocol_events") is True
-        assert params == built_params
+        _assert_stream_run_params(params, built_params)
         raise FakeRateLimitError("429 too many requests")
         yield  # pragma: no cover - makes this an async generator
 

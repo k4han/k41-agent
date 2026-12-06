@@ -986,7 +986,7 @@ async def test_background_task_reconnect_replays_and_streams_while_running(
             [active] = get_active_session_registry().list_active()
             response = await reconnect(
                 ReconnectRequest(thread_id=active["thread_id"]),
-                Request({"type": "http"}, receive),
+                Request({"type": "http", "headers": []}, receive),
             )
             seen_messages = []
             async with aclosing(response.body_iterator) as chunks:

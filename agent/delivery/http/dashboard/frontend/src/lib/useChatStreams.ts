@@ -16,9 +16,11 @@ import {
   createTranscriptItems,
   persistedStreams,
   type ChatTranscriptItem,
+  type ChatTranscriptTool,
   type PersistedStreamSignals,
 } from "@/lib/chatStreamStore";
 import type { AppendScrollMode } from "@/lib/chatTypes";
+import type { ToolOutputReference } from "@/lib/toolOutput";
 import {
   GENERATE_IMAGE_TOOL_NAME,
   generatedImageAttachmentFromToolResult,
@@ -212,14 +214,15 @@ export function useChatStreams(params: UseChatStreamsParams) {
     name: string,
     result: unknown,
     targetThreadId?: string,
+    resultReference?: ToolOutputReference,
   ) => {
     if (name !== GENERATE_IMAGE_TOOL_NAME) {
       const transcript = transcriptFor(targetThreadId);
       if (!transcript) return;
-      if (!transcript[5](toolCallId, name, result)) {
+      if (!transcript[5](toolCallId, name, result, resultReference)) {
         transcript[3]({
           id: allocItemId(),
-          ...createTranscriptTool({ toolCallId, name, result }),
+          ...createTranscriptTool({ toolCallId, name, result, resultReference }),
         } as ChatTranscriptItem);
       }
       const isCurrent = !getIsUnmounting() && (!targetThreadId || targetThreadId === getCurrentThreadId());
@@ -428,6 +431,9 @@ export function useChatStreams(params: UseChatStreamsParams) {
     replaceMessage,
     finishThinking,
     removeItem,
+    updateTool: (toolCallId: string, update: (item: ChatTranscriptTool) => ChatTranscriptTool, threadId?: string) => {
+      transcriptFor(threadId)?.[7].updateTool(toolCallId, update);
+    },
     updateToolResult,
     updatePlanReview,
     updatePlanReviewResult,

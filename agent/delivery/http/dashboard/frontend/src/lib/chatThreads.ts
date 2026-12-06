@@ -20,6 +20,7 @@ import {
 } from "@/lib/generatedImages";
 import { thinkingDurationFor } from "@/lib/thinkingDurations";
 import { EXECUTE_TOOL_NAME, toolCallDisplay } from "@/lib/toolCallDisplay";
+import type { ToolOutputReference } from "@/lib/toolOutput";
 import { NO_WORKSPACE_KEY, NO_WORKSPACE_LABEL } from "@/lib/workspaceConstants";
 import { isNoWorkspace } from "@/lib/workspace";
 import type { ProjectSummary, WorkspaceBinding, WorkspaceRef } from "@/types";
@@ -75,6 +76,7 @@ export type ThreadMessage = {
   branch?: ThreadMessageBranch;
   name?: string;
   tool_call_id?: string;
+  tool_output?: ToolOutputReference;
   status?: "error";
   tool_calls?: Array<{ id: string; name: string; args: unknown; subagent?: SubagentActivity }>;
   attachments?: TranscriptAttachment[];
@@ -92,7 +94,7 @@ export type ThreadMessageBranch = {
   options: ThreadMessageBranchOption[];
 };
 
-export type ThreadMessagesPayload = {
+export type ThreadMessagesPage = {
   thread_id: string;
   active_checkpoint_id?: string;
   messages: ThreadMessage[];
@@ -100,6 +102,9 @@ export type ThreadMessagesPayload = {
   total_user_messages?: number;
   has_more?: boolean;
   next_before?: number | null;
+};
+
+export type ThreadMessagesPayload = ThreadMessagesPage & {
   pending_requests?: Record<string, unknown>[];
   pending_browser_handoffs?: Record<string, unknown>[];
   resume_error?: { checkpoint_id: string; code: string; content: string; message?: string } | null;
@@ -330,6 +335,8 @@ export function toThreadTranscript(
         if (msg.subagent) target.subagent = msg.subagent;
         target.result = msg.content;
         target.resultReceived = true;
+        if (msg.tool_output) target.resultReference = msg.tool_output;
+        else delete target.resultReference;
         target.tool_call_id = target.tool_call_id || msg.tool_call_id || null;
         target.name = target.name || name || "unknown";
         return;
@@ -341,6 +348,7 @@ export function toThreadTranscript(
           toolCallId: msg.tool_call_id,
           name,
           result: msg.content,
+          resultReference: msg.tool_output,
         }),
         ...failure,
         subagent: msg.subagent,
@@ -449,8 +457,8 @@ export function toThreadTranscript(
 }
 
 export function prependIndependentThreadPage(
-  page: ThreadMessagesPayload,
-  current: ThreadMessagesPayload,
+  page: ThreadMessagesPage,
+  current: ThreadMessagesPage,
   currentItems: ThreadTranscriptItem[],
 ): ThreadTranscriptItem[] | undefined {
   const offset = page.next_before ?? 0;

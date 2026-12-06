@@ -267,7 +267,7 @@ async def test_channel_stream_uses_chat_stream_manager_and_supports_reconnect(
             assert session is not None
             response = await reconnect(
                 ReconnectRequest(thread_id=thread_id),
-                Request({"type": "http"}, receive),
+                Request({"type": "http", "headers": []}, receive),
             )
             release.set()
             projected_types: list[str] = []

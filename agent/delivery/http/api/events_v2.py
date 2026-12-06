@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import asyncio
 from contextlib import aclosing
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ from agent.delivery.http.api.schemas import (
     ReconnectRequest,
 )
 from agent.modules.admin_auth import get_current_admin
+from agent.modules.conversations import ConversationHistoryUnavailableError, get_thread_tool_output
 from agent.modules.agent_runtime import (
     ChatQueueConflict,
     get_chat_stream_manager,
@@ -34,6 +36,7 @@ from agent.modules.agent_runtime import (
     run_agent_protocol_stream,
 )
 from agent.shared.thread_ids import resolve_thread_id
+from agent.shared.infrastructure.parsing import tool_output_preview
 from agent.modules.agent_runtime import get_async_subagent_service, active_async_subagent_service
 from agent.shared.async_subagents import request_key
 from agent.modules.tools import HumanResumePayload, PermissionMode
@@ -45,11 +48,43 @@ router = APIRouter(
 )
 
 
+def _preview_stream_tool_output(event: dict, run_id: str) -> dict:
+    params = event.get("params", {})
+    if params.get("namespace"):
+        return event
+    data = params.get("data")
+    if not isinstance(data, dict):
+        return event
+    if event.get("method") == "custom:k41" and data.get("type") == "tool_result" and data.get("message_id"):
+        summary = tool_output_preview(data.get("name"), data.get("content"))
+        if summary is not None:
+            data = {
+                **data, "content": summary,
+                "tool_output": {"run_id": run_id, "seq": event["seq"], "message_id": data["message_id"]},
+            }
+    elif event.get("method") == "tools" and data.get("event") == "tool-finished":
+        output = data.get("output")
+        if isinstance(output, dict):
+            artifact = output.get("artifact")
+            display = artifact.get("display_content") if isinstance(artifact, dict) else None
+            if (tool_output_preview(output.get("name"), display) is not None
+                    or tool_output_preview(output.get("name"), output.get("content")) is not None):
+                # The dashboard reads the result from the application event.
+                data = {**data, "output": {"name": output.get("name"), "status": output.get("status")}}
+    return event if data is params["data"] else {**event, "params": {**params, "data": data}}
+
+
 def stream_response(request: Request, session=None, *, after_seq=0):
+    preview = request.headers.get("x-k41-tool-output") == "preview"
+
     async def generate():
         if session is not None:
             async with aclosing(session.subscribe(after_seq=after_seq)) as events:
                 async for event in events:
+                    if preview:
+                        if event.get("method") == "values":
+                            continue
+                        event = _preview_stream_tool_output(event, session.run_id)
                     yield json.dumps(event, ensure_ascii=False) + "\n"
 
     return ChatStreamingResponse(
@@ -169,6 +204,32 @@ async def reconnect(request: ReconnectRequest, http_request: Request):
             },
         )
     return stream_response(http_request, session, after_seq=request.after_seq or 0)
+
+
+@router.get("/chat/events/tool-output")
+async def get_stream_tool_output(
+    thread_id: Annotated[str, Query(min_length=1)],
+    run_id: Annotated[str, Query(min_length=1)],
+    seq: Annotated[int, Query(ge=1)],
+    message_id: Annotated[str, Query(min_length=1)],
+) -> dict[str, str]:
+    thread_id = resolve_thread_id(thread_id)
+    session = await get_chat_stream_manager().get_session(thread_id)
+    if session is not None and session.run_id == run_id:
+        event = session.read_event(seq) or {}
+        data = event.get("params", {}).get("data")
+        if (event.get("method") == "custom:k41" and isinstance(data, dict)
+                and data.get("type") == "tool_result" and data.get("message_id") == message_id):
+            content = data.get("content")
+            if isinstance(content, str):
+                return {"content": content}
+    try:
+        content = await get_thread_tool_output(thread_id, message_id=message_id, run_id=run_id)
+    except ConversationHistoryUnavailableError as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    if content is None:
+        raise HTTPException(404, detail="Tool output not found.")
+    return {"content": content}
 
 
 class QueueMessageRequest(BaseModel):

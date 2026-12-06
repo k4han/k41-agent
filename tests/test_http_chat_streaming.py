@@ -2,23 +2,30 @@ import asyncio
 import importlib
 import json
 from contextlib import aclosing
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import anyio
 import pytest
+from langchain_core.messages import AIMessage, RemoveMessage, ToolMessage
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, START, MessagesState, StateGraph
 from starlette.requests import ClientDisconnect, Request
 
 from agent.delivery.http.api.schemas import ChatRequest
 from agent.delivery.http.common import streaming
+from agent.modules.agent_runtime import runner
 from agent.modules.agent_runtime.chat_stream_manager import ChatStreamManager
-from agent.modules.agent_runtime.protocol import protocol_event
+from agent.modules.agent_runtime.protocol import application_event, protocol_event
+from agent.modules.conversations import history
 
 
 api = importlib.import_module("agent.delivery.http.api.router")
 events_api = importlib.import_module("agent.delivery.http.api.events_v2")
 
 
-def connected_request():
-    return Request({"type": "http"}, asyncio.Queue().get)
+def connected_request(headers=()):
+    return Request({"type": "http", "headers": list(headers)}, asyncio.Queue().get)
 
 
 @pytest.mark.asyncio
@@ -97,6 +104,82 @@ async def test_idle_ndjson_heartbeats_preserve_slow_run_and_replay(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_dashboard_stream_defers_large_output_and_preserves_full_replay(monkeypatch, isolated_container):
+    manager = ChatStreamManager()
+    output = "sample output\n" * 1000 + "\nCommand exited with code 2."
+    thread_id = "deferred"
+    config = {"configurable": {"thread_id": thread_id}}
+
+    async def work(state):
+        return {"messages": [ToolMessage(content=output, id="saved", tool_call_id="call", name="bash", status="error")]}
+
+    async def finish(state):
+        return {"messages": [RemoveMessage(id="saved"), AIMessage(content="Finished.")]}
+
+    builder = StateGraph(MessagesState)
+    builder.add_node(work)
+    builder.add_node(finish)
+    builder.add_edge(START, "work")
+    builder.add_edge("work", "finish")
+    builder.add_edge("finish", END)
+
+    async with AsyncSqliteSaver.from_conn_string(":memory:") as saver:
+        graph = builder.compile(checkpointer=saver)
+        monkeypatch.setattr(runner, "get_workflow_graph", lambda name: graph)
+        monkeypatch.setattr(runner, "_record_conversation_thread", AsyncMock(return_value=None))
+        monkeypatch.setattr("agent.modules.agents.get_catalog_service", lambda: SimpleNamespace(
+            get_agent=lambda name: SimpleNamespace(graph_type="react_agent"),
+        ))
+        monkeypatch.setattr(events_api, "get_chat_stream_manager", lambda: manager)
+        monkeypatch.setattr(history, "get_history_checkpointer", lambda: saver)
+
+        session = await manager.get_or_create_session(thread_id, {"thread_id": thread_id, "user_input": "Run a tool."})
+        try:
+            preview_request = connected_request(((b"x-k41-tool-output", b"preview"),))
+            preview = events_api.stream_response(preview_request, session)
+            events = [json.loads(chunk) async for chunk in preview.body_iterator if chunk.strip()]
+            assert all(event["method"] != "values" for event in events)
+            assert json.dumps(output) not in json.dumps(events)
+            [finished] = [event for event in events if event["method"] == "tools"]
+            assert finished["params"]["data"]["output"] == {"name": "bash", "status": "error"}
+            [(seq, result)] = [(event["seq"], projected) for event in events
+                               if (projected := application_event(event)) and projected["type"] == "tool_result"]
+            assert len(result["content"]) < 256
+            assert result["content"].endswith("Command exited with code 2.")
+            assert result["status"] == "error"
+            reference = result["tool_output"]
+            assert reference == {"run_id": session.run_id, "seq": seq, "message_id": "saved"}
+
+            resumed = events_api.stream_response(preview_request, session, after_seq=finished["seq"])
+            assert [json.loads(chunk) async for chunk in resumed.body_iterator if chunk.strip()] == [
+                event for event in events if event["seq"] > finished["seq"]
+            ]
+            replay = events_api.stream_response(connected_request(), session)
+            records = [json.loads(chunk) async for chunk in replay.body_iterator if chunk.strip()]
+            assert any(message["content"] == output for record in records if record["method"] == "values"
+                       for message in record["params"]["data"]["messages"])
+            original = application_event(next(record for record in records if record["seq"] == seq))
+            assert original["content"] == output
+            assert "tool_output" not in original
+            assert await events_api.get_stream_tool_output(thread_id, **reference) == {"content": output}
+
+            await manager.remove_session(thread_id, session)
+            compacted = await saver.aget_tuple(config)
+            assert compacted.metadata["k41_stream_run_id"] == session.run_id
+            assert all(message.id != "saved" for message in compacted.checkpoint["channel_values"]["messages"])
+            saved = await saver.aget_tuple(compacted.parent_config)
+            await graph.aupdate_state(
+                {**saved.parent_config, "metadata": {"k41_stream_run_id": "another-run"}},
+                {"messages": [ToolMessage(content="Another branch result", id="saved", tool_call_id="call", name="bash")]},
+                as_node="work",
+            )
+            assert (await saver.aget_tuple(config)).metadata["k41_stream_run_id"] == "another-run"
+            assert await events_api.get_stream_tool_output(thread_id, **reference) == {"content": output}
+        finally:
+            await manager.shutdown()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 @pytest.mark.parametrize("background", [False, True])
 async def test_disconnect_closes_silent_stream(monkeypatch, spec_version, background):
@@ -127,7 +210,7 @@ async def test_disconnect_closes_silent_stream(monkeypatch, spec_version, backgr
 
     monkeypatch.setattr(api, "prepare_run_params", prepare)
     monkeypatch.setattr(api, "run_agent", run)
-    scope = {"type": "http", "asgi": {"spec_version": spec_version}}
+    scope = {"type": "http", "headers": [], "asgi": {"spec_version": spec_version}}
     request = Request(scope, receive)
     if background:
         session = await manager.get_or_create_session("silent-disconnect", {}, run_fn=run)
@@ -175,7 +258,7 @@ async def test_send_failure_closes_transport_iterator(monkeypatch, background):
         if message["type"] == "http.response.body":
             raise OSError("Client disconnected")
 
-    scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+    scope = {"type": "http", "headers": [], "asgi": {"spec_version": "2.4"}}
     request = Request(scope, receive)
     if background:
         session = await manager.get_or_create_session("send-failure", {}, run_fn=run)

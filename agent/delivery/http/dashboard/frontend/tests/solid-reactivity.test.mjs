@@ -350,6 +350,32 @@ test('compact activity retains its identity when a streamed reply becomes narrat
   });
 });
 
+test('compact updates reuse earlier turns and skip layout changes for tool status', t => {
+  const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
+    '@/lib/utils': loadModule('../src/lib/utils.ts'),
+  });
+  const useTranscriptActivityView = loadActivityView();
+  mount(t, () => {
+    const [items, , , appendItem, , , , metadata] = createTranscriptItems([
+      { id: 1, type: 'message', role: 'user', text: 'Previous prompt' },
+      { id: 2, type: 'tool', name: 'read', tool_call_id: 'earlier' },
+      { id: 3, type: 'message', role: 'assistant', text: 'Previous reply' },
+      { id: 4, type: 'message', role: 'user', text: 'Current prompt' },
+    ]);
+    const { layout } = useTranscriptActivityView(items, () => true, metadata.layoutRevision, undefined, () => 'compact');
+    const previous = layout().entries.get('compact-activity-1');
+    appendItem({ id: 5, type: 'tool', name: 'read', tool_call_id: 'running' });
+    const afterAppend = layout();
+    assert.equal(afterAppend.entries.get('compact-activity-1'), previous);
+    metadata.updateTool('running', item => ({ ...item, executionStatus: 'completed' }));
+    assert.equal(layout(), afterAppend);
+    assert.equal(items()[4].executionStatus, 'completed');
+    metadata.updateTool('earlier', item => ({ ...item, name: 'html_preview' }));
+    assert.equal(layout().entries.has('compact-activity-1'), false);
+    assert.ok(layout().entries.has('item-2'));
+  });
+});
+
 test('streamed text does not rebuild activity entries in a long transcript', t => {
   const { createTranscriptItems } = loadModule('../src/lib/chatStreamStore.ts', {
     '@/lib/utils': loadModule('../src/lib/utils.ts'),
@@ -819,7 +845,10 @@ test('closing and reopening a background stream rejects queued events from the p
   const events = [];
   const { useBackgroundStream } = loadModule('../src/lib/useBackgroundStream.ts', {
     '@/lib/endpoints': { API_PATHS: { backgroundTaskStream: id => id } },
-    '@/lib/protocolStreamHandler': { handleProtocolEvent: event => events.push(event) },
+    '@/lib/protocolStreamHandler': {
+      clearProtocolRetries: () => {},
+      handleProtocolEvent: event => events.push(event),
+    },
     '@/lib/eventConstants': { CUSTOM_DOM_EVENTS: {} },
   }, { EventSource: FakeEventSource });
   mount(t, () => {
@@ -1674,13 +1703,15 @@ test('a failed catalog request can be retried without reusing a rejected promise
 function loadSettingsHook(dashboard) {
   const source = readFileSync(new URL('../src/pages/settings/shared.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('shared.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const hook = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name.text === 'useSettingsData');
-  const { outputText } = ts.transpileModule(hook.getText(ast), {
+  const functionNames = new Set(['settingDraft', 'useSettingsData']);
+  const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && functionNames.has(node.name?.text));
+  const { outputText } = ts.transpileModule(functions.map(node => node.getText(ast)).join('\n'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
   runInNewContext(outputText, {
     exports, structuredClone, JSON, ...solid, ...store,
+    ...loadModule('../src/lib/modelProfiles.ts'),
     useDashboardData: dashboard,
     useToast: () => ({ showToast: () => {} }),
     settingsFromPayload: data => data.settings,

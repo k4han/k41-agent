@@ -54,12 +54,14 @@ import { SubagentDetails } from "@/components/SubagentDetails";
 import { ToolCallDiff } from "@/components/ToolCallDiff";
 import { TranscriptThinkingBlock } from "@/components/TranscriptThinkingBlock";
 import { useToast } from "@/components/Toast";
+import { apiFetch } from "@/lib/api";
 import { isChatStatusText } from "@/lib/chatStatus";
 import { getSharedDarkMode } from "@/lib/theme";
 import { toolCallSummary } from "@/lib/toolCallSummary";
 import { parseToolDiff, toolDiffPath } from "@/lib/toolDiff";
 import { toolResultDisplay } from "@/lib/toolCallDisplay";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
+import { toolOutputUrl, type ToolOutputReference } from "@/lib/toolOutput";
 import { getToolCategory } from "@/lib/toolGroupSummary";
 import { isShellTool, shellToolResult } from "@/lib/shellToolResult";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
@@ -166,6 +168,7 @@ export type TranscriptTool = {
   dispatched?: boolean;
   result: unknown;
   resultReceived?: boolean;
+  resultReference?: ToolOutputReference;
   subagent?: SubagentActivity;
   executionStatus?: "running" | "completed" | "failed";
   outputDelta?: unknown;
@@ -234,6 +237,7 @@ export function createTranscriptTool(options: {
   args?: unknown;
   dispatched?: boolean;
   result?: unknown;
+  resultReference?: ToolOutputReference;
 }): TranscriptTool {
   return {
     type: "tool",
@@ -243,6 +247,7 @@ export function createTranscriptTool(options: {
     ...(options.dispatched ? { dispatched: true } : {}),
     result: options.result ?? null,
     resultReceived: "result" in options,
+    ...(options.resultReference ? { resultReference: options.resultReference } : {}),
   };
 }
 
@@ -1053,6 +1058,7 @@ export function ToolCallDetail(props: {
   dispatched?: boolean;
   result: unknown;
   resultReceived?: boolean;
+  resultReference?: ToolOutputReference;
   defaultOpen?: boolean;
   itemId?: number;
   threadId?: string | null;
@@ -1063,15 +1069,36 @@ export function ToolCallDetail(props: {
   const icon = () => FILE_SEARCH_TOOLS.has(props.name?.trim().toLowerCase() ?? "")
     ? Search : TOOL_CALL_ICONS.get(category()) ?? Wrench;
   const dispatchDescription = () => props.dispatched ? "Called through execute_tool" : undefined;
+  const [visited, setVisited] = createSignal(props.defaultOpen ?? false);
+  const outputUrl = createMemo(() => visited() && props.threadId && props.resultReference
+    ? toolOutputUrl(props.threadId, props.resultReference) : undefined);
+  const [loadedOutput, setLoadedOutput] = createSignal<string>();
+  const [outputError, setOutputError] = createSignal(false);
+  const [outputRetry, setOutputRetry] = createSignal(0);
+  createEffect(() => {
+    const url = outputUrl();
+    if (!url) return;
+    outputRetry();
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    setLoadedOutput(undefined);
+    setOutputError(false);
+    void apiFetch<{ content: string }>(url, { signal: controller.signal }).then(({ content }) => {
+      if (!controller.signal.aborted) setLoadedOutput(content);
+    }).catch(() => {
+      if (!controller.signal.aborted) setOutputError(true);
+    });
+  });
+  const outputPending = () => outputUrl() && loadedOutput() === undefined;
+  const result = () => outputUrl() ? loadedOutput() ?? props.result : props.result;
   const resultText = () => {
-    if (hasToolCallResult(props)) return formatValue(toolResultDisplay(props.name, props.result));
+    if (hasToolCallResult(props)) return formatValue(toolResultDisplay(props.name, result()));
     return props.name === "skill"
       ? "Preparing skill resources and runtimes in the workspace..."
       : "Waiting for tool result...";
   };
-  const [visited, setVisited] = createSignal(props.defaultOpen ?? false);
   const shell = createMemo(() => isShellTool(props.name));
-  const shellResult = createMemo(() => visited() && shell() ? shellToolResult(props.result, props.name) : null);
+  const shellResult = createMemo(() => visited() && shell() ? shellToolResult(result(), props.name) : null);
   const generatedImage = () =>
     props.name === GENERATE_IMAGE_TOOL_NAME
       ? generatedImageFromToolResult(props.result, props.threadId)
@@ -1149,7 +1176,7 @@ export function ToolCallDetail(props: {
                 <Show when={shellResult()} fallback={
                   <ToolCallOutput
                     text={resultText()}
-                    highlightDiff={category() === "edits" || category() === "acp edit"}
+                    highlightDiff={!outputPending() && (category() === "edits" || category() === "acp edit")}
                     path={diffPath()}
                   />
                 }>
@@ -1159,6 +1186,13 @@ export function ToolCallDetail(props: {
                       {result().outcome}
                     </div>
                   </>}
+                </Show>
+                <Show when={outputPending()}>
+                  <Show when={outputError()} fallback={<div class="muted" role="status">Loading full output…</div>}>
+                    <div role="status">
+                      Full output could not be loaded. <button type="button" class="btn" onClick={() => setOutputRetry(value => value + 1)}>Retry</button>
+                    </div>
+                  </Show>
                 </Show>
               </div>
             </div>
@@ -1950,6 +1984,7 @@ export function TranscriptItemView(props: TranscriptItemViewProps) {
           dispatched={props.item.dispatched}
           result={props.item.result}
           resultReceived={props.item.resultReceived}
+          resultReference={props.item.resultReference}
           itemId={props.itemId}
           threadId={props.threadId}
         />

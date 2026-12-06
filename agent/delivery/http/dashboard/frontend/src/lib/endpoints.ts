@@ -62,13 +62,14 @@ export const API_PATHS = {
   settings: "/settings",
   settingsKey: (key: string) => `/settings/${encodeURIComponent(key)}`,
   thread: (threadId: string, checkpointId?: string, before?: number,
-    options?: { view: "messages" | "actions"; limit?: number }) => {
+    options?: { view: "messages" | "actions"; limit?: number; previewToolOutputs?: boolean }) => {
     const path = `/dashboard-api/chat-history/${encodeURIComponent(threadId)}`;
     const query = new URLSearchParams();
     if (checkpointId) query.set("checkpoint_id", checkpointId);
     if (before !== undefined) query.set("before", String(before));
     if (options) query.set("view", options.view);
     if (options?.limit !== undefined) query.set("limit", String(options.limit));
+    if (options?.previewToolOutputs) query.set("tool_output", "preview");
     return query.size ? `${path}?${query}` : path;
   },
   taskCancel: (taskId: string) => `/tasks/${encodeURIComponent(taskId)}/cancel`,

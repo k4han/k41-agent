@@ -42,8 +42,9 @@ import {
   toThreadTranscript,
 } from "@/lib/chatThreads";
 import type { NewChatNavigationState } from "@/lib/chatNavigation";
-import type { ThreadMessagesPayload, ThreadTranscriptItem } from "@/lib/chatThreads";
+import type { ThreadMessagesPage, ThreadMessagesPayload, ThreadTranscriptItem } from "@/lib/chatThreads";
 import { fetchEarlierThreadPage, fetchThreadForRegeneration, fetchThreadMessageActions } from "@/lib/threadHistory";
+import { TOOL_OUTPUT_PREVIEW_HEADERS } from "@/lib/toolOutput";
 import type { ChatExportTarget } from "@/lib/chatExport";
 import {
   isNoWorkspace,
@@ -230,7 +231,7 @@ export function ChatPage() {
   const chatOptionsReady = () => Boolean(data());
   const [threadData, setThreadData] = createSignal<ThreadMessagesPayload>();
   const [messageActions, setMessageActions] = createStore<Record<string, TranscriptMessageActions>>({});
-  const [historyActionLoads, setHistoryActionLoads] = createSignal<{ page: ThreadMessagesPayload; failed: boolean }[]>([]);
+  const [historyActionLoads, setHistoryActionLoads] = createSignal<{ page: ThreadMessagesPage; failed: boolean }[]>([]);
   const historyActionsFor = (key: string | undefined) => key ? messageActions[key] : undefined;
   const [threadError, setThreadError] = createSignal("");
   const [threadLoading, setThreadLoading] = createSignal(false);
@@ -556,6 +557,7 @@ export function ChatPage() {
     replaceMessage,
     finishThinking,
     removeItem,
+    updateTool,
     updateToolResult,
     updatePlanReview,
     updatePlanReviewResult,
@@ -838,7 +840,7 @@ export function ChatPage() {
     payload: ThreadMessagesPayload,
     preserveStreamError = false,
     showEarlier = false,
-    earlierPage?: ThreadMessagesPayload,
+    earlierPage?: ThreadMessagesPage,
   ) => batch(() => {
     flushPendingMessageChunks();
     if (!showEarlier) clearHistoryActions();
@@ -967,8 +969,7 @@ export function ChatPage() {
 
   const streamCallbacks: StreamCallbacks = {
     updateToolActivity: (toolCallId, patch, threadId) => {
-      setItems((current) => current.map((item) => item.type === "tool" && item.tool_call_id === toolCallId
-        ? mergeToolActivity(item, patch) : item), threadId);
+      updateTool(toolCallId, (item) => mergeToolActivity(item, patch), threadId);
     },
     appendItem,
     updateMessage,
@@ -1104,7 +1105,7 @@ export function ChatPage() {
   };
   const userInputRequestDisabled = createMemo(() => !chatOptionsReady() || conversationBusy() || compacting());
 
-  const loadHistoryActions = async (page: ThreadMessagesPayload) => {
+  const loadHistoryActions = async (page: ThreadMessagesPage) => {
     if (!page.active_checkpoint_id || !page.messages.length) return;
     const { signal } = historyActionsController ??= new AbortController();
     const load = { page, failed: false };
@@ -1153,7 +1154,7 @@ export function ChatPage() {
 
     try {
       const payload = await apiFetch<ThreadMessagesPayload>(
-        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages" }),
+        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages", previewToolOutputs: true }),
         { signal: requestController.signal },
       );
       if (isUnmounting || requestId !== threadLoadRequestId) {
@@ -1188,7 +1189,7 @@ export function ChatPage() {
     setEarlierMessagesLoad(null);
     try {
       const payload = await apiFetch<ThreadMessagesPayload>(
-        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages" }),
+        API_PATHS.thread(threadId, checkpointId, undefined, { view: "messages", previewToolOutputs: true }),
         { signal: requestController.signal },
       );
       if (!isUnmounting && requestId === threadLoadRequestId
@@ -1599,7 +1600,7 @@ export function ChatPage() {
 
       stream.request = fetchWithCsrf(API_PATHS.chatEvents, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: TOOL_OUTPUT_PREVIEW_HEADERS,
         credentials: "same-origin",
         body: JSON.stringify(payload),
         signal: abortController.signal,
@@ -1710,7 +1711,7 @@ export function ChatPage() {
     try {
       stream.request = fetchWithCsrf(API_PATHS.chatEventsReconnect, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: TOOL_OUTPUT_PREVIEW_HEADERS,
         credentials: "same-origin",
         body: JSON.stringify({ thread_id: threadId, run_id: runId }),
         signal: abortController.signal,
@@ -2072,7 +2073,7 @@ export function ChatPage() {
     try {
       stream.request = fetchWithCsrf(API_PATHS.chatEventsEdit, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: TOOL_OUTPUT_PREVIEW_HEADERS,
         credentials: "same-origin",
         body: JSON.stringify({
           message: nextText,

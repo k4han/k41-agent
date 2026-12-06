@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from contextlib import aclosing
+from sys import getsizeof
 from typing import Any, NamedTuple, TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from pydantic import BaseModel
 
 from agent.modules.acp import ACP_LIVE_KWARG
 from agent.modules.conversations.service import (
@@ -21,6 +24,7 @@ from agent.shared.infrastructure.parsing import (
     extract_final_text_content,
     extract_message_thinking,
     extract_tool_display_content,
+    tool_output_preview,
 )
 from agent.shared.infrastructure.errors import friendly_agent_error_message
 from agent.shared.thread_ids import resolve_thread_id
@@ -28,6 +32,8 @@ from agent.shared.thread_ids import resolve_thread_id
 logger = logging.getLogger(__name__)
 CHECKPOINT_STATS_CONCURRENCY = 4
 _ACTION_CHECKPOINT_BATCH_SIZE = 32
+_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024
+_SNAPSHOT_TTL_SECONDS = 90
 
 
 class ConversationHistoryUnavailableError(RuntimeError):
@@ -52,6 +58,15 @@ class ThreadMessageActionsPage(TypedDict):
     start: int
     end: int
     actions: list[dict[str, Any]]
+
+
+class _MessageSnapshot(NamedTuple):
+    checkpoint_id: str
+    parent_checkpoint_id: str
+    timestamp: str
+    messages: list[Any]
+    total_user_messages: int
+    wakeups: dict[int, dict[str, Any]]
 
 
 def get_history_checkpointer():
@@ -521,12 +536,13 @@ def _branch_options(signatures: list[_MessageSignature], leaves: list[_BranchLea
 
 
 async def _build_checkpoint_actions(
-    checkpointer, thread_id: str, selected, messages: list[Any],
+    checkpointer, thread_id: str, snapshot: _MessageSnapshot,
     links: dict[str, str], fallback: _CheckpointMessages | None,
 ) -> _ActionMetadata:
     from agent.modules.workflows import read_root_checkpoint_messages
 
-    timestamp, selected_id = _checkpoint_sort_key(selected)
+    selected_id = snapshot.checkpoint_id
+    messages = snapshot.messages
     path = _checkpoint_path_to_active(links, selected_id)
     path_ids = set(path)
     leaf_ids = links.keys() - set(links.values())
@@ -539,7 +555,7 @@ async def _build_checkpoint_actions(
 
     def collect(ids: list[str], states: _CheckpointMessages) -> None:
         for checkpoint_id in ids:
-            saved_timestamp, saved = (timestamp, messages) if checkpoint_id == selected_id else states[checkpoint_id]
+            saved_timestamp, saved = (snapshot.timestamp, messages) if checkpoint_id == selected_id else states[checkpoint_id]
             on_path = checkpoint_id in path_ids
             is_leaf = checkpoint_id in leaf_ids and bool(saved)
             if not is_leaf and (not on_path or len(saved) <= len(sources)):
@@ -576,8 +592,8 @@ def _is_acp_history(messages: list[Any]) -> bool:
     return any(getattr(msg, "additional_kwargs", {}).get(ACP_LIVE_KWARG) for msg in messages)
 
 
-async def _checkpoint_actions(checkpointer, thread_id: str, selected, messages: list[Any]) -> _ActionMetadata:
-    if not messages or _is_acp_history(messages):
+async def _checkpoint_actions(checkpointer, thread_id: str, snapshot: _MessageSnapshot) -> _ActionMetadata:
+    if not snapshot.messages or _is_acp_history(snapshot.messages):
         return {}, {}
     from agent.bootstrap.container import get_active_container
     from agent.modules.workflows import list_root_checkpoint_links
@@ -587,10 +603,10 @@ async def _checkpoint_actions(checkpointer, thread_id: str, selected, messages: 
         fallback = None
         if links is None:
             links, fallback = await _list_checkpoint_messages(checkpointer, thread_id)
-        selected_id = _checkpoint_id_from_tuple(selected)
-        links.setdefault(selected_id, _parent_checkpoint_id(selected))
+        selected_id = snapshot.checkpoint_id
+        links.setdefault(selected_id, snapshot.parent_checkpoint_id)
         if fallback is not None:
-            return await _build_checkpoint_actions(checkpointer, thread_id, selected, messages, links, fallback)
+            return await _build_checkpoint_actions(checkpointer, thread_id, snapshot, links, fallback)
 
         cache = getattr(get_active_container(), "cache", None)
         cache_key = f"conversation-actions:{id(checkpointer)}:{thread_id}:{selected_id}"
@@ -603,7 +619,7 @@ async def _checkpoint_actions(checkpointer, thread_id: str, selected, messages: 
         task = _action_builds.get(build_key)
         if task is None:
             async def build_and_cache() -> _ActionMetadata:
-                result = await _build_checkpoint_actions(checkpointer, thread_id, selected, messages, links, None)
+                result = await _build_checkpoint_actions(checkpointer, thread_id, snapshot, links, None)
                 if cache is not None:
                     cache.set(cache_key, (revision, result))
                 return result
@@ -670,6 +686,8 @@ def _serialize_thread_messages(
     branches: dict[int, dict[str, Any]] | None = None,
     start: int = 0,
     end: int | None = None,
+    wakeups: dict[int, dict[str, Any]] | None = None,
+    preview_checkpoint_id: str = "",
 ) -> list[dict[str, Any]]:
     sources = sources or {}
     branches = branches or {}
@@ -682,7 +700,8 @@ def _serialize_thread_messages(
     result = []
     from agent.shared.async_subagents import async_wakeup_references
 
-    wakeups = async_wakeup_references(messages)
+    if wakeups is None:
+        wakeups = async_wakeup_references(messages)
     for message_index in range(start, end if end is not None else len(messages)):
         msg = messages[message_index]
         entry: dict[str, Any] = {"id": getattr(msg, "id", None)}
@@ -724,7 +743,11 @@ def _serialize_thread_messages(
             entry["role"] = "tool"
             entry["name"] = getattr(msg, "name", None)
             entry["tool_call_id"] = getattr(msg, "tool_call_id", None)
-            entry["content"] = extract_tool_display_content(msg) or ""
+            content = extract_tool_display_content(msg) or ""
+            preview = tool_output_preview(msg.name, content) if preview_checkpoint_id else None
+            if preview is not None:
+                entry["tool_output"] = {"checkpoint_id": preview_checkpoint_id, "message_index": message_index}
+            entry["content"] = content if preview is None else preview
             if msg.status == "error":
                 entry["status"] = "error"
             if isinstance(msg.artifact, dict) and msg.artifact.get("browser"):
@@ -742,8 +765,7 @@ def _serialize_thread_messages(
     return result
 
 
-async def _read_history_checkpoint(thread_id: str, checkpoint_id: str | None):
-    checkpointer = get_history_checkpointer()
+async def _read_history_checkpoint(checkpointer, thread_id: str, checkpoint_id: str | None):
     config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     if checkpoint_id:
         config["configurable"]["checkpoint_id"] = checkpoint_id
@@ -756,7 +778,117 @@ async def _read_history_checkpoint(thread_id: str, checkpoint_id: str | None):
         selected = None
     if selected is None and checkpoint_id:
         raise CheckpointNotFoundError("Checkpoint not found.")
-    return checkpointer, selected
+    return selected
+
+
+def _message_snapshot(checkpoint) -> _MessageSnapshot:
+    from agent.shared.async_subagents import async_wakeup_references
+
+    messages = _checkpoint_messages(checkpoint)
+    timestamp, checkpoint_id = _checkpoint_sort_key(checkpoint)
+    return _MessageSnapshot(
+        checkpoint_id, _parent_checkpoint_id(checkpoint), timestamp, messages,
+        sum(isinstance(message, HumanMessage) for message in messages), async_wakeup_references(messages),
+    )
+
+
+def _snapshot_fits_cache(snapshot: _MessageSnapshot) -> bool:
+    # Reserve space for each message's model and field containers, then count
+    # retained payloads such as logs, arguments, and attachments.
+    remaining = _SNAPSHOT_MAX_BYTES - getsizeof(snapshot.messages) - 1024 * len(snapshot.messages)
+    if remaining <= 0:
+        return False
+    pending: list[Any] = [snapshot.wakeups]
+    for message in snapshot.messages:
+        if isinstance(message, BaseModel):
+            pending.extend(vars(message).values())
+            if message.model_extra:
+                pending.append(message.model_extra)
+        else:
+            pending.append(message)
+    while pending and remaining > 0:
+        value = pending.pop()
+        if value is None:
+            continue
+        kind = type(value)
+        remaining -= getsizeof(value)
+        if kind is dict:
+            pending.extend(value.keys())
+            pending.extend(value.values())
+        elif kind in (list, tuple, set, frozenset):
+            pending.extend(value)
+        elif kind not in (str, bytes, int, float, bool) and isinstance(value, BaseModel):
+            pending.extend((vars(value), value.model_extra, value.model_fields_set))
+    return remaining > 0
+
+
+async def _read_message_snapshot(
+    checkpointer, thread_id: str, checkpoint_id: str | None, *, cache_snapshot: bool = True,
+) -> _MessageSnapshot:
+    from agent.bootstrap.container import get_active_container
+    from agent.modules.workflows.checkpoint.queries import read_root_checkpoint_id
+
+    cache = getattr(get_active_container(), "history_snapshot_cache", None) if cache_snapshot else None
+    key = f"{id(checkpointer)}:{thread_id}"
+    cached = cache.get(key) if cache is not None else None
+    if cached is not None and (not checkpoint_id or cached.checkpoint_id == checkpoint_id):
+        try:
+            current_id = await read_root_checkpoint_id(checkpointer, thread_id, checkpoint_id)
+        except Exception:
+            logger.debug("Failed to verify the cached history checkpoint for %s", thread_id, exc_info=True)
+        else:
+            if current_id == cached.checkpoint_id:
+                return cached
+
+    checkpoint = await _read_history_checkpoint(checkpointer, thread_id, checkpoint_id)
+    snapshot = _message_snapshot(checkpoint)
+    if cache is not None and snapshot.checkpoint_id and _snapshot_fits_cache(snapshot):
+        cache.set(key, snapshot, ttl_seconds=_SNAPSHOT_TTL_SECONDS)
+    return snapshot
+
+
+def _tool_message_by_id(messages: list[Any], message_id: str) -> ToolMessage | None:
+    return next((message for message in reversed(messages)
+                 if isinstance(message, ToolMessage) and message.id == message_id), None)
+
+
+async def get_thread_tool_output(
+    thread_id: str, *, checkpoint_id: str | None = None, message_index: int | None = None,
+    message_id: str | None = None, run_id: str | None = None,
+) -> str | None:
+    checkpointer = get_history_checkpointer()
+    thread_id = resolve_thread_id(thread_id)
+    if run_id and message_id and checkpoint_id is None:
+        config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+        before = None
+        while True:
+            # The latest snapshot of this run usually contains the result. Bound
+            # each read in case a later snapshot compacted it out of the history.
+            try:
+                async with aclosing(checkpointer.alist(
+                    config, filter={"k41_stream_run_id": run_id}, before=before, limit=1,
+                )) as checkpoints:
+                    checkpoint = await anext(checkpoints, None)
+            except Exception as exc:
+                logger.warning("Failed to read tool output checkpoints for thread %s", thread_id, exc_info=True)
+                raise ConversationHistoryUnavailableError("Could not read saved tool output.") from exc
+            if checkpoint is None:
+                if before is not None:
+                    return None
+                # Older runs saved their messages without stream metadata.
+                break
+            if message := _tool_message_by_id(_checkpoint_messages(checkpoint), message_id):
+                return extract_tool_display_content(message)
+            before = checkpoint.config
+
+    snapshot = await _read_message_snapshot(checkpointer, thread_id, checkpoint_id)
+    if message_index is not None:
+        message = snapshot.messages[message_index] if 0 <= message_index < len(snapshot.messages) else None
+    elif message_id:
+        message = _tool_message_by_id(snapshot.messages, message_id)
+    else:
+        return None
+    return extract_tool_display_content(message) if isinstance(message, ToolMessage) else None
 
 
 def _history_bounds(size: int, limit: int | None, before: int | None) -> tuple[int, int]:
@@ -773,18 +905,19 @@ async def get_thread_message_actions_page(
 ) -> ThreadMessageActionsPage:
     """Read action metadata for the same absolute range as a message page."""
     thread_id = resolve_thread_id(thread_id)
-    checkpointer, checkpoint = await _read_history_checkpoint(thread_id, checkpoint_id)
-    messages = _checkpoint_messages(checkpoint)
+    checkpointer = get_history_checkpointer()
+    snapshot = await _read_message_snapshot(checkpointer, thread_id, checkpoint_id)
+    messages = snapshot.messages
     start, end = _history_bounds(len(messages), limit, before)
     actions = []
     if start < end:
-        sources, branches = await _checkpoint_actions(checkpointer, thread_id, checkpoint, messages)
+        sources, branches = await _checkpoint_actions(checkpointer, thread_id, snapshot)
         forkable = forkable_message_indices(messages) if sources else set()
         for index in range(start, end):
             fields = _message_action_fields(messages[index], index, sources, branches, forkable)
             if fields:
                 actions.append({"message_index": index, **fields})
-    return {"active_checkpoint_id": _checkpoint_id_from_tuple(checkpoint), "start": start, "end": end, "actions": actions}
+    return {"active_checkpoint_id": snapshot.checkpoint_id, "start": start, "end": end, "actions": actions}
 
 
 async def get_thread_messages_page(
@@ -794,6 +927,7 @@ async def get_thread_messages_page(
     include_branch_metadata: bool = False,
     limit: int | None = 100,
     before: int | None = None,
+    preview_tool_outputs: bool = False,
 ) -> ThreadMessagesPage:
     """Read a chronological page ending before an absolute message index.
 
@@ -803,14 +937,14 @@ async def get_thread_messages_page(
     Raises CheckpointNotFoundError when an explicit checkpoint_id cannot be loaded.
     """
     thread_id = resolve_thread_id(thread_id)
-    checkpointer, checkpoint = await _read_history_checkpoint(thread_id, checkpoint_id)
-    active_checkpoint_id = _checkpoint_id_from_tuple(checkpoint)
-    messages = _checkpoint_messages(checkpoint)
+    checkpointer = get_history_checkpointer()
+    snapshot = await _read_message_snapshot(checkpointer, thread_id, checkpoint_id, cache_snapshot=limit is not None)
+    active_checkpoint_id, messages = snapshot.checkpoint_id, snapshot.messages
     start, end = _history_bounds(len(messages), limit, before)
     page: ThreadMessagesPage = {
         "messages": [], "active_checkpoint_id": active_checkpoint_id,
         "total_messages": len(messages), "has_more": start > 0,
-        "total_user_messages": sum(isinstance(message, HumanMessage) for message in messages),
+        "total_user_messages": snapshot.total_user_messages,
         "next_before": start if start > 0 else None,
     }
     if start == end:
@@ -820,12 +954,15 @@ async def get_thread_messages_page(
     sources, branches = {}, {}
     if include_branch_metadata:
         try:
-            sources, branches = await _checkpoint_actions(checkpointer, thread_id, checkpoint, messages)
+            sources, branches = await _checkpoint_actions(checkpointer, thread_id, snapshot)
         except ConversationHistoryUnavailableError:
             # Full history remains readable if the action metadata cannot be resolved.
             pass
     page["messages"] = await enrich_delegated_calls(
-        _serialize_thread_messages(messages, sources=sources, branches=branches, start=start, end=end), thread_id,
+        _serialize_thread_messages(
+            messages, sources=sources, branches=branches, start=start, end=end, wakeups=snapshot.wakeups,
+            preview_checkpoint_id=active_checkpoint_id if preview_tool_outputs else "",
+        ), thread_id,
     )
     return page
 

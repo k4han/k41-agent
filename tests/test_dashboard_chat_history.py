@@ -2,11 +2,27 @@
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
 from agent.delivery.http.dashboard.routes import conversations
+
+
+@pytest.mark.asyncio
+async def test_preview_history_page_skips_live_thread_lookups(monkeypatch):
+    page = {"messages": [{"content": "Earlier"}], "active_checkpoint_id": "saved", "next_before": None}
+    read = AsyncMock(return_value=page)
+    metadata = AsyncMock(side_effect=AssertionError("Earlier pages only need messages"))
+    monkeypatch.setattr(conversations, "get_thread_messages_page", read)
+    monkeypatch.setattr(conversations, "get_conversation_thread", metadata)
+    response = await conversations.get_chat_thread_messages(
+        "thread", checkpoint_id="saved", limit=1, before=1, view="messages", tool_output="preview", admin="test",
+    )
+    assert response == {"thread_id": "thread", **page}
+    read.assert_awaited_once_with("thread", checkpoint_id="saved", limit=1, before=1, preview_tool_outputs=True)
+    metadata.assert_not_awaited()
 
 
 @pytest.mark.asyncio

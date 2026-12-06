@@ -183,7 +183,7 @@ async def test_scheduler_reconnect_streams_while_model_is_running(scheduled, mon
             [active] = f.env.container.active_session_registry.list_active()
             assert active["platform"] == "bg"
             response = await reconnect(ReconnectRequest(thread_id=active["thread_id"]),
-                                       Request({"type": "http"}, receive))
+                                       Request({"type": "http", "headers": []}, receive))
             async with aclosing(response.body_iterator) as chunks:
                 async for line in chunks:
                     event = application_event(json.loads(line)) if line.strip() else None

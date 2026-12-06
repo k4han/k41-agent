@@ -1,11 +1,11 @@
 import { apiFetch } from "@/lib/api";
-import type { ThreadMessage, ThreadMessagesPayload } from "@/lib/chatThreads";
+import type { ThreadMessage, ThreadMessagesPage, ThreadMessagesPayload } from "@/lib/chatThreads";
 import { API_PATHS } from "@/lib/endpoints";
 
 type ThreadMessageAction = Pick<ThreadMessage, "source_checkpoint_id" | "parent_checkpoint_id" | "branch">
   & { message_index: number };
 
-export async function fetchThreadMessageActions(page: ThreadMessagesPayload, signal?: AbortSignal) {
+export async function fetchThreadMessageActions(page: ThreadMessagesPage, signal?: AbortSignal) {
   const start = page.next_before ?? 0;
   const limit = page.messages.length;
   const end = start + limit;
@@ -23,16 +23,17 @@ export async function fetchThreadMessageActions(page: ThreadMessagesPayload, sig
 }
 
 export async function fetchEarlierThreadPage(
-  current: ThreadMessagesPayload,
+  current: ThreadMessagesPage,
   signal?: AbortSignal,
   view?: "messages",
-): Promise<ThreadMessagesPayload> {
+): Promise<ThreadMessagesPage> {
   const before = current.next_before;
   if (!current.has_more || !current.active_checkpoint_id || before == null || before <= 0) {
     throw new Error("Earlier conversation messages are unavailable. Reload the conversation.");
   }
-  const page = await apiFetch<ThreadMessagesPayload>(
-    API_PATHS.thread(current.thread_id, current.active_checkpoint_id, before, view ? { view } : undefined), { signal },
+  const page = await apiFetch<ThreadMessagesPage>(
+    API_PATHS.thread(current.thread_id, current.active_checkpoint_id, before, view ? { view, previewToolOutputs: true } : undefined),
+    { signal },
   );
   if (page.thread_id !== current.thread_id || page.active_checkpoint_id !== current.active_checkpoint_id
     || !page.messages.length || (page.has_more
@@ -49,7 +50,7 @@ export async function fetchCompleteThread(
 ): Promise<ThreadMessagesPayload> {
   const latest = await apiFetch<ThreadMessagesPayload>(API_PATHS.thread(threadId, checkpointId), { signal });
   const pages = [latest.messages];
-  let page = latest;
+  let page: ThreadMessagesPage = latest;
   while (page.has_more) {
     page = await fetchEarlierThreadPage(page, signal);
     pages.push(page.messages);

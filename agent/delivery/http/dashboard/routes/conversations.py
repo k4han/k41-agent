@@ -43,6 +43,7 @@ from agent.modules.conversations import (
     get_thread_messages,
     get_thread_messages_page,
     get_thread_resume_error,
+    get_thread_tool_output,
     has_pending_interrupt,
     list_background_threads_with_stats,
     list_conversation_projects,
@@ -242,6 +243,7 @@ async def get_chat_thread_messages(
     limit: Annotated[int, Query(ge=1, le=500, description="Max messages to return.")] = 100,
     before: Annotated[int | None, Query(ge=0, description="Load messages before this absolute index.")] = None,
     view: Annotated[Literal["full", "messages", "actions"], Query()] = "full",
+    tool_output: Annotated[Literal["inline", "preview"], Query()] = "inline",
 ) -> dict[str, Any]:
     """Get recent messages and metadata, with older pages pinned to a checkpoint."""
     if view == "actions" and not checkpoint_id:
@@ -253,6 +255,11 @@ async def get_chat_thread_messages(
         if view == "actions" and checkpoint_id:
             actions = await get_thread_message_actions_page(thread_id, checkpoint_id=checkpoint_id, limit=limit, before=before)
             return {"thread_id": thread_id, **actions}
+        if view == "messages" and tool_output == "preview" and before is not None:
+            page = await get_thread_messages_page(
+                thread_id, checkpoint_id=checkpoint_id, limit=limit, before=before, preview_tool_outputs=True,
+            )
+            return {"thread_id": thread_id, **page}
         page, metadata, workspace = await asyncio.gather(
             get_thread_messages_page(
                 thread_id,
@@ -260,6 +267,7 @@ async def get_chat_thread_messages(
                 include_branch_metadata=view == "full",
                 limit=limit,
                 before=before,
+                **({"preview_tool_outputs": True} if tool_output == "preview" else {}),
             ),
             get_conversation_thread(thread_id),
             workspace_ref_for_thread(thread_id, include_default=False),
@@ -297,6 +305,24 @@ async def get_chat_thread_messages(
         **parsed,
         **page,
     }
+
+
+@router.get("/dashboard-api/chat-tool-output/{thread_id:path}")
+async def get_chat_tool_output(
+    thread_id: str,
+    checkpoint_id: Annotated[str, Query(min_length=1)],
+    message_index: Annotated[int, Query(ge=0)],
+    admin: str = Depends(get_current_admin),
+) -> dict[str, str]:
+    try:
+        content = await get_thread_tool_output(thread_id, checkpoint_id=checkpoint_id, message_index=message_index)
+    except CheckpointNotFoundError:
+        content = None
+    except ConversationHistoryUnavailableError as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    if content is None:
+        raise HTTPException(404, detail="Tool output not found.")
+    return {"content": content}
 
 
 @router.patch("/dashboard-api/chat-history/{thread_id:path}")

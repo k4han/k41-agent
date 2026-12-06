@@ -419,7 +419,13 @@ async def run_agent_protocol_stream(*, edit=False, **params) -> AsyncIterator[di
     )
     from agent.shared.infrastructure.errors import classify_agent_error
 
-    sequence = EventSequence(params.pop("_run_id", None))
+    stream_run_id = params.pop("_run_id", None)
+    sequence = EventSequence(stream_run_id)
+    if stream_run_id:
+        params["_checkpoint_metadata"] = {
+            **(params.get("_checkpoint_metadata") or {}),
+            "k41_stream_run_id": stream_run_id,
+        }
     wakeup = params.pop("_async_wakeup", None)
     thread_id = str(params.get("thread_id") or "")
     yield sequence.stamp(

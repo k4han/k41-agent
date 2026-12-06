@@ -129,6 +129,20 @@ async def list_checkpoint_summaries(saver) -> list[dict[str, Any]] | None:
     )
 
 
+async def read_root_checkpoint_id(saver, thread_id: str, checkpoint_id: str | None) -> str:
+    """Verify a pinned checkpoint or read the head through the primary key."""
+    backend = _backend(saver)
+    if backend is None:
+        return ""
+    placeholder = "?" if backend == "sqlite" else "%s"
+    query = f"SELECT checkpoint_id FROM checkpoints WHERE checkpoint_ns = '' AND thread_id = {placeholder}"
+    if checkpoint_id:
+        rows = await _fetch(saver, f"{query} AND checkpoint_id = {placeholder}", (thread_id, checkpoint_id))
+    else:
+        rows = await _fetch(saver, f"{query} ORDER BY checkpoint_id DESC LIMIT 1", (thread_id,))
+    return rows[0]["checkpoint_id"] if rows else ""
+
+
 async def list_root_checkpoint_links(saver, thread_id: str) -> dict[str, str] | None:
     """Read root checkpoint ancestry without decoding checkpoint state."""
     backend = _backend(saver)

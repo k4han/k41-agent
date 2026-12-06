@@ -776,11 +776,13 @@ def _config_with_checkpoint(config: dict[str, Any], checkpoint_id: str | None) -
     return next_config
 
 
-def _tool_result_event(message: ToolMessage) -> dict[str, Any]:
+def _tool_result_event(message: ToolMessage, *, include_message_id: bool = False) -> dict[str, Any]:
     event = {"type": "tool_result", "tool_call_id": message.tool_call_id,
              "name": message.name, "content": extract_tool_display_content(message)}
     if message.status == "error":
         event["status"] = "error"
+    if include_message_id and message.id:
+        event["message_id"] = message.id
     if isinstance(message.artifact, dict) and message.artifact.get("browser"):
         event["browser_artifact"] = message.artifact["browser"]
     if isinstance(message.artifact, dict) and message.artifact.get("subagent"):
@@ -1791,7 +1793,7 @@ async def run_agent_stream(
                                     "args": tc.get("args"),
                                 }
                     elif isinstance(message, ToolMessage):
-                        yield _tool_result_event(message)
+                        yield _tool_result_event(message, include_message_id=_protocol_events)
 
             # Deliver titles already available without delaying stream completion.
             while not title_event_queue.empty():
@@ -1836,6 +1838,7 @@ async def run_agent_edit_stream(
     emit_thinking: bool = False,
     workspace_command_mode: Literal["dashboard"] | None = None,
     _protocol_events: bool = False,
+    _checkpoint_metadata: dict[str, Any] | None = None,
     _queue_turn: "ChatQueueTurn | None" = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Fork a thread from the checkpoint before a user message and stream the result."""
@@ -1877,6 +1880,8 @@ async def run_agent_edit_stream(
         base_config=base_config,
         checkpoint_config=source_state.parent_config,
     )
+    if _checkpoint_metadata:
+        config["metadata"] = {**config.get("metadata", {}), **_checkpoint_metadata}
 
     context = make_run_context(
         workspace=workspace,
@@ -2063,7 +2068,7 @@ async def run_agent_edit_stream(
                                 "args": tc.get("args"),
                             }
                 elif isinstance(message, ToolMessage):
-                    yield _tool_result_event(message)
+                    yield _tool_result_event(message, include_message_id=_protocol_events)
 
         if notifications:
             await notifications.observe(graph, thread_id, notification_context)

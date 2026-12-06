@@ -35,7 +35,9 @@ export function useTranscriptActivityView<T extends TranscriptActivitySource>(
     revision: number;
     classify: ReturnType<typeof classifier>;
     tailKind: ReturnType<typeof tailKind>;
+    compact: boolean;
   } | undefined;
+  let previousCompact: ReturnType<typeof buildCompactTranscriptActivityLayout<T>> | undefined;
 
   const layout = createMemo<TranscriptActivityLayout<T>>((current) => {
     const transcript = items();
@@ -43,22 +45,23 @@ export function useTranscriptActivityView<T extends TranscriptActivitySource>(
     const revision = layoutRevision();
     const classify = classifier();
     const kind = tailKind();
-    if (displayMode?.() === "compact") {
-      previous = undefined;
-      return untrack(() => {
-        const next = buildCompactTranscriptActivityLayout(transcript, classify);
-        if (current && next.keys.length === current.keys.length
+    const compact = displayMode?.() === "compact";
+    const before = previous;
+    previous = { items: transcript, length, revision, classify, tailKind: kind, compact };
+    return untrack(() => {
+      const rebuild = !current || !before || before.items !== transcript || before.revision !== revision
+        || before.classify !== classify || before.compact !== compact || length < before.length;
+      if (compact) {
+        const next = buildCompactTranscriptActivityLayout(transcript, classify, rebuild ? undefined : previousCompact);
+        if (rebuild && current && next.keys.length === current.keys.length
           && next.keys.every((key, index) => key === current.keys[index])) {
           next.keys = current.keys;
         }
+        previousCompact = next;
         return next;
-      });
-    }
-    const before = previous;
-    previous = { items: transcript, length, revision, classify, tailKind: kind };
-    return untrack(() => {
-      if (!current || !before || before.items !== transcript || before.revision !== revision
-        || before.classify !== classify || length < before.length) {
+      }
+      previousCompact = undefined;
+      if (rebuild) {
         const next: TranscriptActivityLayout<T> = { keys: [], entries: new Map() };
         appendTranscriptActivityItems(next, transcript, 0, classify);
         return next;

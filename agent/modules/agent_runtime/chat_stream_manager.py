@@ -385,6 +385,11 @@ class ChatStreamSession:
             if self._closed and not self.queues:
                 self._event_log.close()
 
+    def read_event(self, seq: int) -> dict[str, Any] | None:
+        if self._closed or not 1 <= seq <= self.last_seq:
+            return None
+        return next(self._event_log.events_after(seq - 1), None)
+
     def close(self) -> None:
         """Release the replay log after the last existing subscriber leaves."""
         self._closed = True

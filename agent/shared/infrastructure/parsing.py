@@ -7,6 +7,11 @@ from agent.shared.infrastructure.thinking_parser import (
     strip_thinking_tags,
 )
 
+_TEXT_OUTPUT_TOOLS = frozenset({
+    "read", "read_file", "grep", "glob", "write", "write_file", "edit", "edit_file", "apply_patch",
+    "bash", "run_bash", "exec_command", "read_process_output", "write_process_input", "stop_process",
+})
+
 
 def _normalize_text(value: object) -> str:
     if value is None:
@@ -105,6 +110,19 @@ def extract_tool_display_content(message: object) -> str:
     if isinstance(artifact, dict) and isinstance(artifact.get("display_content"), str):
         return extract_final_text_content(artifact["display_content"])
     return extract_final_text_content(getattr(message, "content", None))
+
+
+def tool_output_preview(name: object, content: object) -> str | None:
+    """Keep structured results inline and summarize long, plain-text coding output."""
+    if not isinstance(name, str) or name not in _TEXT_OUTPUT_TOOLS or not isinstance(content, str) or len(content) <= 2048:
+        return None
+    head = "\n".join(content[:512].splitlines()[:5]).rstrip()
+    footer = content[-128:].rsplit("\n\n", 1)[-1]
+    if "\n" not in footer and footer.startswith((
+        "Command exited with code ", "Command timed out.", "Command was cancelled.", "Process is still running.",
+    )):
+        return f"{head}\n…\n\n{footer}"
+    return f"{head}\n…"
 
 
 def parse_string_or_list(value: object, separator: str = ",") -> list[str]:

@@ -1649,6 +1649,7 @@ async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments
             allowed_tool_names=allowed_tools,
             workspace=str(tmp_path),
             workspace_command_mode=command_mode,
+            _checkpoint_metadata={"k41_stream_run_id": "edit-run"},
         )
     ]
 
@@ -1660,6 +1661,7 @@ async def test_run_agent_edit_stream_forks_from_parent_and_preserves_attachments
     assert captured["kwargs"]["context"]["permission_mode"] == "ask"
     assert captured["kwargs"]["context"]["allowed_tool_names"] == allowed_tools
     assert captured["kwargs"]["config"]["configurable"]["checkpoint_id"] == "parent-1"
+    assert captured["kwargs"]["config"]["metadata"]["k41_stream_run_id"] == "edit-run"
     edited_message = captured["payload"]["messages"][0]
     assert edited_message.id == "user-1"
     assert edited_message.content[0]["text"] == "Attached text file: notes.txt\n\nold"

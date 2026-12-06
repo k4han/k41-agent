@@ -105,10 +105,23 @@ try {
     worker: { format: 'es' },
     build: { outDir: output, rollupOptions: { input: 'transcript-harness', output: { entryFileNames: 'harness.js' } } },
   });
+  let toolOutputRequests = 0;
+  const fullToolOutput = 'Fixture output\n'.repeat(500) + 'Final line of the full output';
   server = http.createServer((req, res) => {
     if (req.url === '/') {
       res.setHeader('Content-Type', 'text/html');
       res.end('<main class="chat-shell chat-shell-resizable workspace-closed"><section class="chat-panel"><div class="chat-column" id="layout-reference"></div><div id="app"></div></section><aside class="workspace-drawer"></aside></main><script type="module" src="/harness.js"></script>');
+      return;
+    }
+    if (req.url === '/dashboard-api/chat-tool-output/preview-thread?checkpoint_id=saved&message_index=2') {
+      toolOutputRequests++;
+      res.setHeader('Content-Type', 'application/json');
+      if (toolOutputRequests === 1) {
+        res.writeHead(503);
+        res.end(JSON.stringify({ detail: 'Temporary failure' }));
+      } else {
+        res.end(JSON.stringify({ content: fullToolOutput }));
+      }
       return;
     }
     const target = path.resolve(output, '.' + new URL(req.url, 'http://localhost').pathname);
@@ -613,6 +626,31 @@ try {
   await js('scroll.handleScrollToBottomClick(); setChatTranscriptDisplayMode("default")');
   await until(bottom, 'display change keeps following the end');
   console.log('PASS: Changing chat display preserves the reading position and keeps following the end when enabled.');
+
+  await js(`
+    setStreaming(false);
+    setThread('preview-thread');
+    showHistory([
+      { id: 'u', role: 'user', content: 'Read the sample file.' },
+      { id: 'a', role: 'assistant', content: '', tool_calls: [{ id: 'call', name: 'read', args: { path: 'sample.txt' } }] },
+      { id: 't', role: 'tool', tool_call_id: 'call', name: 'read', content: 'Short preview',
+        tool_output: { checkpoint_id: 'saved', message_index: 2 } },
+    ]);
+    setChatTranscriptDisplayMode('compact');
+  `);
+  await until(() => js('!!document.querySelector(".activity-group.is-compact")'), 'compact group with deferred output');
+  await js('document.querySelector(".activity-group-toggle").click()');
+  await until(() => js('!!document.querySelector(".tool-call > summary")'), 'mount of a closed tool');
+  assert.equal(toolOutputRequests, 0, 'opening the group must leave closed tool output deferred');
+  await js('document.querySelector(".tool-call > summary").click()');
+  await until(() => js('document.querySelector(".tool-call-body")?.textContent.includes("Full output could not be loaded")'), 'output retry');
+  assert.equal(toolOutputRequests, 1);
+  assert.equal(await js('document.querySelector(".tool-call-body pre").textContent'), 'Short preview');
+  await js('document.querySelector(".tool-call-body button").click()');
+  await until(() => js('document.querySelector(".tool-call-body pre")?.textContent.endsWith("Final line of the full output")'), 'full output rendering');
+  assert.equal(toolOutputRequests, 2);
+  await js('setChatTranscriptDisplayMode("default")');
+  console.log('PASS: Tool output loads on detail expansion, keeps the preview on failure, and can be retried.');
 
   await js('setItems([])');
   await until(() => js('document.querySelectorAll(".transcript-virtual-row").length === 0'), 'empty history');

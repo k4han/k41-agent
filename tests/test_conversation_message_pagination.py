@@ -14,6 +14,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from agent.delivery.http.dashboard.routes import conversations
 from agent.modules.admin_auth import get_current_admin
 from agent.modules.conversations import history
+from agent.shared.infrastructure.cache import InMemoryCache
 
 
 def checkpoint(checkpoint_id, messages, parent_id=None):
@@ -22,6 +23,52 @@ def checkpoint(checkpoint_id, messages, parent_id=None):
         parent_config={"configurable": {"checkpoint_id": parent_id}} if parent_id else None,
         checkpoint={"id": checkpoint_id, "channel_values": {"messages": messages}},
     )
+
+
+@pytest.mark.asyncio
+async def test_history_reuses_pinned_snapshot_and_fetches_full_tool_output(monkeypatch):
+    from agent.bootstrap import container
+
+    cache = InMemoryCache(maxsize=4)
+    monkeypatch.setattr(container, "get_active_container", lambda: SimpleNamespace(history_snapshot_cache=cache))
+    full_output = "sample log\n" * 1000
+    messages = [HumanMessage(content="Question"), ToolMessage(
+        id="tool-message", name="read", tool_call_id="read", content="Model text",
+        artifact={"display_content": full_output},
+    )]
+    try:
+        async with AsyncSqliteSaver.from_conn_string(":memory:") as saver:
+            monkeypatch.setattr(history, "get_history_checkpointer", lambda: saver)
+            read = AsyncMock(wraps=saver.aget_tuple)
+            monkeypatch.setattr(saver, "aget_tuple", read)
+            root = {"configurable": {"thread_id": "test-thread", "checkpoint_ns": ""}}
+            saved = await saver.aput(root, {**empty_checkpoint(), "id": "first",
+                                           "channel_values": {"messages": messages}}, {}, {})
+
+            page = await history.get_thread_messages_page("test-thread", limit=1, preview_tool_outputs=True)
+            [tool] = page["messages"]
+            assert page["active_checkpoint_id"] == "first"
+            assert tool["content"].startswith("sample log") and len(tool["content"]) < 100
+            assert tool["tool_output"] == {"checkpoint_id": "first", "message_index": 1}
+            assert await conversations.get_chat_tool_output("test-thread", **tool["tool_output"], admin="test") == {
+                "content": full_output,
+            }
+            earlier = await history.get_thread_messages_page("test-thread", checkpoint_id="first", limit=1, before=1)
+            assert earlier["messages"][0]["content"] == "Question"
+            assert (await history.get_thread_messages_page("test-thread"))["messages"][1]["content"] == full_output
+            read.assert_awaited_once()
+
+            await saver.aput(saved, {**empty_checkpoint(), "id": "second", "channel_values": {
+                "messages": [*messages, AIMessage(content="Updated head")],
+            }}, {}, {})
+            assert (await history.get_thread_messages_page("test-thread"))["active_checkpoint_id"] == "second"
+            assert (await history.get_thread_messages_page("test-thread", checkpoint_id="first"))["total_messages"] == 2
+
+            await saver.adelete_thread("test-thread")
+            with pytest.raises(history.CheckpointNotFoundError):
+                await history.get_thread_messages_page("test-thread", checkpoint_id="first")
+    finally:
+        cache.clear()
 
 
 @pytest.fixture

@@ -46,10 +46,11 @@ function fixture(previous = [], replaying = false) {
     replaceMessage: (id, text) => { items.find((item) => item.id === id).text = text; },
     removeItem: (id) => { const index = items.findIndex((item) => item.id === id); if (index >= 0) items.splice(index, 1); },
     finishThinking: () => {},
-    updateToolResult: (id, name, result) => {
+    updateToolResult: (id, name, result, _threadId, resultReference) => {
       const item = items.find((row) => row.type === 'tool' && row.tool_call_id === id);
-      if (item) Object.assign(item, { result, resultReceived: true });
-      else callbacks.appendItem({ type: 'tool', tool_call_id: id, name, result, resultReceived: true });
+      const output = { result, resultReceived: true, ...(resultReference ? { resultReference } : {}) };
+      if (item) Object.assign(item, output);
+      else callbacks.appendItem({ type: 'tool', tool_call_id: id, name, ...output });
     },
     updateToolActivity: (id, changes) => {
       const item = items.find((row) => row.tool_call_id === id);
@@ -71,6 +72,20 @@ function fixture(previous = [], replaying = false) {
   const close = () => protocol.clearProtocolRetries(refs, thread.id);
   return { items, send, sendEvent, callbacks, close };
 }
+
+test('a deferred result keeps the preview, failure status and replay reference', () => {
+  const f = fixture();
+  f.send('tools', { event: 'tool-started', tool_call_id: 'call', tool_name: 'bash' });
+  const reference = { run_id: 'run', seq: 2, message_id: 'saved-output' };
+  const result = f.send('custom:k41', { type: 'tool_result', tool_call_id: 'call', name: 'bash',
+    projection: 'ui', content: 'Output preview', status: 'error', tool_output: reference });
+  f.sendEvent(result);
+  const [tool] = f.items.filter(item => item.type === 'tool');
+  assert.equal(tool.result, 'Output preview');
+  assert.equal(tool.resultReceived, true);
+  assert.equal(tool.executionStatus, 'failed');
+  assert.deepEqual({ ...tool.resultReference }, reference);
+});
 
 test('model retry status replaces the pending row and leaves one recovered answer', () => {
   const f = fixture();

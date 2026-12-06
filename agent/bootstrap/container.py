@@ -210,6 +210,7 @@ class AppContainer:
     _google_oauth_manager: Any = field(default=None, repr=False)
     _extension_registry: Any = field(default=None, repr=False)
     _cache: Any = field(default=None, repr=False)
+    _history_snapshot_cache: Any = field(default=None, repr=False)
     _github_repository_store: Any = field(default=None, repr=False)
     _github_service: Any = field(default=None, repr=False)
     _task_manager: Any = field(default=None, repr=False)
@@ -566,6 +567,15 @@ class AppContainer:
 
     @property
     @_locked_lazy
+    def history_snapshot_cache(self) -> Any:
+        if self._history_snapshot_cache is None:
+            from agent.shared.infrastructure.cache import InMemoryCache
+
+            self._history_snapshot_cache = InMemoryCache(maxsize=4)
+        return self._history_snapshot_cache
+
+    @property
+    @_locked_lazy
     def task_manager(self) -> Any:
         """Lazily owned BackgroundTaskManager scoped to this container."""
         if self._task_manager is None:
@@ -780,6 +790,8 @@ class AppContainer:
             self._computer_control.close()
         if self._cache is not None:
             self._cache.clear()
+        if self._history_snapshot_cache is not None:
+            self._history_snapshot_cache.clear()
         await close_checkpointer(container=self)
         await close_async_engine(container=self)
         try:
