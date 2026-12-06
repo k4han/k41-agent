@@ -290,7 +290,8 @@
   margin-bottom: 6px;
 }
 
-.activity-group-content > .tool-call {
+.activity-group-content > .tool-call,
+.activity-group.is-compact .activity-group-content > .thinking-block {
   margin-bottom: 1px;
 }
 

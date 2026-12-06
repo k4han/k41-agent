@@ -492,9 +492,10 @@ try {
     setChatTranscriptDisplayMode('compact');
     setStreaming(true);
     setItems([
-      { id: 4100, type: 'message', role: 'user', text: 'Check the output.' },
-      { id: 4101, type: 'tool', name: 'read', args: { path: 'first.txt' }, result: 'contents' },
-      { id: 4102, type: 'message', role: 'assistant', text: 'I found the logs.' },
+      { id: 4099, type: 'message', role: 'user', text: 'Check the output.' },
+      { id: 4100, type: 'tool', name: 'read', args: { path: 'first.txt' }, result: 'contents' },
+      { id: 4101, type: 'message', role: 'assistant', text: 'I found the logs.' },
+      { id: 4102, type: 'thinking', text: 'Compare the output files.' },
       { id: 4103, type: 'tool', name: 'read', args: { path: 'second.txt' }, result: 'contents' },
       { id: 4104, type: 'tool', name: 'write', args: { path: 'out.txt' }, result: 'saved' },
       { id: 4105, type: 'message', role: 'assistant', text: 'Checking output.' },
@@ -524,8 +525,18 @@ try {
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
   await until(() => group('element.querySelector("button").ariaExpanded === "true"'), 'keyboard opens compact activity');
   assert.deepEqual(await group('Array.from(element.querySelectorAll(".activity-group-content [data-transcript-item-id]"), row => Number(row.dataset.transcriptItemId))'), [
-    4101, 4102, 4103, 4104, 4105, 4106,
+    4100, 4101, 4103, 4104, 4105, 4106,
   ]);
+  const { thoughtGap, toolGap } = await group(`(() => {
+    const thought = element.querySelector('.thinking-block:not(.is-open)');
+    const firstTool = thought.nextElementSibling.getBoundingClientRect();
+    const secondTool = thought.nextElementSibling.nextElementSibling.getBoundingClientRect();
+    return {
+      thoughtGap: firstTool.top - thought.getBoundingClientRect().bottom,
+      toolGap: secondTool.top - firstTool.bottom,
+    };
+  })()`);
+  assert.equal(thoughtGap, toolGap, 'collapsed thinking uses the same spacing as tool rows');
   assert.equal(await group(`(() => {
     const label = element.querySelector('[data-transcript-item-id="4106"] .tool-call-summary');
     const style = getComputedStyle(label);
@@ -538,6 +549,11 @@ try {
   await until(() => group('element.querySelector(".activity-group-label").textContent === "4 tools: 2 reads, 1 command (1 failed), 1 edit"'), 'compact tool failure count updates live');
   await js('setStreaming(false)');
   await until(() => group('!!element.querySelector(".activity-group-alert-icon") && element.querySelector("button").ariaExpanded === "true"'), 'compact activity stays open and shows the failure status');
+  assert.equal(await group('element.querySelectorAll(".assistant-actions").length'), 0, 'expanded activity hides answer actions');
+  assert.deepEqual(await js(`Array.from(
+    document.querySelectorAll('[data-transcript-item-id="4107"] .assistant-actions button'),
+    button => button.getAttribute('aria-label'),
+  )`), ['Copy response', 'Regenerate response']);
   assert.equal(await group('element.querySelector(".activity-group-label").textContent'), '4 tools: 2 reads, 1 command (1 failed), 1 edit · 1 failed');
   await group(`element.querySelector('[data-transcript-item-id="4106"] > summary').click()`);
   await until(() => group('!!element.querySelector(".tool-shell-outcome.is-error")'), 'expanded command output with exit status');
@@ -584,6 +600,22 @@ try {
   await until(() => js('document.querySelectorAll(".activity-group:not(.is-compact)").length === 3'), 'switching back restores detailed groups');
   console.log('PASS: Compact activity updates during streaming, previews four recent actions, and expands with the keyboard.');
   await call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 820, deviceScaleFactor: 1, mobile: false });
+
+  await js(`
+    setThread('interrupted-attachment');
+    setChatTranscriptDisplayMode('compact');
+    setItems([
+      { id: 4200, type: 'message', role: 'user', text: 'Review the draft.' },
+      { id: 4201, type: 'message', role: 'assistant', text: 'Here is the draft.',
+        attachments: [{ name: 'draft.txt', kind: 'file', size: 8 }] },
+      { id: 4202, type: 'tool', name: 'read', args: null, result: 'done' },
+    ]);
+  `);
+  const draftSelector = '[data-transcript-item-id="4201"]';
+  await until(() => js(`!!document.querySelector('${draftSelector} .message-attachment')`), 'visible intermediate attachment');
+  assert.equal(await js(`!!document.querySelector('${draftSelector} .assistant-actions')`), false, 'compact mode requires a final answer');
+  await js('setChatTranscriptDisplayMode("default")');
+  await until(() => js(`!!document.querySelector('${draftSelector} [aria-label="Regenerate response"]')`), 'default mode restores retry for the interrupted turn');
 
   await js(`
     setThread('display-scroll');

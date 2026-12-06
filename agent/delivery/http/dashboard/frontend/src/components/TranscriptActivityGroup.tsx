@@ -215,6 +215,7 @@ export function TranscriptActivityGroup(props: TranscriptActivityGroupProps) {
                   itemId={row.id}
                   deferHighlight={props.isItemStreaming?.(row.id)}
                   streaming={props.compact && props.isItemStreaming?.(row.id)}
+                  showAssistantActions={!props.compact}
                   agents={props.agents}
                   activeAgentName={props.activeAgentName}
                   actionsDisabled={props.actionsDisabled}

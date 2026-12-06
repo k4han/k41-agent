@@ -172,7 +172,8 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   };
   // Each completed turn can be copied or forked; regeneration stays on the latest answer.
   const showAssistantActions = (itemId: number) =>
-    !streamActive() && (completedAnswerIds().has(itemId) || answerItemId() === itemId);
+    !streamActive() && (completedAnswerIds().has(itemId)
+      || (displayMode() === "default" && answerItemId() === itemId));
 
   const preservePosition = (apply: () => void, preserveGroupOffset = true) => {
     const scrollTop = Math.max(0, transcriptElement?.scrollTop ?? 0);
