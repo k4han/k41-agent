@@ -9,11 +9,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 
-from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionRule
+from agent.modules.tools.builtin.file.models import CodingError, InvocationContext, PermissionRule
 from agent.modules.tools.permissions import Permissions, pending_permission_requests, permission_request_event
 from agent.modules.tools.permissions.models import PermissionResume
 from agent.modules.tools.permissions.risk import RiskLevel
-from agent.modules.tools.coding.storage import OutputStore, digest
+from agent.modules.tools.builtin.file.storage import OutputStore, digest
 
 
 @pytest.mark.asyncio
@@ -206,7 +206,7 @@ def test_global_coding_keys_are_runtime_database_settings():
 
 
 def test_incomplete_valid_json_journal_is_an_unknown_outcome(tmp_path):
-    from agent.modules.tools.coding.models import CodingError
+    from agent.modules.tools.builtin.file.models import CodingError
     storage = OutputStore(tmp_path / "outputs")
     context = InvocationContext("default", str(tmp_path), "thread", tool_call_id="call")
     storage.journal_path(context).write_text("{}", encoding="utf-8")

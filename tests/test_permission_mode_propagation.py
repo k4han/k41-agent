@@ -9,7 +9,7 @@ from agent.delivery.http.api.schemas import ChatRequest, EditChatRequest
 from agent.delivery.http.api.router import _request_to_run_params
 from agent.modules.agent_runtime.runner import build_run_params, resolve_approval_supported
 from agent.modules.agents.models import AgentConfig
-from agent.modules.tools.coding.adapter import invocation_context
+from agent.modules.tools.builtin.file.adapter import invocation_context
 from agent.modules.tools.permissions import evaluate
 from agent.modules.workflows.graphs.router import _build_target_context
 from agent.modules.workflows.run_config import make_context

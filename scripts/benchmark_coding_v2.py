@@ -48,9 +48,9 @@ def command_for(source: str) -> str:
 
 async def measure(args, directory: Path) -> dict:
     from agent.bootstrap.container import create_test_container
-    from agent.modules.tools.coding.files import read_page
-    from agent.modules.tools.coding.models import InvocationContext
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.files import read_page
+    from agent.modules.tools.builtin.file.models import InvocationContext
+    from agent.modules.tools.builtin.file.service import CodingService
     from agent.modules.workspaces import workspace_ref_from_local_path
 
     old_shell = legacy_module(args.baseline_ref, "agent/modules/tools/builtin/shell/run_bash_tool.py")

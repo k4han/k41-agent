@@ -13,8 +13,8 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolRuntime
 from langgraph.types import Command, interrupt
 
-from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionRule
-from agent.modules.tools.coding.storage import OutputStore
+from agent.modules.tools.builtin.file.models import CodingError, InvocationContext, PermissionRule
+from agent.modules.tools.builtin.file.storage import OutputStore
 from agent.modules.tools.decorators import register_tool
 from agent.modules.tools.domain import ToolCategory
 from agent.modules.tools.permissions import Permissions, evaluate, authorize_tool
@@ -118,7 +118,7 @@ def test_approval_unavailable_and_full_access_always_confirm(tmp_path):
 
 
 def test_exact_grants_survive_modes_but_cannot_override_a_deny(tmp_path):
-    from agent.modules.tools.coding.storage import atomic_json
+    from agent.modules.tools.builtin.file.storage import atomic_json
     permissions = Permissions(OutputStore(tmp_path))
     context = InvocationContext("agent", str(tmp_path), "thread", permission_mode="ask")
     key = permissions.grant_key(context, "edit", "file", {})

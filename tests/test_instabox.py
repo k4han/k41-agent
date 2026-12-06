@@ -533,8 +533,8 @@ def test_computer_tools_must_run_one_per_machine_per_turn():
 
 
 def test_restore_always_requires_user_approval(tmp_path):
-    from agent.modules.tools.coding.contracts import CodingError, InvocationContext
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.file.contracts import CodingError, InvocationContext
+    from agent.modules.tools.builtin.file.models import PermissionRule
     from agent.modules.tools.permissions import Permissions
 
     permissions = Permissions(SimpleNamespace(owner_dir=lambda context: tmp_path))

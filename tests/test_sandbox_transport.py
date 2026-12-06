@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.modules.tools.coding.models import CodingError
-from agent.modules.tools.coding.remote import BOOTSTRAP, SandboxClient, WORKER_CHECK_INTERVAL_SECONDS
-from agent.modules.tools.coding.remote_worker import MAX_INLINE_RESPONSE_BYTES, rpc_output
+from agent.modules.tools.builtin.file.models import CodingError
+from agent.modules.tools.builtin.file.remote import BOOTSTRAP, SandboxClient, WORKER_CHECK_INTERVAL_SECONDS
+from agent.modules.tools.builtin.file.remote_worker import MAX_INLINE_RESPONSE_BYTES, rpc_output
 from agent.modules.workspaces import CommandResult
 
 
@@ -29,7 +29,7 @@ def transport(tmp_path, monkeypatch):
         responses.append(request)
         return {"result": request.get("values", {}), "worker_duration_seconds": 0.001}
 
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", dispatch)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", dispatch)
 
     class Backend:
         root = str(tmp_path)
@@ -114,7 +114,7 @@ async def test_secret_request_never_appears_in_transport_command_and_is_unlinked
         return {"result": "executed"}
 
     monkeypatch.setattr(client.backend, "execute_coding_command", capture)
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", dispatch)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", dispatch)
     assert await client.call({"operation": "execute", "name": "bash", "execution_secrets": {"TOKEN": "transport-private-token"}}) == "executed"
     assert len(commands) == 2 and not list(runtime.iterdir())
 
@@ -193,7 +193,7 @@ async def test_private_upload_errors_cannot_expose_request_values(transport, mon
 @pytest.mark.parametrize("code", ["execution_error", "invalid_input", "permission_denied", "runtime_unavailable"])
 @pytest.mark.parametrize("spilled", [False, True])
 async def test_secret_execution_preserves_structured_worker_errors(transport, monkeypatch, code, spilled):
-    from agent.modules.tools.coding.remote_worker import failure
+    from agent.modules.tools.builtin.file.remote_worker import failure
 
     client, calls, _, runtime = transport
     await client.ensure_started()
@@ -203,7 +203,7 @@ async def test_secret_execution_preserves_structured_worker_errors(transport, mo
         details["diagnostic"] = "x" * MAX_INLINE_RESPONSE_BYTES
     message = "Cannot spawn the requested process."
     response = {"error": failure(CodingError(code, message, **details)).to_dict()}
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", lambda *args: response)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", lambda *args: response)
     with pytest.raises(CodingError) as caught:
         await client.call({"operation": "execute", "execution_secrets": {"TOKEN": "private"}})
     assert caught.value.code == code
@@ -240,7 +240,7 @@ async def test_large_request_and_response_spill_without_reexecution(transport):
 @pytest.mark.asyncio
 async def test_large_request_small_response_needs_no_download_or_cleanup(transport, monkeypatch):
     client, calls, _, runtime = transport
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", lambda *args: {"result": "written"})
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", lambda *args: {"result": "written"})
     await client.ensure_started()
     calls.clear()
     assert await client.call({"operation": "execute", "values": {"content": "x" * 100000}}) == "written"
@@ -284,11 +284,11 @@ async def test_cleanup_failure_does_not_hide_success(transport, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_missing_worker_invalidates_health_without_replaying(transport, monkeypatch):
-    from agent.modules.tools.coding.remote_worker import failure
+    from agent.modules.tools.builtin.file.remote_worker import failure
     client, calls, _, _ = transport
     await client.ensure_started()
     calls.clear()
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", lambda *args: {
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", lambda *args: {
         "error": failure(CodingError("runtime_unavailable", "No request was sent.")).to_dict()
     })
     with pytest.raises(CodingError) as caught:
@@ -304,7 +304,7 @@ def test_rpc_output_bounds_stdout_and_removes_uploaded_requests(tmp_path, monkey
     response_path = tmp_path / "response"
     request_path.write_text('{"operation": "execute"}')
     response = {"result": "\u03bb" * MAX_INLINE_RESPONSE_BYTES}
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.rpc_request", lambda *args: response)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.rpc_request", lambda *args: response)
     rpc_output(tmp_path, str(request_path), response_path, "")
     output = capsys.readouterr().out
     assert len(output) < MAX_INLINE_RESPONSE_BYTES
@@ -315,7 +315,7 @@ def test_rpc_output_bounds_stdout_and_removes_uploaded_requests(tmp_path, monkey
 
 @pytest.mark.parametrize("disconnected", [False, True])
 def test_socket_protocol_authenticates_and_receives_partial_frames(tmp_path, monkeypatch, disconnected):
-    from agent.modules.tools.coding.remote_worker import rpc_request
+    from agent.modules.tools.builtin.file.remote_worker import rpc_request
     (tmp_path / "token").write_text("private-token")
     response = json.dumps({"result": "complete"}).encode()
     chunks = bytearray(len(response).to_bytes(8, "big") + response)
@@ -344,8 +344,8 @@ def test_socket_protocol_authenticates_and_receives_partial_frames(tmp_path, mon
             del chunks[:len(data)]
             return data
 
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.socket.socket", lambda *args: Connection())
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.socket.AF_UNIX", 1, raising=False)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.socket.socket", lambda *args: Connection())
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.socket.AF_UNIX", 1, raising=False)
     if disconnected:
         with pytest.raises(ConnectionError, match="outcome must be inspected"):
             rpc_request(tmp_path, {"operation": "execute"})
@@ -359,7 +359,7 @@ def test_socket_protocol_authenticates_and_receives_partial_frames(tmp_path, mon
 @pytest.mark.asyncio
 async def test_worker_server_dispatch_and_timings_over_real_socket(tmp_path, monkeypatch):
     """Use a loopback adapter so the Unix RPC framing also runs on Windows."""
-    from agent.modules.tools.coding import remote_worker
+    from agent.modules.tools.builtin.file import remote_worker
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     (runtime / "token").write_text("private-token")

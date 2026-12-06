@@ -183,7 +183,7 @@ def test_approved_overlay_rechecks_sandbox_before_any_write(tmp_path):
 
 
 def test_monitor_and_snapshot_import_from_the_shipped_bundle_without_application_dependencies(tmp_path):
-    from agent.modules.tools.coding.remote import build_runtime_bundle
+    from agent.modules.tools.builtin.file.remote import build_runtime_bundle
     bundle = tmp_path / "runtime.zip"
     bundle.write_bytes(build_runtime_bundle())
     root = tmp_path / "workspace"

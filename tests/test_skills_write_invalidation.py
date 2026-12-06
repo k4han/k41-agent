@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from agent.modules.tools.coding.adapter import make_coding_tool
+from agent.modules.tools.builtin.file.adapter import make_coding_tool
 
 import agent.modules.skills as skills_module
 from agent.shared.infrastructure.revisions import SKILLS_REVISION, get_revision

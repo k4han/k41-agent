@@ -17,8 +17,8 @@ from agent.modules.conversations import get_conversation_thread, upsert_conversa
 from agent.modules.conversations.migrations import migrate_conversation_ids
 from agent.modules.conversations.service import create_thread_id
 from agent.modules.tools.builtin.schedule.schedule import _parse_runtime_thread_id
-from agent.modules.tools.coding.contracts import InvocationContext
-from agent.modules.tools.coding.storage import conversation_key, output_relative_path
+from agent.modules.tools.builtin.file.contracts import InvocationContext
+from agent.modules.tools.builtin.file.storage import conversation_key, output_relative_path
 from agent.modules.tools.runtime import thread_storage
 from agent.modules.usage import UsageEventInput, get_usage_service
 from agent.modules.usage.service import load_usage_context

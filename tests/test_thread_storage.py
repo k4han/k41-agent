@@ -2,7 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent.modules.tools.coding.adapter import make_coding_tool
+from agent.modules.tools.builtin.file.adapter import make_coding_tool
 
 import agent.modules.tools.runtime.thread_storage as thread_storage
 

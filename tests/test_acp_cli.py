@@ -367,7 +367,7 @@ async def test_status_observes_external_sign_in_on_refresh(tmp_path, monkeypatch
 @pytest.mark.parametrize("native_tools", [[], ["view_file"], None], ids=["none", "selected", "all"])
 async def test_live_cli_uses_card_prompt_native_selection_and_bridge(tmp_path, monkeypatch, native_tools, live_cli_data_directory):
     """Catch AGY silently falling back to its default agent when a profile is not found."""
-    from agent.modules.tools.coding.models import InvocationContext
+    from agent.modules.tools.builtin.file.models import InvocationContext
 
     monkeypatch.setenv("K41_AGENT_HOME", str(tmp_path / "k41"))
 

@@ -12,7 +12,7 @@ import pytest
 from agent.modules.skills.package_io import WorkspacePackageIO
 from agent.modules.skills.packages import SkillPackages
 from agent.modules.skills.repository import FilesystemSkillRepository
-from agent.modules.tools.coding.storage import conversation_key
+from agent.modules.tools.builtin.file.storage import conversation_key
 from agent.modules.workspaces import get_workspace_file_io, WorkspaceRef
 
 

@@ -5,7 +5,7 @@ from typing import Annotated, Any, get_args, get_origin, get_type_hints
 import pytest
 from langgraph.prebuilt import ToolRuntime
 
-from agent.modules.tools.builtin.coding_tools import list_dir
+from agent.modules.tools.builtin.file.tools import list_dir
 from agent.modules.tools import get_default_tools
 from agent.modules.workflows.run_config import make_context
 

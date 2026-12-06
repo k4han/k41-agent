@@ -19,9 +19,9 @@ from agent.modules.projects.workspaces import ProjectWorkspaceService, register_
 from agent.modules.skills import get_effective_skills_catalog_xml, get_effective_skill_content_xml, get_skill_packages
 from agent.modules.skills.context import active_context
 from agent.modules.skills.repository import FilesystemSkillRepository
-from agent.modules.tools.coding.adapter import targeted_context
-from agent.modules.tools.coding.models import CodingError
-from agent.modules.tools.coding.service import get_coding_service
+from agent.modules.tools.builtin.file.adapter import targeted_context
+from agent.modules.tools.builtin.file.models import CodingError
+from agent.modules.tools.builtin.file.service import get_coding_service
 from agent.modules.workspaces import WorkspaceRef
 from agent.modules.workspaces.repository import ThreadWorkspaceRepository
 from agent.shared.infrastructure.db.session import get_async_session

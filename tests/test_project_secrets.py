@@ -26,10 +26,10 @@ from agent.modules.projects.workspaces import ProjectWorkspaceError, ProjectWork
 from agent.modules.agent_runtime.models import BackgroundTaskRecord
 from agent.modules.conversations.models import ConversationThread
 from agent.modules.github.models import GitHubRepositoryBinding, GitHubWorkspaceConnection
-from agent.modules.tools.coding.contracts import CodingError, InvocationContext
-from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
-from agent.modules.tools.coding.remote_worker import SandboxWorker, permission_identity
-from agent.modules.tools.coding.storage import OutputStore
+from agent.modules.tools.builtin.file.contracts import CodingError, InvocationContext
+from agent.modules.tools.builtin.file.processes import ProcessManager, resolve_shell
+from agent.modules.tools.builtin.file.remote_worker import SandboxWorker, permission_identity
+from agent.modules.tools.builtin.file.storage import OutputStore
 from agent.modules.tools.runtime.secret_policy import validate_secret_name
 from agent.modules.tools.runtime.secret_redaction import SecretRedactor
 from agent.modules.workspaces import WorkspaceRef, bind_workspace_ref
@@ -281,7 +281,7 @@ async def test_chat_shell_uses_only_the_github_connection_from_workspace_selecti
     from agent.delivery.http.api.schemas import ChatRequest
     from agent.delivery.http.dashboard.routes.workspace import WorkspaceResolveBody, resolve_dashboard_workspace
     from agent.modules.github import repository as github_repository, service as github_module
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
     from agent.modules.workspaces import repository as thread_repository
 
     (connected, folder), maker, _, _ = secret_projects
@@ -353,7 +353,7 @@ async def test_chat_shell_uses_only_the_github_connection_from_workspace_selecti
 
 @pytest.mark.asyncio
 async def test_local_chat_gh_uses_server_cli_credentials(secret_projects, isolated_container, tmp_path, monkeypatch):
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
 
     (context, _), maker, _, _ = secret_projects
     background = replace(context, thread_id="background-task")
@@ -417,7 +417,7 @@ async def test_repository_task_credential_is_scoped_to_the_active_shell_thread(
 
     from agent.modules.agent_runtime.background_tasks import TaskStatus
     from agent.modules.github import repository as github_repository, service as github_module
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
 
     (active, other), maker, _, _ = secret_projects
     monkeypatch.setattr(github_repository, "get_async_session", catalog.get_async_session)
@@ -605,9 +605,9 @@ async def test_skill_collision_fails_before_start(tmp_path):
 
 @pytest.mark.asyncio
 async def test_coding_service_resolves_secrets_for_project_and_child_tasks(secret_projects, tmp_path, isolated_container):
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import ToolDefinition
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import ToolDefinition
+    from agent.modules.tools.builtin.file.service import CodingService
     context = secret_projects[0][0]
     maker = secret_projects[1]
     async with maker() as session:
@@ -656,9 +656,9 @@ async def test_management_requires_admin_authentication():
 @pytest.mark.asyncio
 async def test_denied_command_never_resolves_credentials(tmp_path, isolated_container, monkeypatch):
     from unittest.mock import AsyncMock
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import PermissionRule, ToolDefinition
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import PermissionRule, ToolDefinition
+    from agent.modules.tools.builtin.file.service import CodingService
     service = CodingService(tmp_path / "output")
     isolated_container._coding_service = service
     isolated_container._tool_runtime = service.runtime

@@ -98,10 +98,10 @@ def computer(isolated_container):
 @pytest.fixture
 def tools(computer, tmp_path, monkeypatch):
     """The tool module aimed at the fake desktop, with a local main workspace and permissive rules."""
-    from agent.modules.tools.builtin import computer as module
-    from agent.modules.tools.coding.models import InvocationContext
+    from agent.modules.tools.builtin.computer import tools as module
+    from agent.modules.tools.builtin.file.models import InvocationContext
     from agent.modules.tools.permissions import Permissions
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.storage import OutputStore
     from agent.modules.tools.runtime.targets import ExecutionTarget
 
     workspace = tmp_path / "workspace"
@@ -137,7 +137,7 @@ def runtime(workspace: Path, call_id: str = "call-1"):
 
 
 def allow(tools, *actions):
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.file.models import PermissionRule
 
     tools.rules.extend(PermissionRule(action=action, effect="allow") for action in actions)
 
@@ -380,7 +380,7 @@ async def test_human_control_refuses_agent_input(tools, computer):
 
 @pytest.mark.asyncio
 async def test_open_url_rules_match_the_url(tools, computer):
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.file.models import PermissionRule
 
     tools.rules.append(PermissionRule(action="computer_open_url", resource="https://github.com/*", effect="allow"))
     await tools._computer_action(runtime(tools.workspace), [{"action": "open_url", "url": "https://github.com/k41"}])
@@ -407,9 +407,9 @@ async def test_secrets_are_typed_on_the_server_and_never_returned(tools, compute
 def test_conversation_grants_ignore_coordinates(tmp_path, monkeypatch):
     import langgraph.types
 
-    from agent.modules.tools.coding.models import InvocationContext
+    from agent.modules.tools.builtin.file.models import InvocationContext
     from agent.modules.tools.permissions import Permissions
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.storage import OutputStore
 
     asked = []
 

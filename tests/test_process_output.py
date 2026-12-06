@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.modules.tools.coding.contracts import InvocationContext
-from agent.modules.tools.coding.processes import ProcessJob, ProcessManager
-from agent.modules.tools.coding.storage import OutputStore
+from agent.modules.tools.builtin.file.contracts import InvocationContext
+from agent.modules.tools.builtin.file.processes import ProcessJob, ProcessManager
+from agent.modules.tools.builtin.file.storage import OutputStore
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ async def test_terminal_chrome_is_cleaned_without_changing_retained_source(outpu
 @pytest.mark.asyncio
 async def test_paging_preserves_unicode_crlf_and_escape_boundaries(output_job, monkeypatch):
     manager, job = output_job
-    monkeypatch.setattr("agent.modules.tools.coding.processes.MAX_MODEL_BYTES", 1060)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.processes.MAX_MODEL_BYTES", 1060)
     source = "a" * 34 + "\x1b[32m" + "\U0001f600" * 6 + "\x1b[0m\r\n" + "b" * 35 + "\r\nend"
     job.append(source)
     assert job.path is not None and job.path.read_bytes() == source.encode()

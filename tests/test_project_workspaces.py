@@ -530,9 +530,9 @@ async def test_lazy_first_coding_tool_restores_pinned_skill_cache_before_prepara
     from agent.modules.skills.package_io import WorkspacePackageIO
     from agent.modules.skills.package_worker import DEFAULT_LIMITS, pack_directory, run_operation
     from agent.modules.skills.sources import workspace_key
-    from agent.modules.tools.coding.adapter import SCHEMAS, prepare_tool_batch
-    from agent.modules.tools.coding.models import ToolDefinition
-    from agent.modules.tools.coding.service import get_coding_service
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS, prepare_tool_batch
+    from agent.modules.tools.builtin.file.models import ToolDefinition
+    from agent.modules.tools.builtin.file.service import get_coding_service
     import agent.modules.workspaces as workspaces
 
     service, project, root, maker = project_service
@@ -618,9 +618,9 @@ async def test_provision_confirmation_refuses_disabled_backend(project_service, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["read", "write"])
 async def test_batch_preparation_recovers_runtime_before_authorization(project_service, monkeypatch, tmp_path, name):
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import CodingInvocation, InvocationContext, ToolDefinition, ToolResult
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import CodingInvocation, InvocationContext, ToolDefinition, ToolResult
+    from agent.modules.tools.builtin.file.service import CodingService
     import agent.modules.workspaces as runtimes
 
     service, project, root, maker = project_service
@@ -733,9 +733,9 @@ async def test_migration_preserves_divergent_sources_until_explicit_selection(pr
 
 @pytest.mark.asyncio
 async def test_failed_save_never_reexecutes_completed_tool(project_service, monkeypatch, tmp_path):
-    from agent.modules.tools.coding.service import CodingService
-    from agent.modules.tools.coding.models import InvocationContext, PermissionRule, ToolDefinition
-    from agent.modules.tools.coding.schemas import WriteInput
+    from agent.modules.tools.builtin.file.service import CodingService
+    from agent.modules.tools.builtin.file.models import InvocationContext, PermissionRule, ToolDefinition
+    from agent.modules.tools.builtin.file.schemas import WriteInput
     service, project, root, maker = project_service
     binding = await service.ensure(project["id"])
     coding = CodingService(tmp_path / "coding")
@@ -772,8 +772,8 @@ async def test_failed_save_never_reexecutes_completed_tool(project_service, monk
 @pytest.mark.asyncio
 async def test_task_workspace_is_independent_and_receipts_survive_generation(project_service):
     from agent.modules.projects.workspaces import register_workspace
-    from agent.modules.tools.coding.contracts import InvocationContext
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.contracts import InvocationContext
+    from agent.modules.tools.builtin.file.storage import OutputStore
     service, project, root, maker = project_service
     shared = await service.ensure(project["id"])
     task_root = root.parent / "task"
@@ -844,7 +844,7 @@ async def test_explicit_workspace_overrides_thread_default_and_rejects_conflicti
 @pytest.mark.asyncio
 @pytest.mark.parametrize("registered", [False, True])
 async def test_thread_workspace_switch_updates_project_and_coding_context(project_service, monkeypatch, registered):
-    from agent.modules.tools.coding.contracts import InvocationContext
+    from agent.modules.tools.builtin.file.contracts import InvocationContext
     from agent.modules.workspaces import repository as mappings
     service, project, root, maker = project_service
     monkeypatch.setattr(mappings, "get_async_session", catalog.get_async_session)
@@ -1028,10 +1028,10 @@ async def test_added_project_is_saved_on_shutdown_without_periodic_start(project
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "modal"])
 async def test_running_process_has_one_watcher_across_output_reads(project_service, monkeypatch, tmp_path, backend):
-    from agent.modules.tools.coding.contracts import RuntimeResult
-    from agent.modules.tools.coding.engine import CodingEngine
-    from agent.modules.tools.coding.models import InvocationContext, ToolResult
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.contracts import RuntimeResult
+    from agent.modules.tools.builtin.file.engine import CodingEngine
+    from agent.modules.tools.builtin.file.models import InvocationContext, ToolResult
+    from agent.modules.tools.builtin.file.service import CodingService
 
     service, project, root, maker = project_service
     binding = await service.binding(project["id"])
@@ -1483,7 +1483,7 @@ async def switch_service(project_service, monkeypatch):
     from pathlib import PurePosixPath
     import agent.modules.workspaces as workspace_api
     from agent.modules.projects import snapshot_worker
-    from agent.modules.tools.coding.remote import RemoteCodingRuntime
+    from agent.modules.tools.builtin.file.remote import RemoteCodingRuntime
     service, project, root, maker = project_service
     await service.ensure(project["id"])
     service.runtime_root = root.parent / "managed-runtimes"
@@ -1759,9 +1759,9 @@ async def enable_manual_apply(fixture):
 
 @pytest.mark.asyncio
 async def test_thread_tool_receipt_survives_checkpoint_failure_without_replaying(switch_service, monkeypatch, tmp_path):
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import InvocationContext, ToolDefinition, ToolResult
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import InvocationContext, ToolDefinition, ToolResult
+    from agent.modules.tools.builtin.file.service import CodingService
     fixture, service = switch_service, switch_service.service
     ref = await fixture.create("daytona")
     ref.metadata["temp"] = True

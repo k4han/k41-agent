@@ -1727,9 +1727,9 @@ def test_local_workspace_backend_execute_uses_safe_workspace(
     backend = LocalWorkspaceBackend(workspace)
     captured = {}
 
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
     from agent.modules.tools.runtime import windows_job
-    import agent.modules.tools.coding.processes as processes_module
+    import agent.modules.tools.builtin.file.processes as processes_module
     service = CodingService(tmp_path / "outputs")
     isolated_container._coding_service = service
     isolated_container._tool_runtime = service.runtime

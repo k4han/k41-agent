@@ -12,7 +12,7 @@ def select_tool_calls(tools, calls, targets):
 
 
 async def prepare_tool_calls(planned, runtime, *, describe):
-    from agent.modules.tools.coding.adapter import prepare_coding_calls
+    from agent.modules.tools.builtin.file.adapter import prepare_coding_calls
 
     standard = []
     coding = []
@@ -29,7 +29,7 @@ def resolve_dispatched_calls(calls, tools, workspace=None, config=None, *, resto
     """Translate wrapper calls without making their targets directly callable."""
     if not any(call["name"] == "execute_tool" for call in calls):
         return calls, {}
-    from agent.modules.tools.builtin.discovery import ExecuteToolInput
+    from agent.modules.tools.builtin.discovery.tools import ExecuteToolInput
 
     selection = tools if isinstance(tools, RunTools) else ToolResolver().for_run(tools, workspace, config or {})
     direct = {item.name: item for item in selection.direct}

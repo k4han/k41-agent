@@ -50,7 +50,7 @@ class AgentToolCatalog:
         descriptor = self.descriptors[name]
         tool = materialize_tool(descriptor, self.tool_configs)
         if self.auxiliary_machines:
-            from agent.modules.tools.builtin.coding_tools import targeted_tool
+            from agent.modules.tools.builtin.file.tools import targeted_tool
 
             tool = targeted_tool(name) or tool
         return tool.model_copy()
@@ -117,7 +117,7 @@ class ToolResolver:
             result = [tool for tool in result if COMPUTER_TOOL_TAG not in tags(tool)]
         control_tools = {"ask_user", "request_plan_review", "plan_mode_respond", "write_todos"}
         if result and not any(tool.name == "read" for tool in result) and any(tool.name not in control_tools for tool in result):
-            from agent.modules.tools.coding.adapter import make_coding_tool
+            from agent.modules.tools.builtin.file.adapter import make_coding_tool
 
             result.append(make_coding_tool("read", retained_only=True, targeted=auxiliary_machines))
         return list({tool.name: tool for tool in result}.values())
@@ -135,7 +135,7 @@ class ToolResolver:
             direct = self.for_workspace(direct, workspace, catalog=catalog)
         deferred = {}
         if catalog is not None and DISCOVERY_TOOL_NAMES.issubset(tool.name for tool in direct):
-            from agent.modules.tools.builtin.discovery import bind_search_tools
+            from agent.modules.tools.builtin.discovery.tools import bind_search_tools
 
             deferred = catalog.deferred_for_run(workspace, config)
             direct = [bind_search_tools(catalog, deferred) if tool.name == "search_tools" else tool for tool in direct]
@@ -207,7 +207,7 @@ class ToolResolver:
             )
         selected = policy.allowed_tool_names
         if override_tool_names is not None:
-            from agent.modules.tools.coding.names import canonical_tool_names
+            from agent.modules.tools.builtin.file.names import canonical_tool_names
             override_set = frozenset(canonical_tool_names(list(override_tool_names)))
             selected = override_set if selected is None else selected & override_set
         discovery = selected is not None and DISCOVERY_TOOL_NAMES.issubset(selected)
@@ -237,7 +237,7 @@ class ToolResolver:
         )
         tools = [catalog.materialize(name) for name in catalog.descriptors if name in catalog.preloaded]
         if discovery:
-            from agent.modules.tools.builtin.discovery import bind_search_tools
+            from agent.modules.tools.builtin.discovery.tools import bind_search_tools
 
             tools = [bind_search_tools(catalog) if tool.name == "search_tools" else tool for tool in tools]
         return AgentTools(tools, catalog)

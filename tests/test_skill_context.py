@@ -163,9 +163,9 @@ async def test_explicit_load_and_uppercase_commands_activate_and_unload(setup):
 
 @pytest.mark.asyncio
 async def test_coding_read_can_access_activated_snapshot_and_enforces_thread_scope(setup, tmp_path):
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import InvocationContext, ToolDefinition
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import InvocationContext, ToolDefinition
+    from agent.modules.tools.builtin.file.service import CodingService
     service, options = setup
     loaded = await service.activate("demo", **{key: value for key, value in options.items() if key not in {"tools", "names"}})
     coding = CodingService(tmp_path / "output")

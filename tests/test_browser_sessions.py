@@ -23,7 +23,7 @@ from agent.modules.browser import service as browser_service
 from agent.modules.browser.service import ACTION_OBSERVE_FAILED, MAX_RUN_RESULT_BYTES, MIN_OPERATION_TIMEOUT_SECONDS, BrowserError, BrowserService, storage_namespace, storage_root
 from agent.modules.browser.snapshot import NO_CHANGES
 from agent.modules.projects.models import Project
-from agent.modules.tools.builtin.browser import BROWSER_TOOLS, browser_batch_error
+from agent.modules.tools.builtin.browser.tools import BROWSER_TOOLS, browser_batch_error
 from agent.modules.workspaces.models import ThreadWorkspace
 from agent.shared.infrastructure.db.engine import initialize_async_engine, close_async_engine
 
@@ -1013,7 +1013,7 @@ async def test_deletion_cleans_persisted_data_without_existing_service(browser):
 
 @pytest.mark.asyncio
 async def test_subagent_owner_allows_management_but_handoff_fails_without_interrupt(browser, monkeypatch):
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.tools.result import ToolError
 
     thread_id = "chat:sub:helper:1"
@@ -1050,7 +1050,7 @@ async def test_subagent_owner_allows_management_but_handoff_fails_without_interr
     ("_handoff", {"reason": "Please sign in"}),
 ])
 async def test_browser_tools_without_authenticated_owner_do_not_bind(browser, monkeypatch, name, arguments):
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.tools.result import ToolError, ToolErrorCode
 
     runtime = SimpleNamespace(context={}, config={"configurable": {"thread_id": "chat"}}, tool_call_id="call")
@@ -1435,7 +1435,7 @@ async def test_actions_do_not_read_the_page_without_snapshot_permission(browser,
 
 @pytest.mark.asyncio
 async def test_run_input_error_says_how_to_recover_from_passing_both():
-    from agent.modules.tools.builtin.browser import _run
+    from agent.modules.tools.builtin.browser.tools import _run
     from agent.modules.tools.result import ToolError
 
     with pytest.raises(ToolError, match="call again with code set to null"):
@@ -1667,7 +1667,7 @@ async def test_handoff_tool_observes_selected_tab_before_next_model_step(browser
     from langgraph.graph import MessagesState
     from langgraph.prebuilt import ToolNode
 
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.workflows.run_config import WorkflowContext
 
     authorized = []
@@ -1722,11 +1722,11 @@ async def test_handoff_tool_observes_selected_tab_before_next_model_step(browser
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effect", ["deny", "ask"])
 async def test_handoff_snapshot_respects_permissions_without_another_interrupt(browser, monkeypatch, tmp_path, effect):
-    from agent.modules.tools.builtin import browser as tools
-    from agent.modules.tools.coding.contracts import InvocationContext
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.browser import tools
+    from agent.modules.tools.builtin.file.contracts import InvocationContext
+    from agent.modules.tools.builtin.file.models import PermissionRule
     from agent.modules.tools.permissions import Permissions
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.storage import OutputStore
 
     context = InvocationContext(agent_name="test", workspace=str(tmp_path), thread_id="chat",
         permission_rules=(PermissionRule(action="browser_snapshot", resource="*", effect=effect),))
@@ -1962,7 +1962,7 @@ def test_batch_rejection_and_resume_schema():
 
 
 def test_batch_guard_uses_browser_registration(monkeypatch):
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
 
     async def extra():
         return "snapshot"
@@ -1979,7 +1979,7 @@ async def test_tool_node_injects_trusted_owner_and_keeps_model_images(browser, m
     from langchain_core.messages import AIMessage
     from langgraph.prebuilt import ToolNode
     from langgraph.runtime import Runtime
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.workflows.run_config import WorkflowContext
 
     authorized = []
@@ -2017,7 +2017,7 @@ async def test_tool_node_injects_trusted_owner_and_keeps_model_images(browser, m
 async def test_screenshot_writes_to_active_remote_workspace(browser, monkeypatch, backend):
     from unittest.mock import AsyncMock
 
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.workspaces import WorkspaceRef
 
     workspace = WorkspaceRef(backend=backend, locator="active-sandbox", label="Active sandbox",
@@ -2042,7 +2042,7 @@ async def test_screenshot_writes_to_active_remote_workspace(browser, monkeypatch
 async def test_screenshot_workspace_write_failure_is_explicit(browser, monkeypatch, tmp_path):
     from unittest.mock import AsyncMock
 
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.tools.result import ToolError, ToolErrorCode
 
     file_io = SimpleNamespace(write_bytes=AsyncMock(side_effect=OSError("disk full")))
@@ -2134,11 +2134,11 @@ async def test_handoff_consumes_old_permission_resume_without_releasing_control(
 
 
 def test_browser_permission_rules_are_enforced(tmp_path, monkeypatch):
-    from agent.modules.tools.builtin import browser as tools
-    from agent.modules.tools.coding.contracts import InvocationContext
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.browser import tools
+    from agent.modules.tools.builtin.file.contracts import InvocationContext
+    from agent.modules.tools.builtin.file.models import PermissionRule
     from agent.modules.tools.permissions import Permissions
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.storage import OutputStore
     from agent.modules.tools.result import ToolError
 
     context = InvocationContext(agent_name="test", workspace=str(tmp_path), thread_id="chat",
@@ -2152,7 +2152,7 @@ def test_browser_permission_rules_are_enforced(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_handoff_is_refused_in_scheduled_runs(browser, monkeypatch):
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
     from agent.modules.tools.result import ToolError
 
     runtime = SimpleNamespace(context={"browser_owner_id": "admin:1"}, tool_call_id="handoff", config={

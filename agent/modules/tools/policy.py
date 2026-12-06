@@ -57,7 +57,7 @@ class ToolPolicy:
         """Build a policy from an :class:`AgentConfig`-shaped object."""
         tools = getattr(config, "tools", None)
         if tools is not None:
-            from agent.modules.tools.coding.names import canonical_tool_names
+            from agent.modules.tools.builtin.file.names import canonical_tool_names
             tools = canonical_tool_names(list(tools))
         sub_agents = getattr(config, "sub_agents", None)
         if tools is not None and sub_agents:
@@ -143,13 +143,13 @@ def computer_tool_names() -> frozenset[str]:
 
 
 def is_browser_tool(name: str) -> bool:
-    from agent.modules.tools.builtin.browser import BROWSER_TOOLS
+    from agent.modules.tools.builtin.browser.tools import BROWSER_TOOLS
 
     return name in BROWSER_TOOLS
 
 
 def browser_batch_error(calls: Sequence[Mapping[str, object]]) -> str | None:
-    from agent.modules.tools.builtin.browser import BROWSER_TOOLS
+    from agent.modules.tools.builtin.browser.tools import BROWSER_TOOLS
 
     selected = [call for call in calls if call.get("name") in BROWSER_TOOLS]
     if len(selected) > 1 or (any(call.get("name") == "browser_handoff" for call in selected) and len(calls) > 1):

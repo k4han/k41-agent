@@ -7,7 +7,7 @@ import pytest
 
 from agent.modules.prompt_variables.environment import get_execution_environment
 from agent.modules.prompt_variables.service import get_runtime_prompt_variable_values
-from agent.modules.tools.coding.remote_worker import SandboxWorker
+from agent.modules.tools.builtin.file.remote_worker import SandboxWorker
 from agent.modules.workflows.prompt_builders import build_llm_system_prompt
 from agent.modules.workspaces import WorkspaceRef
 
@@ -33,7 +33,7 @@ def sandbox_environment(request, monkeypatch):
     )
     remote = SimpleNamespace(client=AsyncMock(return_value=client))
     service = SimpleNamespace(shell="powershell.exe", remote=remote)
-    monkeypatch.setattr("agent.modules.tools.coding.service.get_coding_service", lambda: service)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.service.get_coding_service", lambda: service)
     monkeypatch.setattr(
         "agent.modules.prompt_variables.service.get_prompt_variable_values",
         AsyncMock(return_value={"common_rules": "Follow project conventions."}),
@@ -126,7 +126,7 @@ async def test_system_variables_resolve_without_persistence(sandbox_environment,
 @pytest.mark.asyncio
 async def test_local_variables_use_configured_coding_shell(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "agent.modules.tools.coding.service.get_coding_service",
+        "agent.modules.tools.builtin.file.service.get_coding_service",
         lambda: SimpleNamespace(shell="custom-shell"),
     )
     monkeypatch.setattr(
@@ -147,7 +147,7 @@ async def test_local_variables_use_configured_coding_shell(tmp_path, monkeypatch
 async def test_worker_reports_its_own_environment(monkeypatch, package_export):
     if not package_export:
         monkeypatch.delattr("agent.modules.prompt_variables.get_execution_environment")
-    monkeypatch.setattr("agent.modules.tools.coding.remote_worker.resolve_shell", lambda: "/bin/sh")
+    monkeypatch.setattr("agent.modules.tools.builtin.file.remote_worker.resolve_shell", lambda: "/bin/sh")
     worker = object.__new__(SandboxWorker)
     response = await worker.dispatch({"operation": "environment"})
     assert response == get_execution_environment("/bin/sh")

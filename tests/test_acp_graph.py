@@ -28,7 +28,7 @@ from agent.modules.agents.parser import parse_agent_markdown_content, serialize_
 from agent.modules.browser.models import BrowserArtifact, BrowserBinding, BrowserInvocation, BrowserProfile, BrowserProjectProfile
 from agent.modules.workspaces.models import ThreadWorkspace
 from agent.modules.browser.service import BrowserService
-from agent.modules.tools.coding.models import PermissionResume
+from agent.modules.tools.builtin.file.models import PermissionResume
 from agent.modules.workflows import delete_workflow_thread_tree
 from agent.modules.workflows.graphs.acp_agent import TURN_LOST_NOTICE, CardToolProvider, compile_acp_agent_graph
 from agent.modules.workflows.prompt_builders import BROWSER_REPORTING_RULES

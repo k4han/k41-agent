@@ -22,10 +22,10 @@ from agent.modules.skills.package_io import WorkspacePackageIO
 from agent.modules.skills.package_worker import native_path, run_operation
 from agent.modules.skills.packages import SkillPackages
 from agent.modules.skills.repository import FilesystemSkillRepository
-from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionRule
+from agent.modules.tools.builtin.file.models import CodingError, InvocationContext, PermissionRule
 from agent.modules.tools.permissions import Permissions
-from agent.modules.tools.coding.processes import ProcessManager
-from agent.modules.tools.coding.storage import OutputStore, conversation_key
+from agent.modules.tools.builtin.file.processes import ProcessManager
+from agent.modules.tools.builtin.file.storage import OutputStore, conversation_key
 from agent.modules.workflows.nodes.tool import tool_node
 from agent.modules.workflows.run_config import WorkflowContext
 from agent.modules.workflows.state.base import BaseState
@@ -149,12 +149,12 @@ async def test_shared_resources_are_scoped_read_only_and_do_not_override_read_de
 @pytest.mark.parametrize("location", ["workspace", "external"])
 @pytest.mark.parametrize("tool_name", ["glob", "grep"])
 def test_parent_search_excludes_inactive_skill_resources(tmp_path, monkeypatch, engine, location, tool_name):
-    from agent.modules.tools.coding.files import FileService
+    from agent.modules.tools.builtin.file.files import FileService
 
     if engine == "ripgrep" and not shutil.which("rg"):
         pytest.skip("ripgrep is required")
     if engine == "python":
-        monkeypatch.setattr("agent.modules.tools.coding.files.shutil.which", lambda name: None)
+        monkeypatch.setattr("agent.modules.tools.builtin.file.files.shutil.which", lambda name: None)
     workspace = tmp_path / "workspace"
     parent = workspace / ".k41-agent" if location == "workspace" else tmp_path / "external"
     cache = parent / "s"
@@ -266,7 +266,7 @@ async def test_running_process_protects_shared_cache_until_it_stops(execution):
 @pytest.mark.parametrize("operation", ["write_text", "unlink"])
 @pytest.mark.parametrize("error_type", [PermissionError, OSError])
 async def test_process_runs_when_skill_lease_io_fails(tmp_path, monkeypatch, operation, error_type):
-    from agent.modules.tools.coding.processes import resolve_shell
+    from agent.modules.tools.builtin.file.processes import resolve_shell
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()

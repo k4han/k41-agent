@@ -226,9 +226,12 @@ class TestBuiltinToolSource:
 
     def test_load_is_idempotent_in_id_space(self) -> None:
         source = BuiltinToolSource()
-        first = {d.id for d in source.load()}
-        second = {d.id for d in source.load()}
-        assert first == second
+        first = source.load()
+        entries = {d.id: d.name for d in first}
+        assert len(entries) == len(set(entries.values())) == len(first)
+        for descriptors in (source.load(), source.reload()):
+            assert len(descriptors) == len(first)
+            assert {d.id: d.name for d in descriptors} == entries
 
 
 class TestPublicFacade:

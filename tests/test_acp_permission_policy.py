@@ -8,7 +8,7 @@ import pytest
 
 from agent.modules.acp.turns import AcpTurn
 from agent.modules.acp.tool_bridge import SessionTools, bridged_tool_name
-from agent.modules.tools.coding.models import InvocationContext, PermissionRule
+from agent.modules.tools.builtin.file.models import InvocationContext, PermissionRule
 from agent.modules.tools.permissions import Permissions
 from agent.modules.tools.permissions.risk import RiskLevel, acp_operations, classify_acp_tool_call
 from agent.modules.tools.runtime.storage import OutputStore

@@ -24,10 +24,10 @@ _EXPORT_GROUPS = {
         'AskUserFreeText', 'AskUserInput', 'AskUserOption', 'AskUserQuestion',
         '_validate_answer_payload', 'HumanResumePayload', 'UserQuestionAnswer',
     ),
-    "coding.adapter": (
+    "builtin.file.adapter": (
         'coding_message_for_model', 'prepare_tool_batch',
     ),
-    "coding.service": (
+    "builtin.file.service": (
         'clear_conversation_storage', 'stop_thread_processes',
     ),
     "permissions.batch": (
@@ -125,7 +125,7 @@ _EXPORTS = dict(_legacy_exports())
 
 
 def get_coding_service(*args, **kwargs):
-    from agent.modules.tools.coding import service
+    from agent.modules.tools.builtin.file import service
 
     return service.get_coding_service(*args, **kwargs)
 

@@ -311,7 +311,7 @@ async def test_llm_node_keeps_friendly_workspace_label_and_exposes_actual_sandbo
         call=AsyncMock(return_value=environment),
     )
     monkeypatch.setattr(
-        "agent.modules.tools.coding.service.get_coding_service",
+        "agent.modules.tools.builtin.file.service.get_coding_service",
         lambda: SimpleNamespace(remote=SimpleNamespace(client=AsyncMock(return_value=client))),
     )
 

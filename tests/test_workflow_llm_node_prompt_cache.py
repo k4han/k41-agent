@@ -405,7 +405,7 @@ async def test_fallback_resets_effort_without_relaxing_primary_validation(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_llm_node_sends_coding_receipt_without_ui_diff(cached_llm_node, legacy):
-    from agent.modules.tools.coding.models import ToolResult
+    from agent.modules.tools.builtin.file.models import ToolResult
 
     summary = "Changed source.txt: +1/-0; version=version-1"
     diff = "+submitted-content\n"

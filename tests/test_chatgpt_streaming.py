@@ -12,9 +12,9 @@ import pytest
 import pytest_asyncio
 
 from agent.modules.providers.chatgpt.chat_model import ChatGPTChatModel
-from agent.modules.tools.coding.adapter import make_coding_tool, prepare_tool_batch
-from agent.modules.tools.coding.models import InvocationContext
-from agent.modules.tools.coding.service import CodingService
+from agent.modules.tools.builtin.file.adapter import make_coding_tool, prepare_tool_batch
+from agent.modules.tools.builtin.file.models import InvocationContext
+from agent.modules.tools.builtin.file.service import CodingService
 
 
 def tool_events(layout, *, terminal="completed", path="README.md"):

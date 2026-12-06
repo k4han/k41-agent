@@ -10,9 +10,9 @@ from langgraph.errors import GraphInterrupt
 from pydantic import ValidationError
 
 from agent.modules.tools import ToolCategory, ToolDescriptor, ToolError, ToolErrorCode, ToolPolicy, ToolResolver, ToolSource
-from agent.modules.tools.coding.adapter import SCHEMAS, make_coding_tool, prepare_tool_batch
-from agent.modules.tools.coding.models import CodingInvocation, InvocationContext, PermissionRule, ToolDefinition, ToolResult
-from agent.modules.tools.coding.service import CodingService
+from agent.modules.tools.builtin.file.adapter import SCHEMAS, make_coding_tool, prepare_tool_batch
+from agent.modules.tools.builtin.file.models import CodingInvocation, InvocationContext, PermissionRule, ToolDefinition, ToolResult
+from agent.modules.tools.builtin.file.service import CodingService
 from agent.modules.tools.middleware import apply_default_middleware
 from agent.modules.tools.registry import ToolRegistry
 from agent.modules.tools.registry_service import ToolRegistryService, ensure_mcp_loaded, reload_mcp_descriptors
@@ -362,7 +362,7 @@ async def test_batch_replay_uses_the_same_validated_arguments_as_native_tools(
         return ToolResult(content="done")
 
     monkeypatch.setattr(service, "execute", execute)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.adapter.get_coding_service", lambda: service)
     monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     call = {"type": "tool_call", "name": name, "id": context.tool_call_id, "args": args}
     native_call = {**call, "args": {**args, "runtime": runtime}}
@@ -389,7 +389,7 @@ async def test_read_path_works_in_batches_and_native_calls(tmp_path, monkeypatch
     target.parent.mkdir(parents=True)
     target.write_text("tool read probe\n", encoding="utf-8")
     coding_tool = make_coding_tool("read")
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.adapter.get_coding_service", lambda: service)
     monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
     args = {"path": ".k41-agent/scratchpad/tool-test.md"}
     call = {"type": "tool_call", "name": "read", "id": context.tool_call_id, "args": args}
@@ -429,7 +429,7 @@ async def test_file_tools_reject_non_schema_fields_before_execution(
     context = InvocationContext("default", str(tmp_path), "thread", tool_call_id="invalid-call")
     runtime = SimpleNamespace(context={}, state={}, config={}, tool_call_id=context.tool_call_id)
     coding_tool = make_coding_tool(name)
-    monkeypatch.setattr("agent.modules.tools.coding.adapter.get_coding_service", lambda: service)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.adapter.get_coding_service", lambda: service)
     monkeypatch.setattr("agent.modules.tools.runtime.invocation.invocation_context", lambda runtime: context)
 
     async def unexpected_execution(*args):

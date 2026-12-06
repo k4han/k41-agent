@@ -62,7 +62,7 @@ def runtime_for(thread_id: str, workspace: WorkspaceRef | None = None):
 
 @pytest.fixture
 def tools(monkeypatch):
-    from agent.modules.tools.builtin import instabox as module
+    from agent.modules.tools.builtin.instabox import tools as module
 
     monkeypatch.setattr(module, "_authorize", lambda *args, **kwargs: None)
     return module
@@ -181,7 +181,7 @@ async def test_machine_tools_are_scoped_to_the_conversation(instabox, fake, tool
 
 @pytest.mark.asyncio
 async def test_stop_and_delete_drop_cached_runtimes(instabox, fake, tools, database, tmp_path):
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
     from agent.modules.workspaces import find_thread_resource
 
     runtime = runtime_for("t1")
@@ -218,7 +218,7 @@ async def test_snapshots_are_scoped_to_the_conversation(instabox, fake, tools):
 
 @pytest.mark.asyncio
 async def test_public_ports_ask_separately(instabox, fake, monkeypatch):
-    from agent.modules.tools.builtin import instabox as module
+    from agent.modules.tools.builtin.instabox import tools as module
 
     checked = []
     monkeypatch.setattr(module, "_authorize", lambda runtime, name, resource, values: checked.append(name))
@@ -231,7 +231,7 @@ async def test_public_ports_ask_separately(instabox, fake, monkeypatch):
 
 
 def test_new_actions_ask_by_default(tmp_path):
-    from agent.modules.tools.coding.contracts import CodingError, InvocationContext
+    from agent.modules.tools.builtin.file.contracts import CodingError, InvocationContext
     from agent.modules.tools.permissions import Permissions
 
     permissions = Permissions(SimpleNamespace(owner_dir=lambda context: tmp_path))
@@ -247,10 +247,10 @@ def test_new_actions_ask_by_default(tmp_path):
 
 @pytest.mark.asyncio
 async def test_auxiliary_invocation_skips_main_workspace_logic(tmp_path, isolated_container, monkeypatch):
-    from agent.modules.tools.coding.adapter import SCHEMAS
-    from agent.modules.tools.coding.models import InvocationContext, ToolDefinition
-    from agent.modules.tools.coding.remote_worker import SandboxWorker
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.adapter import SCHEMAS
+    from agent.modules.tools.builtin.file.models import InvocationContext, ToolDefinition
+    from agent.modules.tools.builtin.file.remote_worker import SandboxWorker
+    from agent.modules.tools.builtin.file.service import CodingService
 
     workspace = tmp_path / "auxiliary-machine"
     workspace.mkdir()
@@ -292,8 +292,8 @@ async def test_auxiliary_invocation_skips_main_workspace_logic(tmp_path, isolate
 
 
 def test_apply_target_clears_project_and_skill_state():
-    from agent.modules.tools.coding.adapter import apply_target
-    from agent.modules.tools.coding.models import InvocationContext
+    from agent.modules.tools.builtin.file.adapter import apply_target
+    from agent.modules.tools.builtin.file.models import InvocationContext
     from agent.modules.tools.runtime.targets import ExecutionTarget
 
     context = InvocationContext("a", "/main", "t", backend="daytona", locator="s1", project_id=3,
@@ -307,7 +307,7 @@ def test_apply_target_clears_project_and_skill_state():
 
 
 def test_targeted_schema_keeps_journal_schema():
-    from agent.modules.tools.builtin.coding_tools import bash, targeted_tool
+    from agent.modules.tools.builtin.file.tools import bash, targeted_tool
 
     targeted = targeted_tool("bash")
     assert "target" in targeted.tool_call_schema.model_json_schema()["properties"]
@@ -318,14 +318,14 @@ def test_targeted_schema_keeps_journal_schema():
 
 @pytest.mark.asyncio
 async def test_batch_preparation_routes_target_to_the_machine(database, monkeypatch):
-    from agent.modules.tools.builtin.coding_tools import read, targeted_tool
-    from agent.modules.tools.coding import adapter
+    from agent.modules.tools.builtin.file.tools import read, targeted_tool
+    from agent.modules.tools.builtin.file import adapter
     from agent.modules.workspaces import activate_thread_machine, reserve_thread_machine
 
     await activate_thread_machine(await reserve_thread_machine("t1", "instabox", limit=2, root=ROOT), "m_1", root=ROOT)
     captured = []
 
-    from agent.modules.tools.coding.service import CodingService
+    from agent.modules.tools.builtin.file.service import CodingService
 
     class Service:
         failure = staticmethod(CodingService.failure)
@@ -370,7 +370,7 @@ def test_resolver_adds_target_only_with_auxiliary_machine_tools(isolated_contain
 @pytest.mark.asyncio
 async def test_fallback_reader_targets_auxiliary_outputs_without_allowing_other_files(database, tmp_path, monkeypatch):
     from agent.modules.tools import get_coding_service
-    from agent.modules.tools.coding.models import ToolResult
+    from agent.modules.tools.builtin.file.models import ToolResult
     from agent.modules.tools.resolver import ToolResolver
     from agent.modules.workspaces import record_thread_resource
 
@@ -402,7 +402,7 @@ async def test_fallback_reader_targets_auxiliary_outputs_without_allowing_other_
 
 
 def test_legacy_desktop_tool_names_map_to_computer_tools():
-    from agent.modules.tools.coding.names import canonical_tool_names
+    from agent.modules.tools.builtin.file.names import canonical_tool_names
 
     assert canonical_tool_names(["instabox_desktop_click", "instabox_desktop_type", "instabox_desktop_screenshot"]) == [
         "computer_action", "computer_screenshot"]
@@ -410,7 +410,7 @@ def test_legacy_desktop_tool_names_map_to_computer_tools():
 
 @pytest.mark.asyncio
 async def test_computer_action_validates_fields_per_action(isolated_container):
-    from agent.modules.tools.builtin.computer import _computer_action
+    from agent.modules.tools.builtin.computer.tools import _computer_action
 
     runtime = runtime_for("t1")
     with pytest.raises(ToolError, match="Step 1: Action click requires: x, y"):
@@ -425,7 +425,7 @@ async def test_computer_action_validates_fields_per_action(isolated_container):
 
 @pytest.mark.asyncio
 async def test_computer_tools_refuse_backends_without_desktop(isolated_container):
-    from agent.modules.tools.builtin.computer import _computer_screenshot
+    from agent.modules.tools.builtin.computer.tools import _computer_screenshot
 
     with pytest.raises(ToolError, match="has no desktop") as refused:
         await _computer_screenshot(runtime_for("t1"))
@@ -454,7 +454,7 @@ async def test_instabox_computer_translates_actions(instabox, fake):
 
 
 def test_copy_paths_stay_inside_the_root():
-    from agent.modules.tools.builtin.copy_files import _relative
+    from agent.modules.tools.builtin.file.copy_files import _relative
 
     assert _relative("./src//app.py", "p") == "src/app.py"
     assert _relative(".", "p") == "."
@@ -464,7 +464,7 @@ def test_copy_paths_stay_inside_the_root():
 
 
 def test_local_directory_archive_round_trip_skips_internal_files(tmp_path):
-    from agent.modules.tools.builtin.copy_files import _members, _read_local
+    from agent.modules.tools.builtin.file.copy_files import _members, _read_local
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / ".env").write_text("A=1")
@@ -478,7 +478,7 @@ def test_local_directory_archive_round_trip_skips_internal_files(tmp_path):
 
 
 def test_archives_with_escaping_entries_are_refused():
-    from agent.modules.tools.builtin.copy_files import _members
+    from agent.modules.tools.builtin.file.copy_files import _members
 
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -491,7 +491,7 @@ def test_archives_with_escaping_entries_are_refused():
 
 @pytest.mark.asyncio
 async def test_copy_from_auxiliary_machine_into_local_workspace(database, tmp_path, monkeypatch):
-    from agent.modules.tools.builtin import copy_files as module
+    from agent.modules.tools.builtin.file import copy_files as module
     from agent.modules.workspaces import activate_thread_machine, reserve_thread_machine
 
     monkeypatch.setattr(module, "_authorize", lambda *args: None)
@@ -531,9 +531,9 @@ def _directory_link(target: Path, link: Path) -> None:
 
 
 def _permission_context(monkeypatch, workspace: Path, *rules):
-    from agent.modules.tools.coding.models import InvocationContext
+    from agent.modules.tools.builtin.file.models import InvocationContext
     from agent.modules.tools.permissions import Permissions
-    from agent.modules.tools.coding.storage import OutputStore
+    from agent.modules.tools.builtin.file.storage import OutputStore
 
     context = InvocationContext("default", str(workspace), "t1", permission_rules=rules)
     permissions = Permissions(OutputStore(workspace.parent / "permissions"))
@@ -543,7 +543,7 @@ def _permission_context(monkeypatch, workspace: Path, *rules):
 
 @pytest.mark.asyncio
 async def test_copy_refuses_source_links_outside_workspace(isolated_container, tmp_path):
-    from agent.modules.tools.builtin.copy_files import _copy_files
+    from agent.modules.tools.builtin.file.copy_files import _copy_files
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -560,7 +560,7 @@ async def test_copy_refuses_source_links_outside_workspace(isolated_container, t
 
 
 def test_local_directory_copy_skips_nested_links(tmp_path):
-    from agent.modules.tools.builtin.copy_files import _members, _read_local
+    from agent.modules.tools.builtin.file.copy_files import _members, _read_local
 
     source = tmp_path / "source"
     source.mkdir()
@@ -576,8 +576,8 @@ def test_local_directory_copy_skips_nested_links(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["read", "edit"])
 async def test_directory_copy_checks_child_permissions_before_writing(isolated_container, tmp_path, monkeypatch, action):
-    from agent.modules.tools.builtin.copy_files import _copy_files
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.file.copy_files import _copy_files
+    from agent.modules.tools.builtin.file.models import PermissionRule
 
     workspace = tmp_path / "workspace"
     (workspace / "source").mkdir(parents=True)
@@ -595,7 +595,7 @@ async def test_directory_copy_checks_child_permissions_before_writing(isolated_c
 
 @pytest.mark.asyncio
 async def test_copy_checks_all_destination_links_before_writing(isolated_container, tmp_path):
-    from agent.modules.tools.builtin.copy_files import _copy_files
+    from agent.modules.tools.builtin.file.copy_files import _copy_files
 
     workspace = tmp_path / "workspace"
     (workspace / "source" / "nested").mkdir(parents=True)
@@ -617,7 +617,7 @@ async def test_copy_checks_all_destination_links_before_writing(isolated_contain
 
 @pytest.mark.asyncio
 async def test_remote_copy_refuses_source_links_outside_root(tmp_path, monkeypatch):
-    from agent.modules.tools.builtin import copy_files as module
+    from agent.modules.tools.builtin.file import copy_files as module
     from agent.modules.tools.runtime.targets import ExecutionTarget
     from agent.modules.workspaces import CommandResult
 
@@ -648,7 +648,7 @@ async def test_remote_copy_refuses_source_links_outside_root(tmp_path, monkeypat
 
 
 def test_remote_archive_preserves_regular_file_mode_and_removes_links():
-    from agent.modules.tools.builtin.copy_files import _members, _regular_archive
+    from agent.modules.tools.builtin.file.copy_files import _members, _regular_archive
 
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -670,7 +670,7 @@ def test_remote_archive_preserves_regular_file_mode_and_removes_links():
 
 
 def test_directory_copy_limits_expanded_bytes(monkeypatch):
-    from agent.modules.tools.builtin import copy_files as module
+    from agent.modules.tools.builtin.file import copy_files as module
 
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -685,7 +685,7 @@ def test_directory_copy_limits_expanded_bytes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_local_directory_copy_succeeds_with_allowed_files(isolated_container, tmp_path):
-    from agent.modules.tools.builtin.copy_files import _copy_files
+    from agent.modules.tools.builtin.file.copy_files import _copy_files
 
     workspace = tmp_path / "workspace"
     (workspace / "source" / "nested").mkdir(parents=True)
@@ -700,7 +700,7 @@ async def test_local_directory_copy_succeeds_with_allowed_files(isolated_contain
 
 @pytest.mark.asyncio
 async def test_copy_preparation_uses_metadata_and_execution_reads_current_payload(isolated_container, tmp_path, monkeypatch):
-    from agent.modules.tools.builtin import copy_files as module
+    from agent.modules.tools.builtin.file import copy_files as module
 
     source = tmp_path / "source"
     source.mkdir()
@@ -722,8 +722,8 @@ async def test_copy_preparation_uses_metadata_and_execution_reads_current_payloa
 
 @pytest.mark.asyncio
 async def test_computer_action_authorizes_screenshot_before_input(isolated_container, tmp_path, monkeypatch):
-    from agent.modules.tools.builtin import computer as module
-    from agent.modules.tools.coding.models import PermissionRule
+    from agent.modules.tools.builtin.computer import tools as module
+    from agent.modules.tools.builtin.file.models import PermissionRule
     from agent.modules.tools.runtime.targets import ExecutionTarget
 
     _permission_context(monkeypatch, tmp_path, PermissionRule(action="computer_screenshot", effect="deny"))

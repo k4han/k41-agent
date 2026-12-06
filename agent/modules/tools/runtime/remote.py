@@ -23,6 +23,7 @@ from agent.modules.tools.runtime.contracts import CodingError, permission_identi
 from agent.modules.tools.runtime.results import ToolResult
 from agent.shared.thread_ids import resolve_thread_id, thread_storage_aliases
 
+# Keep the documented logger name for existing sandbox RPC log filters.
 logger = logging.getLogger("agent.modules.tools.coding.remote")
 MAX_INLINE_REQUEST_BYTES = 8 * 1024
 WORKER_CHECK_INTERVAL_SECONDS = 60
@@ -46,9 +47,9 @@ def coding_authorization_scope():
         _prepared_permissions.reset(token)
 
 RUNTIME_MODULES = (
-    "tools/runtime/contracts.py", "tools/coding/engine.py", "tools/coding/files.py",
-    "tools/coding/names.py", "tools/runtime/paths.py", "tools/coding/processes.py",
-    "tools/runtime/storage.py", "tools/coding/remote_worker.py", "tools/runtime/sandbox.py",
+    "tools/builtin/file/engine.py", "tools/builtin/file/files.py", "tools/builtin/file/names.py",
+    "tools/builtin/file/processes.py", "tools/builtin/file/remote_worker.py",
+    "tools/runtime/contracts.py", "tools/runtime/paths.py", "tools/runtime/storage.py", "tools/runtime/sandbox.py",
     "tools/runtime/process_control.py", "tools/runtime/windows_job.py",
     "tools/runtime/shell_guard.py", "tools/runtime/output_policy.py", "workspaces/constants.py", "workspaces/search_utils.py",
     "tools/runtime/secret_policy.py", "tools/runtime/secret_redaction.py",
@@ -93,7 +94,7 @@ if not live:
         abandoned.unlink(missing_ok=True)
     outputs = pathlib.Path.home() / ".k41-agent" / "coding-runtime" / namespace
     daemon_script = ("import asyncio,sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
-                     "from agent.modules.tools.coding.remote_worker import serve; "
+                     "from agent.modules.tools.builtin.file.remote_worker import serve; "
                      "asyncio.run(serve(Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4]))")
     with (runtime / "worker.log").open("ab") as log:
         subprocess.Popen([sys.executable, "-c", daemon_script, str(bundle), str(runtime), str(outputs), workspace],
@@ -223,7 +224,8 @@ class SandboxClient:
                         pass
                     raise
         script = ("import sys; sys.path.insert(0, sys.argv[1]); "
-                  "from pathlib import Path; from agent.modules.tools.coding.remote_worker import rpc_output; "
+                  "from pathlib import Path; "
+                  "from agent.modules.tools.builtin.file.remote_worker import rpc_output; "
                   "rpc_output(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), sys.argv[5])")
         args = [endpoint["bundle"], endpoint["runtime_dir"], "" if inline else request_path, response_path,
                 base64.b64encode(raw_request).decode() if inline else ""]

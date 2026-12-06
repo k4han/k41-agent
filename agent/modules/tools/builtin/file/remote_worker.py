@@ -20,11 +20,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from agent.modules.tools.runtime.contracts import CodingError, InvocationContext, RuntimeError, RuntimeResult, permission_identity
-from agent.modules.tools.coding.engine import CodingEngine
-from agent.modules.tools.coding.files import FileService
-from agent.modules.tools.coding.names import PROCESS_TOOLS
+from agent.modules.tools.builtin.file.engine import CodingEngine
+from agent.modules.tools.builtin.file.files import FileService
+from agent.modules.tools.builtin.file.names import PROCESS_TOOLS
 from agent.modules.tools.runtime.paths import PathPermissions
-from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
+from agent.modules.tools.builtin.file.processes import ProcessManager, resolve_shell
 from agent.modules.tools.runtime.storage import OutputStore, atomic_json, digest
 from agent.shared.thread_ids import resolve_thread_id, thread_id_aliases_var
 

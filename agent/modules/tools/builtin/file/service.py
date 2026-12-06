@@ -12,11 +12,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agent.modules.tools.coding.files import FileService
-from agent.modules.tools.coding.engine import CodingEngine
-from agent.modules.tools.coding.names import PROCESS_TOOLS
-from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, ResultError, ToolDefinition, ToolResult
-from agent.modules.tools.coding.processes import ProcessManager, resolve_shell
+from agent.modules.tools.builtin.file.files import FileService
+from agent.modules.tools.builtin.file.engine import CodingEngine
+from agent.modules.tools.builtin.file.names import PROCESS_TOOLS
+from agent.modules.tools.builtin.file.models import CodingError, CodingInvocation, InvocationContext, ResultError, ToolDefinition, ToolResult
+from agent.modules.tools.builtin.file.processes import ProcessManager, resolve_shell
 from agent.modules.tools.runtime.invocation import resolve_process_secrets, resolve_project_secrets
 from agent.modules.tools.runtime.services import WorkspaceToolRuntime, get_tool_runtime
 from agent.modules.tools.runtime.storage import digest

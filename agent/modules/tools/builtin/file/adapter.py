@@ -8,10 +8,10 @@ from langchain_core.tools import InjectedToolArg, StructuredTool
 from langgraph.prebuilt import ToolRuntime
 from pydantic import Field, create_model
 
-from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, ToolDefinition, ToolResult
-from agent.modules.tools.coding.schemas import (EditInput, ExecInput, GlobInput, GrepInput, ListInput,
+from agent.modules.tools.builtin.file.models import CodingError, CodingInvocation, InvocationContext, ToolDefinition, ToolResult
+from agent.modules.tools.builtin.file.schemas import (EditInput, ExecInput, GlobInput, GrepInput, ListInput,
     ProcessInput, ProcessReadInput, ProcessWriteInput, ReadInput, WriteInput)
-from agent.modules.tools.coding.service import get_coding_service
+from agent.modules.tools.builtin.file.service import get_coding_service
 from agent.modules.tools.runtime.storage import bounded_text
 from agent.modules.tools.runtime.context import get_context_value
 from agent.modules.tools.runtime.invocation import get_workspace, resolve_invocation_context, runtime_skill_overrides
@@ -198,7 +198,7 @@ def make_coding_tool(name: str, *, retained_only: bool = False, targeted: bool =
     async def execute(params: Any, context: InvocationContext, service: Any) -> ToolResult:
         if retained_only:
             import posixpath
-            from agent.modules.tools.coding.models import CodingError
+            from agent.modules.tools.builtin.file.models import CodingError
             path = posixpath.normpath(params.path.replace("\\", "/"))
             if not path.startswith(".k41-agent/outputs/"):
                 raise CodingError("permission_denied", "This read tool can only read retained tool output.")
@@ -219,7 +219,7 @@ def make_coding_tool(name: str, *, retained_only: bool = False, targeted: bool =
         except (ValueError, OSError) as exc:
             result = service.failure(exc)
         except Exception as exc:
-            from agent.modules.tools.coding.models import CodingError
+            from agent.modules.tools.builtin.file.models import CodingError
             if not isinstance(exc, CodingError):
                 raise
             result = service.failure(exc)

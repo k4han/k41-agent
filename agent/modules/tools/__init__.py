@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from langchain_core.tools import BaseTool
 
 from agent.modules.tools.catalog_context import bind_tool_catalogs, build_tool_catalogs
-from agent.modules.tools.coding.names import TOOL_ALIASES, canonical_tool_names
+from agent.modules.tools.builtin.file.names import TOOL_ALIASES, canonical_tool_names
 from agent.modules.tools.config import (
     ToolConfigService, coerce_tool_config_value, get_builtin_tool_config_schemas, materialize_tool,
     normalize_tool_setting_value, resolve_global_tool_config_schemas, seed_tool_runtime_defaults,

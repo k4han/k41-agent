@@ -8,7 +8,7 @@ every workspace backend that has a desktop; today that is Instabox.
 
 | Layer | Location | Responsibility |
 | --- | --- | --- |
-| Tools | `agent/modules/tools/builtin/computer.py` | Schema, permissions, secrets, screenshots in the workspace, partial-failure reporting |
+| Tools | `agent/modules/tools/builtin/computer/tools.py` | Schema, permissions, secrets, screenshots in the workspace, partial-failure reporting |
 | Shared computer layer | `agent/modules/workspaces/computer.py` | Action vocabulary and validation, key names, screenshot scaling, human control, per-machine lock, viewer tickets, `xdotool` translation for X11 |
 | Backend | e.g. `InstaboxComputer` in `agent/modules/workspaces/instabox_backend.py` | Raw primitives of the `WorkspaceComputer` protocol |
 | Dashboard | `agent/delivery/http/dashboard/routes/computers.py`, `WorkspaceDesktop.tsx` | Status, start, take control, hand back and the VNC viewer for any backend |

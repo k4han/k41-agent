@@ -392,7 +392,7 @@ async def test_v1_sync_preserves_model_pool_exhaustion_after_resume(notification
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/v1/api/chat", "/v1/api/chat/stream"])
 async def test_v1_rejects_new_message_without_closing_queued_handoff(scheduled, monkeypatch, path):
-    from agent.modules.tools.builtin import browser as tools
+    from agent.modules.tools.builtin.browser import tools
 
     state = scheduled
     manager, _, _ = await install_notification_manager(state.env, monkeypatch, time.time)

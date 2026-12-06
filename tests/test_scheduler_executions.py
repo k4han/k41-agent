@@ -16,7 +16,7 @@ from agent.modules.agent_runtime.async_subagents.repository import AsyncSubagent
 from agent.modules.agents import AgentConfig
 from agent.modules.scheduler.executions import admit_run, cancel_run, get_run, resume_run, waiting_run
 from agent.modules.scheduler.history import delete_run, list_runs, mark_interrupted_runs
-from agent.modules.tools.builtin import browser as tools
+from agent.modules.tools.builtin.browser import tools
 from agent.modules.workflows.run_config import WorkflowContext
 from agent.modules.workflows.state.base import BaseState
 from agent.modules.workspaces import WorkspaceRef

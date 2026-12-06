@@ -15,11 +15,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent.modules.tools.coding.adapter import SCHEMAS
-from agent.modules.tools.coding.models import CodingError, CodingInvocation, InvocationContext, PermissionRule, ToolDefinition
-from agent.modules.tools.coding.remote import BOOTSTRAP, SandboxClient, build_runtime_bundle, coding_authorization_scope
-from agent.modules.tools.coding.remote_worker import SandboxWorker, permission_identity
-from agent.modules.tools.coding.service import CodingService
+from agent.modules.tools.builtin.file.adapter import SCHEMAS
+from agent.modules.tools.builtin.file.models import CodingError, CodingInvocation, InvocationContext, PermissionRule, ToolDefinition
+from agent.modules.tools.builtin.file.remote import BOOTSTRAP, SandboxClient, build_runtime_bundle, coding_authorization_scope
+from agent.modules.tools.builtin.file.remote_worker import SandboxWorker, permission_identity
+from agent.modules.tools.builtin.file.service import CodingService
 from agent.modules.workspaces import CommandResult, WorkspaceRef
 
 
@@ -217,7 +217,7 @@ async def test_remote_parent_search_excludes_inactive_skill_snapshots(remote_cod
 @pytest.mark.asyncio
 async def test_migrated_remote_conversation_keeps_existing_outputs(remote_coding, isolated_container):
     from agent.shared.thread_ids import canonical_thread_id, thread_id_aliases_var
-    from agent.modules.tools.coding.storage import output_relative_path
+    from agent.modules.tools.builtin.file.storage import output_relative_path
 
     service, context, _, worker = remote_coding
     old = "api_dashboard_saved"
@@ -377,11 +377,15 @@ async def test_preparation_batches_cannot_hide_mutations(remote_coding):
 
 def test_bundle_contains_shared_engine_and_minimal_package_initializers():
     with zipfile.ZipFile(io.BytesIO(build_runtime_bundle())) as archive:
-        assert "agent/modules/tools/coding/engine.py" in archive.namelist()
+        assert "agent/modules/tools/builtin/file/engine.py" in archive.namelist()
+        assert "agent/modules/tools/builtin/file/remote_worker.py" in archive.namelist()
+        assert "agent/modules/tools/builtin/file/tools.py" not in archive.namelist()
         assert "agent/modules/tools/runtime/output_policy.py" in archive.namelist()
         assert "agent/modules/prompt_variables/environment.py" in archive.namelist()
         assert "agent/bootstrap/container.py" not in archive.namelist()
         assert archive.read("agent/__init__.py") == b""
+        assert archive.read("agent/modules/tools/builtin/__init__.py") == b""
+        assert archive.read("agent/modules/tools/builtin/file/__init__.py") == b""
 
 
 def test_retired_allow_list_does_not_expand_to_all_tools():
@@ -435,7 +439,7 @@ async def test_remote_relative_root_hint_uses_backend_canonical_root(remote_codi
 
 @pytest.mark.asyncio
 async def test_remote_structured_tool_adapter_preserves_artifacts(remote_coding):
-    from agent.modules.tools.coding.adapter import make_coding_tool
+    from agent.modules.tools.builtin.file.adapter import make_coding_tool
     service, context, workspace, _ = remote_coding
     runtime = SimpleNamespace(context={"workspace": WorkspaceRef(backend=context.backend, locator=context.locator,
                                                                   metadata={"root": str(workspace)})},
@@ -458,19 +462,20 @@ async def test_remote_job_ownership_includes_sandbox_locator(remote_coding):
     await service.remote.stop_thread(context.thread_id)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Sandbox daemon requires a POSIX host.")
-def test_bundle_imports_without_application_dependencies(tmp_path):
+def test_bundle_imports_worker_in_isolated_interpreter(tmp_path):
     bundle = tmp_path / "runtime.zip"
     bundle.write_bytes(build_runtime_bundle())
     code = ("import asyncio, sys; sys.path.insert(0,sys.argv[1]); "
-            "from agent.modules.tools.coding.remote_worker import SandboxWorker; "
+            "from agent.modules.tools.builtin.file.remote_worker import SandboxWorker; "
             "from agent.modules.prompt_variables.environment import get_execution_environment; "
-            "from agent.modules.tools.coding.processes import resolve_shell; "
+            "from agent.modules.tools.builtin.file.processes import resolve_shell; "
             "worker = object.__new__(SandboxWorker); "
             "environment = asyncio.run(worker.dispatch({'operation': 'environment'})); "
             "assert environment == get_execution_environment(resolve_shell()); "
             "assert 'pydantic' not in sys.modules; assert 'langchain_core' not in sys.modules")
-    subprocess.run([sys.executable, "-I", "-c", code, str(bundle)], cwd=tmp_path, check=True, timeout=15)
+    # Windows process control imports psutil. The Linux worker uses only the standard library.
+    flags = ["-I"] if os.name == "nt" else ["-I", "-S"]
+    subprocess.run([sys.executable, *flags, "-c", code, str(bundle)], cwd=tmp_path, check=True, timeout=15)
 
 
 @pytest.mark.asyncio

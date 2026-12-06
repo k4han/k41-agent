@@ -22,12 +22,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import Command
 
-from agent.modules.tools.coding.adapter import SCHEMAS, make_coding_tool
-from agent.modules.tools.coding.files import read_byte_page
-from agent.modules.tools.coding.models import InvocationContext, PermissionRule, ToolDefinition, ToolResult
-from agent.modules.tools.coding.remote_worker import SandboxWorker
-from agent.modules.tools.coding.service import CodingService
-from agent.modules.tools.coding.storage import (
+from agent.modules.tools.builtin.file.adapter import SCHEMAS, make_coding_tool
+from agent.modules.tools.builtin.file.files import read_byte_page
+from agent.modules.tools.builtin.file.models import InvocationContext, PermissionRule, ToolDefinition, ToolResult
+from agent.modules.tools.builtin.file.remote_worker import SandboxWorker
+from agent.modules.tools.builtin.file.service import CodingService
+from agent.modules.tools.builtin.file.storage import (
     MAX_MODEL_BYTES, MAX_MODEL_LINES, RETENTION_SECONDS, OutputStore, digest, ensure_workspace_exclude,
 )
 from agent.modules.tools.runtime import output_retention, thread_storage
@@ -221,7 +221,7 @@ async def test_read_retains_complete_long_lines_at_the_shared_output_layer(outpu
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["python", "ripgrep"])
 async def test_grep_keeps_long_matching_lines_and_finds_matches_after_old_limits(output_environment, monkeypatch, engine):
-    from agent.modules.tools.coding.files import FileService
+    from agent.modules.tools.builtin.file.files import FileService
     if engine == "ripgrep" and not shutil.which("rg"):
         pytest.skip("ripgrep is unavailable.")
     service, context, workspace, _ = output_environment
@@ -243,7 +243,7 @@ async def test_grep_keeps_long_matching_lines_and_finds_matches_after_old_limits
 
 @pytest.mark.asyncio
 async def test_grep_reports_incomplete_search_when_the_source_quota_is_exceeded(output_environment, monkeypatch):
-    from agent.modules.tools.coding.files import FileService
+    from agent.modules.tools.builtin.file.files import FileService
     from agent.modules.tools.runtime import output_policy
     service, context, workspace, _ = output_environment
     path = workspace / "long.txt"

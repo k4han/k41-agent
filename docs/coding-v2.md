@@ -12,9 +12,10 @@ including `file_path`; parameter aliases are not supported.
 
 ## Runtime boundary
 
-`agent/modules/tools/coding` owns Pydantic input/result contracts, invocation
-context, durable settlement, process management,
-output retention and file operations. `ToolDefinition` supplies execution,
+`agent/modules/tools/builtin/file` contains the built-in file and process tools,
+including `copy_files`, and their input schemas, operation engine and LangChain
+adapter. Shared invocation context, result contracts and output retention live
+in `agent/modules/tools/runtime`. `ToolDefinition` supplies execution,
 an output schema and optional rendering. The LangChain adapter returns a
 `ToolMessage` with structured `artifact` metadata and `status="error"` for
 errors and partial failures. `ToolResult.content` is model-facing;
@@ -123,7 +124,7 @@ backend calls: preparation and execution. A workflow batch of N operations in
 one sandbox needs one preparation call plus N execution calls. Cold bootstrap,
 large payloads, project persistence and output retention add separate calls.
 
-`agent.modules.tools.coding.remote` logs bootstrap, authorization and RPC timing
+The `agent.modules.tools.coding.remote` logger records bootstrap, authorization and RPC timing
 at INFO level. RPC logs include operation, tool, request size, response spill,
 backend call count, total duration, worker duration, preparation duration,
 execution duration and estimated transport duration (total minus worker time).

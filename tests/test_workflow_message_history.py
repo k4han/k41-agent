@@ -6,7 +6,7 @@ from agent.modules.workflows.message_history import normalize_messages_for_chat_
 
 @pytest.mark.parametrize("name", ["write", "edit"])
 def test_coding_diff_is_removed_at_model_boundary_without_changing_ui_history(name):
-    from agent.modules.tools.coding.models import ToolResult
+    from agent.modules.tools.builtin.file.models import ToolResult
     from agent.modules.conversations.compaction import _format_messages_for_summary
     from agent.modules.conversations.history import _serialize_thread_messages
 
@@ -29,7 +29,7 @@ def test_coding_diff_is_removed_at_model_boundary_without_changing_ui_history(na
 
 
 def test_explicit_read_of_diff_is_preserved_at_model_boundary():
-    from agent.modules.tools.coding.models import ToolResult
+    from agent.modules.tools.builtin.file.models import ToolResult
 
     content = "1: +submitted-content\n[next_offset=None]"
     result = ToolResult(content=content)

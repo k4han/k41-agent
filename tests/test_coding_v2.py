@@ -18,10 +18,10 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command
 
-from agent.modules.tools.coding.adapter import SCHEMAS, make_coding_tool
-from agent.modules.tools.coding.models import CodingError, InvocationContext, PermissionRule, ToolDefinition
-from agent.modules.tools.coding.service import CodingService
-from agent.modules.tools.coding.storage import MAX_CAPTURE_BYTES, MAX_MODEL_BYTES, MAX_MODEL_LINES, bounded_text
+from agent.modules.tools.builtin.file.adapter import SCHEMAS, make_coding_tool
+from agent.modules.tools.builtin.file.models import CodingError, InvocationContext, PermissionRule, ToolDefinition
+from agent.modules.tools.builtin.file.service import CodingService
+from agent.modules.tools.builtin.file.storage import MAX_CAPTURE_BYTES, MAX_MODEL_BYTES, MAX_MODEL_LINES, bounded_text
 
 
 @pytest.fixture
@@ -166,7 +166,7 @@ async def test_search_regex_fixed_text_and_engine(coding, monkeypatch):
     assert literal.data["engine"] in {"python", "ripgrep"}
     single = await invoke(service, context, "grep", pattern="match", path="a.py")
     assert single.status == "success" and single.data["engine"] == literal.data["engine"]
-    monkeypatch.setattr("agent.modules.tools.coding.files.shutil.which", lambda name: None)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.files.shutil.which", lambda name: None)
     fallback = await invoke(service, context, "grep", pattern="match")
     assert fallback.data["engine"] == "python"
     assert "a.py:2: match" in fallback.content
@@ -200,7 +200,7 @@ async def test_search_filters_names_before_resolving_or_authorizing(coding, monk
     if engine == "ripgrep" and not shutil.which("rg"):
         pytest.skip("ripgrep is unavailable.")
     if engine == "python":
-        monkeypatch.setattr("agent.modules.tools.coding.files.shutil.which", lambda name: None)
+        monkeypatch.setattr("agent.modules.tools.builtin.file.files.shutil.which", lambda name: None)
     source = workspace / "source.py"
     source.write_text("needle\n", encoding="utf-8")
     unrelated = [workspace / f"unrelated-{index}.txt" for index in range(256)]
@@ -290,7 +290,7 @@ async def test_search_preparation_resolves_files_off_event_loop_and_yields(codin
 async def test_search_canonical_targets_preserve_alias_paths(coding, monkeypatch, engine):
     import shutil
 
-    from agent.modules.tools.coding.files import SearchEntry
+    from agent.modules.tools.builtin.file.files import SearchEntry
 
     service, context, workspace = coding
     if engine == "ripgrep" and not shutil.which("rg"):
@@ -355,7 +355,7 @@ async def test_search_read_approval_resumes_on_original_task(coding):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows device prefixes only.")
 def test_search_scope_checks_skill_cache_with_device_prefix(tmp_path):
-    from agent.modules.tools.coding.paths import PathScope
+    from agent.modules.tools.builtin.file.paths import PathScope
 
     context = InvocationContext("default", str(tmp_path), "thread")
     scope = PathScope.from_context(context)
@@ -477,7 +477,7 @@ async def test_journal_prevents_reexecution_and_unknown_outcomes(coding):
     assert changed.error.code == "invalid_input"
     uncertain = replace(context, tool_call_id="unknown")
     import json
-    from agent.modules.tools.coding.storage import digest
+    from agent.modules.tools.builtin.file.storage import digest
     args = {"path": "a.txt", "content": "must not append", "append": True}
     values = SCHEMAS["write"].model_validate(args).model_dump()
     fingerprint = digest(json.dumps(["write", values], sort_keys=True, ensure_ascii=True))
@@ -561,7 +561,7 @@ async def test_stop_process_reports_real_errors(coding, monkeypatch):
             raise OSError("Could not terminate process.")
 
         with monkeypatch.context() as patch:
-            patch.setattr("agent.modules.tools.coding.processes.kill_tree", fail_stop)
+            patch.setattr("agent.modules.tools.builtin.file.processes.kill_tree", fail_stop)
             failed = await invoke(service, context, "stop_process", process_id=process_id)
         assert failed.status == "error" and failed.error.code == "execution_error"
     finally:
@@ -571,7 +571,7 @@ async def test_stop_process_reports_real_errors(coding, monkeypatch):
 @pytest.mark.asyncio
 async def test_process_large_output_has_bounded_capture_and_shared_artifact(coding, monkeypatch):
     service, context, workspace = coding
-    monkeypatch.setattr("agent.modules.tools.coding.processes.MAX_STORED_BYTES", 128 * 1024)
+    monkeypatch.setattr("agent.modules.tools.builtin.file.processes.MAX_STORED_BYTES", 128 * 1024)
     result = await invoke(service, context, "bash", command=python_command("import sys; sys.stdout.write('x' * (3 * 1024 * 1024))"), yield_time_ms=0)
     job = service.processes.get(context, result.data["process_id"])
     await asyncio.wait_for(job.finished.wait(), 10)
@@ -652,7 +652,7 @@ async def test_permission_deny_precedence_and_agent_override(coding, monkeypatch
         [{"action": "edit", "effect": "deny"}] if key == "tools.permissions" else original_get(key, default))
     monkeypatch.setattr("agent.modules.agents.get_catalog_service", lambda: SimpleNamespace(get_agent=lambda name:
         SimpleNamespace(tool_permissions=[])))
-    from agent.modules.tools.coding.adapter import invocation_context
+    from agent.modules.tools.builtin.file.adapter import invocation_context
     runtime = SimpleNamespace(context={"working_dir": str(workspace)}, config={"configurable": {"thread_id": "t"}}, tool_call_id="id")
     assert invocation_context(runtime).permission_rules == ()
 

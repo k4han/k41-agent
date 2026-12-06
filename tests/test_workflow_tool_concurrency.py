@@ -141,7 +141,7 @@ async def test_parallel_read_concurrency_is_bounded(monkeypatch, isolated_contai
 
 
 def test_only_known_independent_builtin_tools_opt_in():
-    from agent.modules.tools.builtin.coding_tools import bash, read, read_process_output, targeted_tool, write
+    from agent.modules.tools.builtin.file.tools import bash, read, read_process_output, targeted_tool, write
     from agent.modules.tools.builtin.web.web_fetch import _build_web_fetch_tool
     from agent.modules.tools.builtin.web.web_search import _build_web_search_tool
 

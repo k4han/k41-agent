@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphDrained
 from langgraph.graph import END, START, StateGraph
 
-from agent.modules.tools.builtin import browser as tools
+from agent.modules.tools.builtin.browser import tools
 from agent.modules.workflows.run_config import WorkflowContext
 from agent.modules.workflows.state.base import BaseState
 from test_async_subagents import repository, runtime_environment
