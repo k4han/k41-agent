@@ -826,7 +826,7 @@ async def _read_message_snapshot(
     checkpointer, thread_id: str, checkpoint_id: str | None, *, cache_snapshot: bool = True,
 ) -> _MessageSnapshot:
     from agent.bootstrap.container import get_active_container
-    from agent.modules.workflows.checkpoint.queries import read_root_checkpoint_id
+    from agent.modules.workflows import read_root_checkpoint_id
 
     cache = getattr(get_active_container(), "history_snapshot_cache", None) if cache_snapshot else None
     key = f"{id(checkpointer)}:{thread_id}"

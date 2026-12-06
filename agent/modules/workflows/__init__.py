@@ -26,6 +26,7 @@ from agent.modules.workflows.checkpoint.queries import (
     get_checkpoint_stats_batch,
     list_checkpoint_summaries,
     list_root_checkpoint_links,
+    read_root_checkpoint_id,
     read_root_checkpoint_messages,
 )
 from agent.modules.workflows.prompt_builders import (
@@ -232,6 +233,7 @@ __all__ = [
     "get_checkpoint_stats_batch",
     "list_checkpoint_summaries",
     "list_root_checkpoint_links",
+    "read_root_checkpoint_id",
     "read_root_checkpoint_messages",
     "list_registered_workflows",
     "make_run_context",
