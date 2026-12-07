@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { RefreshCw, Sparkles } from "lucide-solid";
 import { apiFetch, postJson, putJson } from "@/lib/api";
@@ -6,7 +6,7 @@ import { useToast } from "@/components/Toast";
 import { DataGate } from "@/components/State";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
-import { connectionReturnTo } from "@/lib/providerRoutes";
+import { connectionReturnTo, providerCreateReturnTo } from "@/lib/providerRoutes";
 import type { WebConnectionsPayload } from "@/types";
 import { suggestProviderName } from "@/lib/providerConnections";
 import { ProviderFormPanel } from "./ProviderConnections";
@@ -19,6 +19,7 @@ const emptyForm = (type = "tavily") => ({ name: "", type, api_key: "", cse_id: "
 export function WebConnectionsPage() {
   const params = useParams<{ connectionName?: string }>();
   const [query] = useSearchParams<{ new?: string; returnTo?: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [data, setData] = createSignal<WebConnectionsPayload>();
@@ -155,7 +156,7 @@ export function WebConnectionsPage() {
               busy={busy()}
               onSubmit={save}
               editing={isEditing()} dirty={dirty()} onDiscard={discard}
-              onBack={() => navigate(query.returnTo ? returnTo() : isEditing() ? ROOT : "/settings/providers?tab=catalog&kind=web")}
+              onBack={() => navigate(isEditing() ? returnTo() : providerCreateReturnTo(location.search))}
               actions={
                 <div class="row-wrap items-center">
                   <button

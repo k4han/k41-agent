@@ -453,16 +453,26 @@ function deskFixtures() {
 test("provider sections and connection kinds are independent and preserve legacy links", () => {
   assert.equal(routes.currentProviderSection("/settings/providers", ""), "connections");
   assert.equal(routes.currentConnectionKind("/settings/providers", ""), undefined);
-  for (const kind of ["llm", "decision", "web"]) {
+  for (const kind of ["llm", "decision"]) {
     assert.equal(routes.currentProviderSection("/settings/providers", `?tab=${kind}`), "connections");
     assert.equal(routes.currentConnectionKind("/settings/providers", `?tab=${kind}`), kind);
     assert.equal(routes.currentProviderSection("/settings/providers", `?tab=${kind}&new=google`), "catalog");
     assert.equal(routes.currentConnectionKind(`/settings/providers/${kind}/team`, "?kind=wrong&tab=catalog"), kind);
     assert.equal(routes.currentProviderSection(`/settings/providers/${kind}/team`, "?new=wrong"), "connections");
   }
-  for (const section of ["catalog", "defaults", "pools", "workspace"]) assert.equal(routes.currentProviderSection("/settings/providers", `?tab=${section}`), section);
+  for (const section of ["web", "catalog", "defaults", "pools", "workspace"]) assert.equal(routes.currentProviderSection("/settings/providers", `?tab=${section}`), section);
+  assert.equal(routes.currentProviderSection("/settings/providers", "?tab=web&new=tavily"), "web");
+  assert.equal(routes.currentConnectionKind("/settings/providers", "?tab=web&kind=llm"), "web");
+  assert.equal(routes.currentProviderSection("/settings/providers/web/team", "?tab=catalog"), "web");
   assert.equal(routes.currentProviderSection("/settings/providers", "?tab=unknown"), "connections");
   assert.equal(routes.currentProviderSection("/settings/providers/workspace/local", "?tab=catalog"), "workspace");
+});
+
+test("connection dialogs close to their originating section or tool settings", () => {
+  assert.equal(routes.providerCreateReturnTo("?tab=web&new=brave"), "/settings/providers?tab=web");
+  assert.equal(routes.providerCreateReturnTo("?tab=catalog&kind=web&new=brave"), "/settings/providers?tab=catalog&kind=web");
+  assert.equal(routes.providerCreateReturnTo("?tab=web&new=brave&returnTo=%2Fsettings%2Ftools"), "/settings/tools");
+  assert.equal(routes.providerCreateReturnTo("?tab=web&new=brave&returnTo=%2F%2Fexample.com"), "/settings/providers?tab=web");
 });
 
 test("same-named model, decision and web connections retain distinct identities and actions", () => {

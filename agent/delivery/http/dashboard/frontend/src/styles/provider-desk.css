@@ -9,6 +9,7 @@
 .provider-desk-table-panel { overflow: hidden; }
 .provider-desk-table-scroll { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
 .provider-desk-table { border-collapse: collapse; width: 100%; min-width: 880px; text-align: left; font-size: .875rem; }
+.provider-desk-table.provider-web-table { min-width: 640px; }
 .provider-desk-table th { font-size: .75rem; font-weight: 600; color: var(--muted); background: var(--surface-2); padding: 12px 16px; white-space: nowrap; border-bottom: 1px solid var(--border); }
 .provider-desk-table td { padding: 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .provider-desk-table tbody tr:last-child td { border-bottom: 0; }
@@ -30,6 +31,7 @@
 .provider-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: .75rem; }
 .provider-pagination .row-wrap { gap: 12px; }
 .provider-desk-catalog { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.provider-desk-catalog.provider-web-services { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
 .provider-catalog-tile.provider-picker-card { align-items: flex-start; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--radius-md); }
 .provider-catalog-tile > strong { font-size: .8125rem; overflow-wrap: anywhere; }
 .provider-catalog-tile > .badge { margin-top: auto; }

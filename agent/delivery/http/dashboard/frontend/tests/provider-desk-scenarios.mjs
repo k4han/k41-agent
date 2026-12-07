@@ -14,6 +14,19 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   assert.equal(await js('document.querySelectorAll("aside.sidebar").length'), 1);
   assert.equal(await js('!!document.querySelector("[data-provider-picker]")'), false);
   assert.equal(await js('getComputedStyle(document.querySelector(".provider-desk-search input")).borderTopWidth'), '0px');
+
+  await click('Search & Web');
+  await until(() => js('document.querySelectorAll(".provider-web-services [data-provider-id]").length === 5'), 'web services visible from Providers');
+  assert.deepEqual(await js('Array.from(document.querySelectorAll(".provider-web-services [data-provider-id]"), button => button.dataset.providerId).sort()'),
+    ['bing', 'brave', 'firecrawl', 'google', 'tavily']);
+  assert.equal(await js('document.querySelector(".settings-tab[aria-selected=true]").textContent.trim()'), 'Search & Web');
+  assert.equal(await js('document.querySelector(".provider-web-table th").textContent'), 'Connection / Provider');
+  await js('document.querySelector(\'[aria-label="Add Firecrawl connection"]\').click()');
+  await until(() => js('!!document.querySelector("[role=dialog] input[type=url]")'), 'Firecrawl endpoint configuration');
+  await click('Cancel');
+  await until(() => js('location.search === "?tab=web" && !document.querySelector("[role=dialog]")'), 'web dialog returns to Search & Web');
+
+  await click('Connections');
   await click('Add connection');
   await until(() => js('!!document.querySelector("[data-provider-id=tavily]")'), 'separate catalog');
   assert.equal(await js('!!document.querySelector("[data-provider-connections]")'), false);
@@ -35,7 +48,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
 
   for (const [kind, provider, count] of [['llm', 'google', 2], ['web', 'tavily', 2], ['decision', 'cloudflare', 2], ['decision', 'google', 1], ['web', 'google', 1]]) {
     for (let index = 1; index <= count; index++) {
-      await navigate(`/settings/providers?tab=catalog&kind=${kind}`);
+      await navigate(kind === 'web' ? '/settings/providers?tab=web' : `/settings/providers?tab=catalog&kind=${kind}`);
       await until(() => js(`!!document.querySelector('[data-provider-id="${provider}"]')`), `${kind} catalog entry`);
       await js(`document.querySelector('[data-provider-id="${provider}"]').click()`);
       const expected = index === 1 ? provider : `${provider}-${index}`;
@@ -44,6 +57,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
       await change('form input[type=password]', 'saved-secret');
       await js(`(() => { const account = Array.from(document.querySelectorAll('form label')).find(label => label.textContent.includes('Account ID'))?.querySelector('input'); if (account) { account.value = 'account'; account.dispatchEvent(new Event('input', { bubbles: true })); } document.querySelector('form').requestSubmit(); })()`);
       await until(() => js(`location.pathname === '/settings/providers/${kind}/${expected}' && !document.querySelector('[role=dialog]')`), `${kind} saved detail`);
+      if (kind === 'web') assert.equal(await js('document.querySelector(".settings-tab[aria-selected=true]").textContent.trim()'), 'Search & Web');
       if (kind === 'llm' && index === 1) {
         await js('document.getElementById("provider-editor-tab-decision").click()');
         await until(() => js('document.body.textContent.includes("No Decision connections saved for this provider")'), 'empty provider Decision selector');
@@ -169,6 +183,9 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await until(() => js('!!document.querySelector(".provider-desk-table") && !document.body.textContent.includes("Loading provider connections")'), 'mobile connections preview');
   assert.equal(await js('document.documentElement.scrollWidth <= window.innerWidth'), true);
   await snapshot('connections-mobile');
+  await click('Search & Web');
+  await until(() => js('!!document.querySelector(".provider-web-services")'), 'mobile web services');
+  assert.equal(await js('document.documentElement.scrollWidth <= window.innerWidth'), true);
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
   await navigate('/settings/providers?tab=catalog');

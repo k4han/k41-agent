@@ -1,5 +1,5 @@
-import { useLocation, useNavigate, useSearchParams } from "@solidjs/router";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { A, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ArrowRight, Plus, RefreshCw, Search, Sparkles, Star, Trash2 } from "lucide-solid";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -23,9 +23,12 @@ export function ProviderDeskPage() {
   const [query, setQuery] = useSearchParams<{ q?: string; status?: string; page?: string }>();
   const section = () => currentProviderSection(location.pathname, location.search);
   const kind = () => currentConnectionKind(location.pathname, location.search);
+  const isWeb = () => section() === "web";
+  const activeSources = createMemo<ProviderConnectionKind[]>(() => isWeb() ? ["web"] : KINDS);
   const [sources, setSources] = createSignal<DeskSources>({});
   const [errors, setErrors] = createSignal<Partial<Record<ProviderConnectionKind, string>>>({});
   const [loading, setLoading] = createSignal<Partial<Record<ProviderConnectionKind, boolean>>>({ llm: true, decision: true, web: true });
+  const isLoading = () => activeSources().some((source) => loading()[source]);
   const [busy, setBusy] = createSignal("");
   const [syncing, setSyncing] = createSignal(false);
   const [tests, setTests] = createSignal<Record<string, ConnectionTestState>>({});
@@ -48,7 +51,11 @@ export function ProviderDeskPage() {
       if (!disposed && generation === generations[source]) setLoading((previous) => ({ ...previous, [source]: false }));
     }
   };
-  onMount(() => { void Promise.allSettled(KINDS.map(load)); });
+  createEffect(() => {
+    for (const source of activeSources()) {
+      if (!generations[source]) void load(source);
+    }
+  });
   const connections = createMemo(() => buildDeskConnections(sources()));
   const catalog = createMemo(() => buildDeskCatalog(sources(), connections()));
   const filteredConnections = createMemo(() => filterDeskConnections(connections(), query.q || "", kind(), query.status));
@@ -117,33 +124,74 @@ export function ProviderDeskPage() {
     finally { if (!disposed) setSyncing(false); }
   };
   const edit = (item: DeskConnection) => navigate(`/settings/providers/${item.kind}/${encodeURIComponent(item.name)}`);
-  const create = (source: ProviderConnectionKind, providerId: string) => navigate(`/settings/providers?tab=catalog&kind=${source}&new=${encodeURIComponent(providerId)}`);
+  const create = (source: ProviderConnectionKind, providerId: string) => {
+    const tab = isWeb() ? "web" : `catalog&kind=${source}`;
+    navigate(`/settings/providers?tab=${tab}&new=${encodeURIComponent(providerId)}`);
+  };
+  const searchLabel = () => section() === "catalog" ? "Search provider catalog"
+    : isWeb() ? "Search web connections" : "Search connections, providers, models";
 
   return (
-    <ProviderSettingsLayout createDialog={false} title={section() === "catalog" ? "Provider Catalog" : section() === "defaults" ? "Provider Defaults" : "Provider Connections"}
-      actions={<Show when={section() !== "defaults"}><Show when={section() === "catalog"} fallback={<button class="btn btn-primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</button>}>
-        <button class="btn" type="button" disabled={syncing() || !sources().llm} onClick={() => void sync()}><RefreshCw size={14} class={syncing() ? "spin" : ""} />{syncing() ? "Syncing..." : "Sync Catalog"}</button>
-        <button class="btn btn-primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</button>
-      </Show></Show>}>
+    <ProviderSettingsLayout createDialog={false}
+      title={isWeb() ? "Search & Web" : section() === "catalog" ? "Provider Catalog" : section() === "defaults" ? "Provider Defaults" : "Provider Connections"}
+      actions={
+        <Show when={isWeb()} fallback={
+          <Show when={section() !== "defaults"}>
+            <Show when={section() === "catalog"} fallback={<button class="btn btn-primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</button>}>
+              <button class="btn" type="button" disabled={syncing() || !sources().llm} onClick={() => void sync()}><RefreshCw size={14} class={syncing() ? "spin" : ""} />{syncing() ? "Syncing..." : "Sync Catalog"}</button>
+              <button class="btn btn-primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</button>
+            </Show>
+          </Show>
+        }>
+          <A class="btn" href="/settings/tools">Tool settings<ArrowRight size={14} /></A>
+        </Show>
+      }
+    >
       <div class="stack provider-desk" data-provider-desk>
-        <For each={KINDS}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><button class="btn btn-sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</button></div></Show>}</For>
-        <Show when={KINDS.some((source) => loading()[source])}><p class="hint" role="status">Loading provider connections...</p></Show>
+        <For each={activeSources()}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><button class="btn btn-sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</button></div></Show>}</For>
+        <Show when={isLoading()}><p class="hint" role="status">Loading provider connections...</p></Show>
+        <Show when={isWeb() && sources().web}>
+          {(web) => (
+            <section class="stack" aria-labelledby="web-services-heading">
+              <h3 id="web-services-heading">Add a web connection</h3>
+              <div class="provider-desk-catalog provider-web-services">
+                <For each={web().services}>{(service) => (
+                  <button
+                    class="provider-picker-card provider-catalog-tile"
+                    type="button"
+                    aria-label={`Add ${service.label} connection`}
+                    data-provider-id={service.type}
+                    data-provider-kind="web"
+                    disabled={Boolean(errors().web || loading().web)}
+                    onClick={() => create("web", service.type)}
+                  >
+                    <div class="provider-catalog-top"><ProviderLogo label={service.label} /><Plus size={15} /></div>
+                    <strong>{service.label}</strong>
+                    <div class="row-wrap">
+                      <For each={service.capabilities}>{(capability) => <span class="badge">{capability === "fetch" ? "Fetch pages" : "Search"}</span>}</For>
+                    </div>
+                  </button>
+                )}</For>
+              </div>
+            </section>
+          )}
+        </Show>
         <Show when={section() === "defaults"} fallback={<>
           <div class="provider-desk-toolbar">
-            <label class="provider-desk-search"><Search size={15} /><input class="input" type="search" aria-label={section() === "catalog" ? "Search provider catalog" : "Search connections, providers, models"} placeholder={section() === "catalog" ? "Search provider catalog..." : "Search connections, providers, models..."} value={query.q || ""} onInput={(event) => setQuery({ q: event.currentTarget.value || undefined, page: undefined }, { replace: true })} /></label>
+            <label class="provider-desk-search"><Search size={15} /><input class="input" type="search" aria-label={searchLabel()} placeholder={`${searchLabel()}...`} value={query.q || ""} onInput={(event) => setQuery({ q: event.currentTarget.value || undefined, page: undefined }, { replace: true })} /></label>
             <div class="provider-desk-filters">
-              <label>Type<select class="input" aria-label="Connection type" value={kind() || "all"} onChange={(event) => setQuery({ tab: section(), kind: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All types</option><For each={KINDS}>{(source) => <option value={source}>{CONNECTION_KIND_LABELS[source]}</option>}</For></select></label>
-              <Show when={section() === "connections"}><label>Status<select class="input" aria-label="Connection status" value={query.status || "all"} onChange={(event) => setQuery({ status: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All statuses</option><option value="configured">Configured</option><option value="incomplete">Incomplete</option><option value="disabled">Disabled</option></select></label></Show>
+              <Show when={!isWeb()}><label>Type<select class="input" aria-label="Connection type" value={kind() || "all"} onChange={(event) => setQuery({ tab: section(), kind: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All types</option><For each={KINDS}>{(source) => <option value={source}>{CONNECTION_KIND_LABELS[source]}</option>}</For></select></label></Show>
+              <Show when={section() !== "catalog"}><label>Status<select class="input" aria-label="Connection status" value={query.status || "all"} onChange={(event) => setQuery({ status: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All statuses</option><option value="configured">Configured</option><option value="incomplete">Incomplete</option><option value="disabled">Disabled</option></select></label></Show>
             </div>
           </div>
           <Show when={section() === "catalog"} fallback={
             <section class="panel provider-desk-table-panel" data-provider-connections>
-              <div class="provider-desk-table-scroll" role="region" aria-label="Saved provider connections" tabindex="0">
-                <table class="provider-desk-table"><thead><tr><th scope="col">Connection / Provider</th><th scope="col">Capabilities</th><th scope="col">Default model</th><th scope="col">Models</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <div class="provider-desk-table-scroll" role="region" aria-label={isWeb() ? "Saved web connections" : "Saved provider connections"} tabindex="0">
+                <table class="provider-desk-table" classList={{ "provider-web-table": isWeb() }}><thead><tr><th scope="col">Connection / Provider</th><th scope="col">Capabilities</th><Show when={!isWeb()}><th scope="col">Default model</th><th scope="col">Models</th></Show><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
                   <tbody><For each={visibleConnections()}>{(item) => <tr data-connection-name={item.name} data-connection-kind={item.kind}>
                     <td><button class="provider-desk-name" type="button" onClick={() => edit(item)}><ProviderLogo label={item.label} url={item.logoUrl} /><span><strong>{item.name}</strong><small>{item.label} · {item.type}</small></span></button></td>
                     <td><div class="row-wrap"><For each={item.capabilities}>{(capability) => <span class="badge">{capability}</span>}</For></div></td>
-                    <td class="mono provider-desk-model">{item.model || "—"}</td><td>{item.kind === "llm" ? item.models.length : "—"}</td>
+                    <Show when={!isWeb()}><td class="mono provider-desk-model">{item.model || "—"}</td><td>{item.kind === "llm" ? item.models.length : "—"}</td></Show>
                     <td><div class="stack provider-desk-status"><span class={`badge ${!item.enabled ? "" : item.configured ? "badge-success" : "badge-warning"}`}>{!item.enabled ? "Disabled" : item.configured ? "Configured" : "Incomplete"}</span><Show when={item.isDefault}><span class="provider-desk-default"><Star size={11} fill="currentColor" />Default</span></Show><Show when={tests()[item.id] && !tests()[item.id].loading}><span class={tests()[item.id].ok ? "hint" : "text-danger"} role="status" title={tests()[item.id].message}>{tests()[item.id].ok ? `⚡ ${tests()[item.id].latency_ms || 0}ms` : "Test failed"}</span></Show></div></td>
                     <td><div class="provider-desk-row-actions">
                       <button class="btn btn-icon btn-sm" type="button" aria-label={`Test connection for ${item.name}`} title={tests()[item.id]?.message || "Test connection"} disabled={unavailable(item) || tests()[item.id]?.loading} onClick={() => void test(item)}><Show when={tests()[item.id]?.loading} fallback={<Sparkles size={14} />}><RefreshCw size={14} class="spin" /></Show></button>
@@ -154,14 +202,18 @@ export function ProviderDeskPage() {
                   </tr>}</For></tbody>
                 </table>
               </div>
-              <Show when={!total() && !KINDS.some((source) => loading()[source])}>
-                <EmptyState
-                  icon={<Search size={22} />}
-                  message="No connections found"
-                  hint="Try another search or add a provider connection."
-                  href="/settings/providers?tab=catalog"
-                  action="Browse provider catalog"
-                />
+              <Show when={!total() && !isLoading() && !(isWeb() && errors().web)}>
+                <Show when={isWeb()} fallback={
+                  <EmptyState
+                    icon={<Search size={22} />}
+                    message="No connections found"
+                    hint="Try another search or add a provider connection."
+                    href="/settings/providers?tab=catalog"
+                    action="Browse provider catalog"
+                  />
+                }>
+                  <EmptyState icon={<Search size={22} />} message="No web connections found" />
+                </Show>
               </Show>
             </section>
           }>
@@ -169,7 +221,7 @@ export function ProviderDeskPage() {
               <div class="provider-catalog-top"><ProviderLogo label={item.label} url={item.logoUrl} /><Show when={item.count} fallback={<Plus size={15} />}><span class="badge">{item.count} saved</span></Show></div>
               <strong>{item.label}</strong><span class="hint">{item.modelCount !== undefined ? `${item.modelCount} catalog models` : item.adapter}</span><span class="badge">{CONNECTION_KIND_LABELS[item.kind]}</span>
             </button>}</For></div>
-            <Show when={!total() && !KINDS.some((source) => loading()[source])}>
+            <Show when={!total() && !isLoading()}>
               <EmptyState
                 icon={<Search size={20} />}
                 message="No providers match your search."

@@ -282,7 +282,7 @@ try {
   };
   const navigate = async suffix => {
     await call('Page.navigate', { url: base + suffix });
-    await until(() => js('document.querySelectorAll(".settings-tabs [role=tab]").length === 5'), 'provider tabs');
+    await until(() => js('document.querySelectorAll(".settings-tabs [role=tab]").length === 6'), 'provider tabs');
   };
   const snapshot = async name => {
     await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
