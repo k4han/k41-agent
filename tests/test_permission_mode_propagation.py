@@ -1,6 +1,7 @@
 """Conversation overrides survive API, routing and runner boundaries."""
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -37,35 +38,62 @@ def test_requests_validate_override(schema, extra):
         schema(message="hi", permission_mode="auto_allow", **extra)
 
 
-def test_edit_endpoint_passes_mode_to_the_edit_runner(isolated_container, monkeypatch):
+@pytest.mark.parametrize("project", [False, True])
+def test_edit_endpoint_passes_mode_and_workspace_to_the_edit_runner(
+    isolated_container, monkeypatch, tmp_path, project,
+):
     import importlib
+    from agent.modules import projects
+    from agent.modules.workspaces import bind_workspace_ref
     from tests.test_api_router import _create_client
+
     router = importlib.import_module("agent.delivery.http.api.router")
     events = importlib.import_module("agent.delivery.http.api.events_v2")
+    workspace = router.resolve_workspace_ref(str(tmp_path))
+    binding = (
+        bind_workspace_ref(workspace, project_id=1, project_workspace_id=2, runtime_generation=1)
+        if project else None
+    )
+    find_binding = AsyncMock(return_value=binding)
+    load_workspace = AsyncMock(return_value=workspace)
+    remember_workspace = AsyncMock()
     captured = {}
+
     async def not_acp(*args):
         return False
-    async def apply_workspace(*args):
-        return None
+
     async def subscribe(**kwargs):
         yield {"type": "final", "content": "done"}
+
     async def session(thread_id, params, *, run_fn, **kwargs):
         captured.update(params)
         captured["runner"] = run_fn
         return SimpleNamespace(subscribe=subscribe, run_id="run", thread_id=thread_id)
+
     monkeypatch.setattr(router, "get_catalog_service", lambda: SimpleNamespace(
         get_agent_card=lambda name: SimpleNamespace(graph_type="react_agent")))
     monkeypatch.setattr(router, "_ensure_chat_agent_available", lambda name: None)
     monkeypatch.setattr(router, "_validate_pool_request", lambda request: None)
     monkeypatch.setattr(router, "thread_is_acp", not_acp)
-    monkeypatch.setattr(router, "_apply_workspace_to_run_params", apply_workspace)
+    monkeypatch.setattr(projects, "get_project_workspace_service", lambda: SimpleNamespace(find_binding=find_binding))
+    monkeypatch.setattr(router, "get_thread_workspace_ref", load_workspace)
+    monkeypatch.setattr(router, "remember_thread_workspace_ref", remember_workspace)
     monkeypatch.setattr(events, "get_chat_stream_manager", lambda: SimpleNamespace(get_or_create_session=session))
     response = _create_client().post("/v2/api/chat/events/edit", json={
         "message": "edited", "thread_id": "api_test", "message_index": 0,
-        "source_checkpoint_id": "checkpoint", "permission_mode": "ask"})
+        "source_checkpoint_id": "checkpoint", "permission_mode": "ask",
+        **({"workspace": binding.model_dump()} if binding else {}),
+    })
     assert response.status_code == 200
     assert captured["permission_mode"] == "ask"
+    assert captured["workspace"] == workspace
     assert captured["runner"] is events.run_agent_edit_protocol_stream
+    find_binding.assert_awaited_once_with(binding, thread_id="api_test", project_id=None, workspace_id=None)
+    remember_workspace.assert_awaited_once_with("api_test", binding if project else workspace)
+    if project:
+        load_workspace.assert_not_awaited()
+    else:
+        load_workspace.assert_awaited_once_with("api_test")
 
 
 @pytest.mark.parametrize("override", [None, "ask"])
