@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { Plus, Square } from "lucide-solid";
+import { Bot, Plus, Terminal as TerminalIcon, X } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 
 import { terminalApi, terminalViewerUrl, type TerminalSession, type useWorkspaceTerminals } from "@/lib/terminals";
@@ -260,27 +260,44 @@ export default function WorkspaceTerminal(props: {
     props.terminals.update(props.scope, opened);
     setSelected(opened.id);
   });
-  const stop = (id: string) => void perform(async () => {
-    const stopped = await terminalApi.stop(props.scope, id, request.signal);
-    if (!request.signal.aborted && stopped) props.terminals.update(props.scope, stopped);
+  const close = (entry: TerminalSession) => void perform(async () => {
+    if (entry.status === "running" && entry.writable) await terminalApi.stop(props.scope, entry.id, request.signal);
+    if (!request.signal.aborted) props.terminals.dismiss(entry.id);
   });
 
   return (
     <div class="workspace-terminal">
       <div class="workspace-terminal-toolbar">
-        <button type="button" class="btn btn-sm" disabled={!supported() || pending()} onClick={start}>
-          <Plus size={14} /> New terminal
+        <Show when={activeSession()}>
+          <div class="workspace-terminal-sessions" aria-label="Terminal sessions" role="group">
+            <For each={sessions().map((entry) => entry.id)}>{(id) => {
+              const entry = () => session(id)!;
+              const title = () => sessionTitle(entry());
+              const isAgent = () => entry().source === "agent";
+              const details = () => `${isAgent() ? "Agent" : "You"} · ${statusText(entry())}`;
+              const active = () => activeSession()?.id === id;
+              return (
+                <div class="workspace-terminal-tab" classList={{ active: active() }}>
+                  <button type="button" class="workspace-terminal-tab-select"
+                    classList={{ "is-running": entry().status === "running" && entry().writable }}
+                    aria-pressed={active()} aria-label={`${title()}, ${details()}`} title={`${title()} · ${details()}\n${entry().cwd}`}
+                    onClick={() => setSelected(id)}>
+                    {isAgent() ? <Bot size={14} aria-hidden="true" /> : <TerminalIcon size={14} aria-hidden="true" />}
+                    <span>{title()}</span>
+                  </button>
+                  <button type="button" class="workspace-icon-btn workspace-terminal-tab-close"
+                    title={`Close ${title()}`} aria-label={`Close ${title()}`} disabled={pending()} onClick={() => close(entry())}>
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            }}</For>
+          </div>
+        </Show>
+        <button type="button" class="workspace-icon-btn workspace-terminal-add" aria-label="New terminal" title="New terminal"
+          disabled={!supported() || pending()} onClick={start}>
+          <Plus size={16} aria-hidden="true" />
         </button>
-        <Show when={activeSession()}>{(current) => (
-          <>
-            <span class="workspace-terminal-status" role="status">{statusText(current())}</span>
-            <Show when={current().status === "running" && current().writable}>
-              <button type="button" class="btn btn-sm" disabled={pending()} onClick={() => stop(current().id)}>
-                <Square size={13} /> Stop terminal
-              </button>
-            </Show>
-          </>
-        )}</Show>
       </div>
       <Show when={error() || props.terminals.error()}><p class="workspace-terminal-error" role="alert">{error() || props.terminals.error()}</p></Show>
       <Show when={props.terminals.error()}>
@@ -297,20 +314,9 @@ export default function WorkspaceTerminal(props: {
       <Show when={supported() && !activeSession()}>
         <p class="workspace-terminal-notice">No terminals in this workspace.</p>
       </Show>
-      <Show when={activeSession()}>
-        <div class="workspace-terminal-sessions" aria-label="Terminal sessions" role="group">
-          <For each={sessions().map((entry) => entry.id)}>{(id) => {
-            const entry = () => session(id)!;
-            return <button type="button" aria-pressed={activeSession()?.id === id} title={entry().cwd} onClick={() => setSelected(id)}>
-              <span>{sessionTitle(entry())}</span>
-              <small>{entry().source === "agent" ? "Agent" : "You"} · {statusText(entry())}</small>
-            </button>;
-          }}</For>
-        </div>
-        <Show when={props.active && activeSession()?.id} keyed>{(id) => (
-          <TerminalViewer scope={props.scope} session={session(id)!} onSessionChange={(next) => props.terminals.update(props.scope, next)} />
-        )}</Show>
-      </Show>
+      <Show when={props.active && activeSession()?.id} keyed>{(id) => (
+        <TerminalViewer scope={props.scope} session={session(id)!} onSessionChange={(next) => props.terminals.update(props.scope, next)} />
+      )}</Show>
     </div>
   );
 }

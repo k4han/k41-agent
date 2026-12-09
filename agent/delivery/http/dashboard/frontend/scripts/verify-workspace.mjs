@@ -498,6 +498,9 @@ try {
     const terminalPanel = 'document.querySelector(".workspace-terminal-panel")';
     const output = 'document.querySelector(".xterm-rows")?.textContent';
     const button = label => `Array.from(${terminalPanel}.querySelectorAll("button")).find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
+    const sessionTab = name => `Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-tab-select')).find(button => button.textContent.trim() === ${JSON.stringify(name)})`;
+    const closeSession = name => `${sessionTab(name)}.parentElement.querySelector('.workspace-terminal-tab-close')`;
+    const newTerminal = `${terminalPanel}.querySelector('button[aria-label="New terminal"]')`;
     const openTerminal = `document.querySelector('button[aria-label="New tab"]').click();
       Array.from(document.querySelectorAll('[role="menuitem"]')).find(item => item.textContent.includes('Terminal')).click();`;
     assert.equal(await js('workspaceTest.terminalRequests[0].query.includes("runtime_generation=7")'), true);
@@ -514,14 +517,21 @@ try {
     assert.deepEqual(await js('workspaceTest.terminalInputs[0]'), { id: 'agent-one', data: 'yes\n' });
 
     await js('workspaceTest.addAgentTerminal("protected", false);');
-    await until(() => js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).some(button => button.textContent.includes('Protected agent command'))`), 'read-only agent session is listed');
-    await js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).find(button => button.textContent.includes('Protected agent command')).click();`);
+    await until(() => js(`Boolean(${sessionTab('Protected agent command')})`), 'read-only agent session is listed');
+    await js(`${sessionTab('Protected agent command')}.click()`);
     await until(() => js(`${output}?.includes("Protected agent command")`), 'read-only replay');
     assert.equal(await js('!!document.querySelector(\'input[aria-label="Standard input"]\')'), false);
-    assert.equal(await js(`Boolean(${button('Stop terminal')})`), false);
+    await js(`${closeSession('Protected agent command')}.click()`);
+    await until(() => js(`!${sessionTab('Protected agent command')} && ${output}?.includes("Agent command")`), 'closing a read-only tab detaches its viewer');
 
-    await js(`${button('New terminal')}.click()`);
+    assert.equal(await js(`${newTerminal}.previousElementSibling.matches('.workspace-terminal-sessions')`), true);
+    assert.equal(await js(`${newTerminal}.textContent.trim()`), '');
+    assert.equal(await js(`getComputedStyle(${newTerminal}).borderTopWidth`), '0px');
+    assert.equal(await js(`getComputedStyle(${newTerminal}).borderRadius`), '0px');
+    await js(`${newTerminal}.click()`);
     await until(() => js(`${output}?.includes("User shell") && workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.includes('resize'))`), 'PTY output and resize');
+    assert.equal(await js(`${sessionTab('User shell')}.firstElementChild.tagName`), 'svg');
+    assert.equal(await js(`Boolean(${button('Stop terminal')})`), false);
     assert.equal(await js('workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.startsWith("\\x1b"))'), false, 'replayed query must not send input');
     await js('document.querySelector(".xterm-helper-textarea").focus()');
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 });
@@ -533,19 +543,28 @@ try {
     assert.equal(await js('workspaceTest.terminalSocketCount()'), 0, 'closing the tab detaches the viewer');
     assert.equal(await js('workspaceTest.terminalRequests.some(request => request.path.endsWith("/stop"))'), false);
     await js(openTerminal);
-    await until(() => js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).some(button => button.textContent.includes("User shell"))`), 'detached shell can be listed');
-    await js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).find(button => button.textContent.includes('User shell')).click();
-      ${button('Stop terminal')}.click();`);
+    await until(() => js(`Boolean(${sessionTab('User shell')})`), 'detached shell can be listed');
+    assert.equal(await js(`Boolean(${sessionTab('Protected agent command')})`), false);
+    if (await js('matchMedia("(hover: hover)").matches')) {
+      assert.equal(await js(`getComputedStyle(${closeSession('User shell')}).opacity`), '0');
+      const point = await js(`(() => {
+        const rect = ${sessionTab('User shell')}.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await until(() => js(`getComputedStyle(${closeSession('User shell')}).opacity === '1'`), 'hover reveals close button');
+    }
+    await js(`${closeSession('User shell')}.click()`);
     await until(() => js(`workspaceTest.terminalRequests.some(request => request.path.endsWith("/user-1/stop"))
-      && ${terminalPanel}.querySelector(".workspace-terminal-status").textContent === "Stopped"`), 'only explicit stop ends the shell');
+      && !${sessionTab('User shell')}`), 'closing the shell tab stops the process and removes the tab');
 
     await js('workspaceTest.setBackend("modal");');
     await js(openTerminal);
     await until(() => js(`${terminalPanel}.textContent.includes("unavailable for this workspace backend")`), 'unsupported backend state');
-    assert.equal(await js(`${button('New terminal')}.disabled`), true);
+    assert.equal(await js(`${newTerminal}.disabled`), true);
     assert.equal(await js('workspaceTest.terminalSocketCount()'), 0, 'workspace scope change detaches the old viewer');
     assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-    console.log('PASS: terminal discovery, shared pipe input, read-only agent output, PTY resize and keyboard, reconnect, detach, and unsupported backends.');
+    console.log('PASS: terminal discovery, shared pipe input, read-only agent output, PTY resize and keyboard, reconnect, detach, session close, and unsupported backends.');
   }
 } finally {
   if (call && ws?.readyState === WebSocket.OPEN) await Promise.race([call('Browser.close'), delay(2000)]).catch(() => {});

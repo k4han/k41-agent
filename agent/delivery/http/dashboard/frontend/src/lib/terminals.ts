@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 
 import { apiFetch } from "@/lib/api";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
@@ -39,14 +39,20 @@ export function terminalViewerUrl(): string {
 
 export function useWorkspaceTerminals(query: () => string, visible: () => boolean) {
   const [listed, setListed] = createSignal<{ query: string; result: TerminalList }>();
+  const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set());
   const [error, setError] = createSignal("");
   let current: ReturnType<typeof createRefreshQueue> | undefined;
   let timer: number | undefined;
   let revision = 0;
-  const data = () => {
+  const scopedResult = () => {
     const entry = listed();
     return entry?.query === query() ? entry.result : undefined;
   };
+  const data = createMemo(() => {
+    const result = scopedResult();
+    const hidden = dismissed();
+    return result && hidden.size ? { ...result, sessions: result.sessions.filter((session) => !hidden.has(session.id)) } : result;
+  });
   const refresh = () => current?.refresh(true);
   const invalidate = () => {
     if (!current || timer !== undefined) return;
@@ -97,7 +103,7 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
   const update = (scope: string, session: TerminalSession) => {
     if (scope !== query()) return;
     revision += 1;
-    const entries = data()?.sessions ?? [];
+    const entries = scopedResult()?.sessions ?? [];
     setListed({
       query: scope,
       result: {
@@ -109,5 +115,7 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
     });
   };
 
-  return { data, error, refresh, update };
+  const dismiss = (id: string) => setDismissed((ids) => new Set(ids).add(id));
+
+  return { data, error, refresh, update, dismiss };
 }

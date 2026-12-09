@@ -21,20 +21,20 @@
 }
 
 .workspace-terminal-toolbar {
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  padding-block: 4px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
 }
 
-.workspace-terminal-status,
+.workspace-terminal-toolbar .workspace-terminal-add {
+  flex: 0 0 auto;
+  border-radius: 0;
+}
+
 .workspace-terminal-notice {
   color: var(--muted);
   font-size: 12px;
-}
-
-.workspace-terminal-status {
-  flex: 1;
-  min-width: 80px;
 }
 
 .workspace-terminal-notice,
@@ -54,41 +54,70 @@
 
 .workspace-terminal-sessions {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 6px;
   overflow-x: auto;
-  padding: 7px 10px 0;
+  padding: 2px;
 }
 
-.workspace-terminal-sessions button {
-  display: grid;
+.workspace-terminal-tab {
+  display: flex;
   flex: 0 0 auto;
-  min-width: 88px;
+  align-items: center;
   max-width: 200px;
-  gap: 1px;
-  padding: 4px 8px;
+  padding-inline-end: 3px;
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--fg);
   background: var(--surface);
-  text-align: left;
-  font-size: 12px;
 }
 
-.workspace-terminal-sessions button[aria-pressed="true"] {
+.workspace-terminal-tab.active {
   border-color: var(--info);
   background: var(--surface-2);
 }
 
-.workspace-terminal-sessions :is(small, span) {
+.workspace-terminal-tab-select {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 28px;
+  gap: 6px;
+  padding: 3px 5px 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+  font-size: 12px;
+}
+
+.workspace-terminal-tab-select svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.workspace-terminal-tab-select.is-running svg {
+  color: var(--success);
+}
+
+.workspace-terminal-tab-select span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workspace-terminal-sessions small {
-  font-size: 11px;
-  color: var(--muted);
+.workspace-terminal-tab .workspace-terminal-tab-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+}
+
+@media (hover: hover) {
+  .workspace-terminal-tab:not(:hover, :focus-within) .workspace-terminal-tab-close {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .workspace-terminal-screen {
