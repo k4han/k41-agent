@@ -44,6 +44,7 @@ import { getBackends } from "@/lib/catalogStore";
 import { highlightCode, languageFromPath } from "@/lib/codeHighlight";
 import { useBrowserSession, type BrowserSession } from "@/lib/useBrowserSession";
 import { useComputerSession } from "@/lib/useComputerSession";
+import { useWorkspaceTerminals } from "@/lib/terminals";
 import type { WorkspaceGit } from "@/lib/useWorkspaceGit";
 import { matchesWorkspaceEvent, singleFlight, visibleWorkspaceDirectories, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, WORKSPACE_REFRESH_DELAY_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
@@ -109,14 +110,19 @@ type WorkspaceResolvePayload = {
   workspace: WorkspaceRef;
 };
 
-type WorkspaceTab = "git" | "files" | "browser" | "desktop" | "settings" | `file:${string}`;
+type WorkspacePrimaryTab = "git" | "files" | "browser" | "desktop" | "terminal" | "settings";
+type WorkspaceTab = WorkspacePrimaryTab | `file:${string}`;
 
 const MAX_SELECTED_GIT_PATHS = 500;
+const workspaceTabLabels: Record<WorkspacePrimaryTab, string> = {
+  files: "Files", git: "Git", settings: "Settings", desktop: "Desktop", browser: "Browser", terminal: "Terminal",
+};
 const gitChangeLabels: Record<string, string> = {
   A: "added", C: "copied", D: "deleted", M: "modified", R: "renamed", T: "modified", U: "conflicted", "?": "untracked",
 };
 const BrowserPanel = lazy(() => import("@/components/BrowserPanel").then(module => ({ default: module.BrowserPanel })));
 const WorkspaceDesktop = lazy(() => import("@/components/WorkspaceDesktop").then(module => ({ default: module.WorkspaceDesktop })));
+const WorkspaceTerminal = lazy(() => import("@/components/WorkspaceTerminal"));
 const WorkspaceProjectSettings = lazy(() => import("@/components/WorkspaceProjectSettings").then(module => ({ default: module.WorkspaceProjectSettings })));
 const DiffView = lazy(() => import("@/components/WorkspaceDiffView"));
 
@@ -303,13 +309,16 @@ export function WorkspaceExplorer(props: {
   const settingsTabId = `workspace-settings-tab-${createUniqueId()}`;
   const settingsPanelId = `${settingsTabId}-panel`;
   let settingsTrigger: HTMLButtonElement | undefined;
-  const primaryTabs = createMemo(() => openTabs().filter((tab) => !tab.startsWith("file:") && (tab !== "settings" || settingsOwner())));
+  const primaryTabs = createMemo(() => openTabs().filter(
+    (tab): tab is WorkspacePrimaryTab => !tab.startsWith("file:") && (tab !== "settings" || Boolean(settingsOwner())),
+  ));
   const fileTabs = createMemo(() => openTabs().filter((tab) => tab.startsWith("file:")));
   const browserActive = () => lastPrimaryTab() === "browser" && openTabs().includes("browser");
   const desktopActive = () => lastPrimaryTab() === "desktop" && openTabs().includes("desktop");
+  const terminalActive = () => lastPrimaryTab() === "terminal" && openTabs().includes("terminal");
   const settingsActive = () => Boolean(settingsOwner()) && lastPrimaryTab() === "settings";
   // These views occupy the explorer body while file tabs remain open.
-  const panelActive = () => browserActive() || desktopActive() || settingsActive();
+  const panelActive = () => browserActive() || desktopActive() || terminalActive() || settingsActive();
   // Any backend whose catalog entry has the "desktop" capability gets the Desktop tab.
   const desktopBackend = () => {
     const backend = props.workspace?.backend || "";
@@ -318,7 +327,12 @@ export function WorkspaceExplorer(props: {
   const desktopLocator = () => desktopBackend() ? (props.workspace?.locator || "").trim() : "";
   const [browserMounted, setBrowserMounted] = createSignal(false);
   const [desktopMounted, setDesktopMounted] = createSignal(false);
-  createEffect(() => { if (browserActive()) setBrowserMounted(true); if (desktopActive()) setDesktopMounted(true); });
+  const [terminalMounted, setTerminalMounted] = createSignal(false);
+  createEffect(() => {
+    if (browserActive()) setBrowserMounted(true);
+    if (desktopActive()) setDesktopMounted(true);
+    if (terminalActive()) setTerminalMounted(true);
+  });
   let explorerRef: HTMLElement | undefined;
   const [containerWidth, setContainerWidth] = createSignal(
     typeof window !== "undefined" ? window.innerWidth : 640
@@ -558,6 +572,25 @@ export function WorkspaceExplorer(props: {
   // draft is selected (no resolved workspace), we leave the locator empty and
   // let the backend resolve the workspace from `thread_id` alone.
   const queryWorkspace = createMemo(() => props.workspace ?? null);
+  const terminalQuery = createMemo(() => {
+    const workspace = queryWorkspace();
+    if (!workspace?.locator.trim()) return "";
+    const runtime = props.binding?.runtime_generation;
+    return buildWorkspaceQuery(
+      props.threadId,
+      workspace,
+      runtime == null ? undefined : { runtime_generation: String(runtime) },
+      props.binding,
+    );
+  });
+  const terminals = useWorkspaceTerminals(terminalQuery, canAutoRefresh);
+  const dismissedAgentTerminals = new Set<string>();
+  createEffect(on(() => [terminalQuery(), terminals.data()?.sessions] as const, ([scope, sessions], previous) => {
+    if (scope !== previous?.[0]) dismissedAgentTerminals.clear();
+    const running = new Set(sessions?.filter((item) => item.source === "agent" && item.status === "running").map((item) => item.id));
+    for (const id of dismissedAgentTerminals) if (!running.has(id)) dismissedAgentTerminals.delete(id);
+    if (Array.from(running).some((id) => !dismissedAgentTerminals.has(id))) addBackgroundTab("terminal");
+  }));
   const isLocalWorkspace = () => (effectiveWorkspace()?.backend || "local") === "local";
   const effectiveBackend = (): WorkspaceBackendKey => {
     const backend = effectiveWorkspace()?.backend;
@@ -822,6 +855,8 @@ export function WorkspaceExplorer(props: {
       syncBrowserTab();
       syncGitTab();
       if (computerSession.state()?.running) addBackgroundTab("desktop");
+      if (terminals.data()?.sessions.some((entry) => entry.source === "agent" && entry.status === "running"
+        && !dismissedAgentTerminals.has(entry.id))) addBackgroundTab("terminal");
       setActionMenuPath(null);
       setPlusMenuOpen(false);
       setFilePayloads(reconcile({}));
@@ -1015,7 +1050,7 @@ export function WorkspaceExplorer(props: {
 
   const openTab = (tab: WorkspaceTab) => {
     setOpenTabs((current) => (current.includes(tab) ? current : [...current, tab]));
-    const fullWidth = tab === "browser" || tab === "desktop" || tab === "settings";
+    const fullWidth = tab === "browser" || tab === "desktop" || tab === "terminal" || tab === "settings";
     if (!fullWidth || !activeTab().startsWith("file:")) setActiveTab(tab);
     if (!tab.startsWith("file:")) {
       setLastPrimaryTab(tab);
@@ -1060,6 +1095,11 @@ export function WorkspaceExplorer(props: {
     }
     if (tab === "browser") dismissedBrowsers.set(props.threadId, browserSession.sessionKey());
     if (tab === "desktop") desktopDismissed = true;
+    if (tab === "terminal") {
+      for (const entry of terminals.data()?.sessions ?? []) {
+        if (entry.source === "agent" && entry.status === "running") dismissedAgentTerminals.add(entry.id);
+      }
+    }
     if (tab === "git") {
       changesDismissed = true;
       props.git?.dismiss();
@@ -1561,7 +1601,7 @@ export function WorkspaceExplorer(props: {
               const isFiles = tab === "files";
               const isChanges = tab === "git";
               const isSettings = tab === "settings";
-              const label = isFiles ? "Files" : isChanges ? "Git" : isSettings ? "Settings" : tab === "desktop" ? "Desktop" : "Browser";
+              const label = workspaceTabLabels[tab];
 
               return (
                 <div
@@ -1599,6 +1639,7 @@ export function WorkspaceExplorer(props: {
                       </Show>
                       <Show when={tab === "browser"}><Globe size={14} /></Show>
                       <Show when={tab === "desktop"}><Monitor size={14} /></Show>
+                      <Show when={tab === "terminal"}><Terminal size={14} /></Show>
                       <Show when={isSettings}><Settings size={14} /></Show>
                     </span>
                     <button
@@ -1706,17 +1747,12 @@ export function WorkspaceExplorer(props: {
                       <Show when={openTabs().includes("desktop")}><span class="workspace-menu-pill">Open</span></Show>
                     </button>
                   </Show>
-                  <div class="workspace-menu-divider" />
-                  <div
-                    class="workspace-plus-menu-item is-disabled"
-                    title="Terminal support coming soon"
-                    role="menuitem"
-                    aria-disabled="true"
-                  >
+                  <button class={`workspace-plus-menu-item ${openTabs().includes("terminal") ? "is-open" : ""}`}
+                    type="button" role="menuitem" onClick={() => { openTab("terminal"); setPlusMenuOpen(false); }}>
                     <Terminal size={15} />
                     <span>Terminal</span>
-                    <span class="workspace-menu-pill badge-soon">Soon</span>
-                  </div>
+                    <Show when={openTabs().includes("terminal")}><span class="workspace-menu-pill">Open</span></Show>
+                  </button>
                 </div>
               </Portal>
             </Show>
@@ -1942,6 +1978,15 @@ export function WorkspaceExplorer(props: {
         <Show when={desktopLocator() && desktopMounted() && openTabs().includes("desktop")}>
           <section class="workspace-desktop-panel workspace-tab-panel" role="tabpanel" aria-label="Desktop" hidden={!desktopActive()}>
             <Suspense><WorkspaceDesktop backend={desktopBackend()} locator={desktopLocator()} active={canAutoRefresh() && desktopActive()} compact={isCompact()} /></Suspense>
+          </section>
+        </Show>
+        <Show when={terminalMounted() && openTabs().includes("terminal")}>
+          <section class="workspace-terminal-panel workspace-tab-panel" role="tabpanel" aria-label="Terminal" hidden={!terminalActive()}>
+            <Show when={terminalQuery()} keyed fallback={<p class="empty compact">Choose a workspace to open a terminal.</p>}>
+              {(scope) => <Suspense fallback={<p class="empty compact" role="status">Loading terminal…</p>}>
+                <WorkspaceTerminal scope={scope} active={canAutoRefresh() && terminalActive()} terminals={terminals} />
+              </Suspense>}
+            </Show>
           </section>
         </Show>
         <Show when={settingsOwner()} keyed>{(project) => (

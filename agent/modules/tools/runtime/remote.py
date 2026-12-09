@@ -428,6 +428,7 @@ print(json.dumps({"running": running}))
         """Prepare each sandbox's operations in one RPC before authorizing effects."""
         groups = {}
         for name, values, context in invocations:
+            self._assert_terminal_support(name, values)
             client = await self.client(context)
             groups.setdefault(client, []).append((name, values, context))
         for client, items in groups.items():
@@ -445,11 +446,18 @@ print(json.dumps({"running": running}))
                 if cache is not None:
                     cache[self.preparation_key(name, values, context)] = prepared
 
+    @staticmethod
+    def _assert_terminal_support(name, values):
+        if name == "bash" and values.get("tty"):
+            raise CodingError("unsupported_terminal", "Interactive terminals are only available on the host.")
+
     async def prepare(self, name, values, context):
+        self._assert_terminal_support(name, values)
         client = await self.client(context)
         await self.authorize(client, name, values, context, allow_interrupt=True)
 
     async def execute(self, name, values, context, *, secret_resolver=None):
+        self._assert_terminal_support(name, values)
         client = await self.client(context)
         approved = await self.authorize(client, name, values, context, allow_interrupt=False)
         request = self.request("execute", name, values, context, workspace=client.backend.root)

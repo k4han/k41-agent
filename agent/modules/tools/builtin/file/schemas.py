@@ -12,6 +12,9 @@ class ExecInput(Input):
     workdir: str | None = None
     timeout_seconds: float = Field(default=120, ge=1, le=600)
     yield_time_ms: int = Field(default=1000, ge=0, le=30000)
+    # Omit the default from existing invocation fingerprints and sandbox requests.
+    tty: bool = Field(default=False, exclude_if=lambda value: not value,
+                      description="Use an interactive terminal for a host command that requires a TTY.")
 
 
 class ProcessInput(Input):

@@ -357,7 +357,8 @@ async def test_batch_replay_uses_the_same_validated_arguments_as_native_tools(
     coding_tool = make_coding_tool(name)
     executions = []
 
-    async def execute(operation, values, ctx):
+    async def execute(operation, values, ctx, *, show_in_terminal=False):
+        assert show_in_terminal is (name == "bash")
         executions.append(values)
         return ToolResult(content="done")
 

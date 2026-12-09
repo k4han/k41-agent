@@ -82,7 +82,7 @@ async def test_project_credentials_are_supplied_after_remote_authorization(remot
     monkeypatch.setattr(client, "call", capture)
     monkeypatch.setattr(service, "resolve_process_secrets", credentials)
     result = await invoke(service, context, "bash", command=python_command(
-        "import os; assert os.environ['TOKEN']; print(os.environ['TOKEN'])"), yield_time_ms=0)
+        "import os; assert os.environ['TOKEN']; print(os.environ['TOKEN'])"), yield_time_ms=0, tty=False)
     assert result.error is None
     job = worker.processes.jobs[result.data["process_id"]]
     await job.finished.wait()
@@ -92,7 +92,23 @@ async def test_project_credentials_are_supplied_after_remote_authorization(remot
     assert execute_request["execution_secrets"] == {"TOKEN": "remote-host-private-token"}
     assert "remote-host-private-token" not in json.dumps(execute_request["context"])
     assert "remote-host-private-token" not in json.dumps(execute_request["values"])
+    assert "tty" not in execute_request["values"]
     await worker.processes.close()
+
+
+@pytest.mark.asyncio
+async def test_sandbox_shell_rejects_tty_before_contacting_worker(remote_coding, monkeypatch):
+    service, context, _, worker = remote_coding
+
+    async def unexpected_client(*args):
+        pytest.fail("A sandbox with no terminal capability must not receive a TTY request.")
+
+    monkeypatch.setattr(service.remote, "client", unexpected_client)
+    try:
+        result = await invoke(service, context, "bash", command="echo probe", tty=True)
+        assert result.error.code == "unsupported_terminal"
+    finally:
+        await worker.processes.close()
 
 
 @pytest.mark.asyncio

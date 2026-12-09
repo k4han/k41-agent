@@ -31,6 +31,7 @@ from agent.modules.tools import (
     get_builtin_tool_config_schemas,
     resolve_global_tool_config_schemas,
 )
+from agent.shared.config.constants import TERMINAL_TWO_LINE_PROMPT_KEY
 from agent.shared.config.web_connections import (
     connection_payload, is_legacy_web_key, translate_legacy_updates, validate_tool_references, web_tool_schemas, web_tool_sources,
 )
@@ -184,6 +185,8 @@ async def update_setting(
     if (key.startswith("tools.") or is_channel_context_trim_setting(key)) and value is None:
         # Reset: remove the stored override so the schema default applies.
         delete_config_tree(service, key)
+    elif key == TERMINAL_TWO_LINE_PROMPT_KEY:
+        update_config_settings(service, values, require_writable=True)
     else:
         service.update_setting(key, value)
     invalidate_agent_provider_options_cache()

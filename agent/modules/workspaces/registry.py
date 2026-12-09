@@ -36,13 +36,16 @@ class WorkspaceBackendDescriptor(IntegrationDescriptor):
     # Returns a WorkspaceComputer. Setting it is what gives a backend the
     # "desktop" capability; the capability is derived, never declared.
     computer_loader: str = ""
+    terminal_loader: str = ""
     requires_api_key: bool = False
     default_root: str = ""
 
     def __post_init__(self) -> None:
-        capabilities = set(self.capabilities) - {"desktop"}
+        capabilities = set(self.capabilities) - {"desktop", "terminal"}
         if self.computer_loader:
             capabilities.add("desktop")
+        if self.terminal_loader:
+            capabilities.add("terminal")
         object.__setattr__(self, "capabilities", frozenset(capabilities))
 
 
@@ -58,6 +61,7 @@ BUILTIN_WORKSPACE_BACKEND_DESCRIPTORS = (
         backend_factory_loader=(
             "agent.modules.workspaces.local_backend:create_local_backend"
         ),
+        terminal_loader="agent.modules.workspaces.terminal:open_local_workspace_terminal",
     ),
     WorkspaceBackendDescriptor(
         kind="workspace_backend",

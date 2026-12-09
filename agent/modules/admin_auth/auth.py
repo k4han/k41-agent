@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
 import secrets
+import time
 from urllib.parse import urlencode
 
 import jwt
@@ -16,6 +18,19 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
+
+
+@dataclass(frozen=True)
+class AdminSession:
+    admin_id: int
+    version: int
+    expires_at: float
+
+    async def is_valid(self) -> bool:
+        if time.time() >= self.expires_at:
+            return False
+        admin = await get_admin_auth_service().get_admin_by_id(self.admin_id)
+        return admin is not None and admin.session_version == self.version
 
 
 def get_secret_key() -> str:
@@ -37,6 +52,10 @@ def create_access_token(data: dict) -> str:
 
 
 async def get_current_admin(request: Request) -> str:
+    return str((await get_current_admin_session(request)).admin_id)
+
+
+async def get_current_admin_session(request: Request) -> AdminSession:
     token = request.cookies.get("admin_token")
     if "Authorization" in request.headers:
         auth_header = request.headers["Authorization"]
@@ -64,10 +83,8 @@ async def get_current_admin(request: Request) -> str:
         if not admin_id_str:
             raise ValueError("Missing admin subject")
 
-        admin_id = int(admin_id_str)
-        service = get_admin_auth_service()
-        admin = await service.get_admin_by_id(admin_id)
-        if admin is None or payload.get("ver") != admin.session_version:
+        session = AdminSession(int(admin_id_str), payload["ver"], float(payload["exp"]))
+        if not await session.is_valid():
             raise ValueError("Admin not found")
 
     except Exception:
@@ -95,7 +112,7 @@ async def get_current_admin(request: Request) -> str:
             status_code=status.HTTP_302_FOUND,
             headers={"Location": _auth_location(request, "/change-password")},
         )
-    return str(admin_id)
+    return session
 
 
 def _auth_location(request: Request, destination: str) -> str:

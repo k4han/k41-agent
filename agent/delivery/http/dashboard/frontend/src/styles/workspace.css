@@ -527,18 +527,13 @@ body.workspace-resizing * {
   transition: background-color 100ms ease;
 }
 
-.workspace-plus-menu-item:hover:not(.is-disabled) {
+.workspace-plus-menu-item:hover {
   background: var(--surface-2);
 }
 
 .workspace-plus-menu-item.is-open {
   color: var(--fg);
   font-weight: 500;
-}
-
-.workspace-plus-menu-item.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .workspace-menu-pill {
@@ -549,11 +544,6 @@ body.workspace-resizing * {
   border-radius: 4px;
   background: var(--surface-3);
   color: var(--muted);
-}
-
-.workspace-menu-pill.badge-soon {
-  background: color-mix(in srgb, var(--info) 14%, transparent);
-  color: var(--info);
 }
 
 .workspace-menu-divider {

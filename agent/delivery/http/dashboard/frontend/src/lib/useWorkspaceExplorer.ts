@@ -108,7 +108,8 @@ export function useWorkspaceExplorer(getShellRef: () => HTMLDivElement | undefin
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && fullscreen()) {
+      const terminalFocused = event.target instanceof Element && event.target.closest('[data-remote-keyboard="terminal"]');
+      if (event.key === "Escape" && fullscreen() && !terminalFocused) {
         event.preventDefault();
         setFullscreen(false);
       }

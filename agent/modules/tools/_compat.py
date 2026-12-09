@@ -30,6 +30,9 @@ _EXPORT_GROUPS = {
     "builtin.file.service": (
         'clear_conversation_storage', 'stop_thread_processes',
     ),
+    "builtin.file.processes": (
+        'resolve_shell',
+    ),
     "permissions.batch": (
         'prepare_permissions',
     ),
@@ -77,6 +80,9 @@ _EXPORT_GROUPS = {
     ),
     "runtime.process_control": (
         ('kill_process_tree', 'kill_tree'), ('spawn_contained_process', 'spawn_contained'),
+    ),
+    "runtime.windows_job": (
+        'WindowsJob',
     ),
     "runtime.remote": (
         'coding_authorization_scope',

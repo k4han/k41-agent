@@ -38,7 +38,7 @@ export default defineConfig({
       "/health": fastApiTarget,
       "/api": fastApiTarget,
       "/v2/api": fastApiTarget,
-      "/dashboard-api": fastApiTarget,
+      "/dashboard-api": { target: fastApiTarget, ws: true },
       "/services": fastApiTarget,
       "/agents/cards": fastApiTarget,
       "/agents/reload": fastApiTarget,

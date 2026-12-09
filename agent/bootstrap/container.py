@@ -181,6 +181,7 @@ class AppContainer:
     _project_workspace_service: Any = field(default=None, repr=False)
     _instabox_service: Any = field(default=None, repr=False)
     _computer_control: Any = field(default=None, repr=False)
+    _terminal_service: Any = field(default=None, repr=False)
     _mcp_loaded: bool = field(default=False, repr=False)
     _mcp_load_lock: Any = field(default=None, repr=False)
     _mcp_load_task: Any = field(default=None, repr=False)
@@ -770,6 +771,8 @@ class AppContainer:
             self._mcp_load_task.cancel()
             await asyncio.gather(self._mcp_load_task, return_exceptions=True)
             self._mcp_load_task = None
+        if self._terminal_service is not None:
+            await self._terminal_service.close()
         if self._coding_service is not None:
             if self._project_workspace_service is not None:
                 self._project_workspace_service.closing = True
@@ -781,6 +784,7 @@ class AppContainer:
                 await asyncio.gather(*watchers, return_exceptions=True)
         elif self._tool_runtime is not None:
             await self._tool_runtime.close()
+        self._terminal_service = None
         if self._project_workspace_service is not None:
             await self._project_workspace_service.close()
         if self._instabox_service is not None:

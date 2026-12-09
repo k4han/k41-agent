@@ -110,7 +110,9 @@ try {
   await call('Runtime.enable');
   const row = path => `Array.from(document.querySelectorAll('.workspace-tree-row')).find(row => row.title === ${JSON.stringify(path)})`;
   const tab = title => `Array.from(document.querySelectorAll('.workspace-tab')).find(tab => tab.title === ${JSON.stringify(title)})`;
-  if (!process.argv.includes('--services-only')) {
+  const servicesOnly = process.argv.includes('--services-only');
+  const terminalsOnly = process.argv.includes('--terminals-only');
+  if (!servicesOnly && !terminalsOnly) {
   await call('Page.navigate', { url: base + '/__workspace?large=1' });
   await until(() => js('document.querySelectorAll(".workspace-tree-row").length > 0'), 'large workspace');
   assert.ok(await js('document.querySelectorAll(".workspace-tree-row").length < 100'), '5000 files must have bounded DOM');
@@ -451,6 +453,7 @@ try {
   console.log('PASS: workspace changes cancel obsolete reads, reset tabs and expansion, and disposed explorers ignore queued refresh.');
   }
 
+  if (!terminalsOnly) {
   await call('Page.navigate', { url: base + '/__workspace?services=1' });
   await until(() => js('!!window.workspaceTest && document.querySelectorAll(".workspace-tree-row").length > 0 && workspaceTest.serviceRequests.length >= 2'), 'service discovery fixture');
   await delay(400);
@@ -487,6 +490,63 @@ try {
   assert.equal(await js('workspaceTest.pollCount()'), 0);
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
   console.log('PASS: idle Files default, background service tabs, manual dismissals, new episodes, inactive polling, lazy viewers and collapsed-workspace handoffs.');
+  }
+
+  if (!servicesOnly) {
+    await call('Page.navigate', { url: base + '/__workspace?terminals=1' });
+    await until(() => js('window.workspaceTest?.terminalRequests.length >= 1'), 'terminal discovery');
+    const terminalPanel = 'document.querySelector(".workspace-terminal-panel")';
+    const output = 'document.querySelector(".xterm-rows")?.textContent';
+    const button = label => `Array.from(${terminalPanel}.querySelectorAll("button")).find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
+    const openTerminal = `document.querySelector('button[aria-label="New tab"]').click();
+      Array.from(document.querySelectorAll('[role="menuitem"]')).find(item => item.textContent.includes('Terminal')).click();`;
+    assert.equal(await js('workspaceTest.terminalRequests[0].query.includes("runtime_generation=7")'), true);
+    await js('workspaceTest.setRunning(true); workspaceTest.addAgentTerminal("agent-one");');
+    await until(() => js(`!!(${tab('Terminal')})`), 'running agent terminal is discovered');
+    assert.equal(await js(`${tab('Files Explorer')}.getAttribute('aria-selected')`), 'true');
+    assert.equal(await js(`Boolean(${terminalPanel})`), false, 'background terminal viewer stays unloaded');
+
+    await js(`${tab('Terminal')}.click()`);
+    await until(() => js(`${output}?.includes("Agent command") && document.querySelector('input[aria-label="Standard input"]')`), 'pipe output and input');
+    await js(`const stdin = document.querySelector('input[aria-label="Standard input"]');
+      stdin.value = 'yes'; stdin.dispatchEvent(new Event('input', { bubbles: true }));
+      ${button('Send')}.click();`);
+    assert.deepEqual(await js('workspaceTest.terminalInputs[0]'), { id: 'agent-one', data: 'yes\n' });
+
+    await js('workspaceTest.addAgentTerminal("protected", false);');
+    await until(() => js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).some(button => button.textContent.includes('Protected agent command'))`), 'read-only agent session is listed');
+    await js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).find(button => button.textContent.includes('Protected agent command')).click();`);
+    await until(() => js(`${output}?.includes("Protected agent command")`), 'read-only replay');
+    assert.equal(await js('!!document.querySelector(\'input[aria-label="Standard input"]\')'), false);
+    assert.equal(await js(`Boolean(${button('Stop terminal')})`), false);
+
+    await js(`${button('New terminal')}.click()`);
+    await until(() => js(`${output}?.includes("User shell") && workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.includes('resize'))`), 'PTY output and resize');
+    assert.equal(await js('workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.startsWith("\\x1b"))'), false, 'replayed query must not send input');
+    await js('document.querySelector(".xterm-helper-textarea").focus()');
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 });
+    await until(() => js('workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data === "\\x03")'), 'PTY sends Ctrl+C');
+    await js('workspaceTest.disconnectTerminals()');
+    await until(() => js(`${output}?.includes("User shell") && workspaceTest.terminalSocketCount() === 1
+      && workspaceTest.terminalRequests.filter(request => request.path.endsWith("/user-1/ticket")).length === 2`), 'PTY reconnects and replays without creating a shell');
+    await js(`${tab('Terminal')}.querySelector('.workspace-tab-close').click()`);
+    assert.equal(await js('workspaceTest.terminalSocketCount()'), 0, 'closing the tab detaches the viewer');
+    assert.equal(await js('workspaceTest.terminalRequests.some(request => request.path.endsWith("/stop"))'), false);
+    await js(openTerminal);
+    await until(() => js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).some(button => button.textContent.includes("User shell"))`), 'detached shell can be listed');
+    await js(`Array.from(${terminalPanel}.querySelectorAll('.workspace-terminal-sessions button')).find(button => button.textContent.includes('User shell')).click();
+      ${button('Stop terminal')}.click();`);
+    await until(() => js(`workspaceTest.terminalRequests.some(request => request.path.endsWith("/user-1/stop"))
+      && ${terminalPanel}.querySelector(".workspace-terminal-status").textContent === "Stopped"`), 'only explicit stop ends the shell');
+
+    await js('workspaceTest.setBackend("modal");');
+    await js(openTerminal);
+    await until(() => js(`${terminalPanel}.textContent.includes("unavailable for this workspace backend")`), 'unsupported backend state');
+    assert.equal(await js(`${button('New terminal')}.disabled`), true);
+    assert.equal(await js('workspaceTest.terminalSocketCount()'), 0, 'workspace scope change detaches the old viewer');
+    assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
+    console.log('PASS: terminal discovery, shared pipe input, read-only agent output, PTY resize and keyboard, reconnect, detach, and unsupported backends.');
+  }
 } finally {
   if (call && ws?.readyState === WebSocket.OPEN) await Promise.race([call('Browser.close'), delay(2000)]).catch(() => {});
   ws?.close();

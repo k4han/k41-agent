@@ -7,6 +7,7 @@ from typing import Any
 
 DISPLAY_TIMEZONE_CONFIG_KEY = "display.timezone"
 DEFAULT_DISPLAY_TIMEZONE = "UTC"
+TERMINAL_TWO_LINE_PROMPT_KEY = "display.terminal_two_line_prompt"
 GIT_COMMIT_ATTRIBUTION_KEY = "git.commit_attribution"
 GIT_BOT_EMAIL_KEY = "git.bot_email"
 DEFAULT_GIT_COMMIT_ATTRIBUTION = "user_only"
@@ -165,6 +166,7 @@ RUNTIME_KEY_PATTERNS = [
     r"^skills\.(repository_dir|additional_roots|disabled_ids|max_files|max_bytes|max_file_bytes|local_execution_mode|cache_root)$",
     r"^database\.url$",
     rf"^{re.escape(DISPLAY_TIMEZONE_CONFIG_KEY)}$",
+    rf"^{re.escape(TERMINAL_TWO_LINE_PROMPT_KEY)}$",
     r"^recursion_limit$",
     r"^decision\.(model|timeout|max_retries|default_provider|migration_version)$",
     r"^decision\.providers\.[A-Za-z0-9_-]+\.[A-Za-z0-9_]+$",
@@ -203,6 +205,7 @@ DATABASE_RUNTIME_KEY_PATTERNS = [
     r"^google_calendar\.enabled$",
     r"^skills\.(repository_dir|additional_roots|disabled_ids|max_files|max_bytes|max_file_bytes|local_execution_mode|cache_root)$",
     rf"^{re.escape(DISPLAY_TIMEZONE_CONFIG_KEY)}$",
+    rf"^{re.escape(TERMINAL_TWO_LINE_PROMPT_KEY)}$",
     r"^recursion_limit$",
     r"^decision\.(model|timeout|max_retries|default_provider|migration_version)$",
     r"^decision\.providers\.[A-Za-z0-9_-]+\.[A-Za-z0-9_]+$",
@@ -350,6 +353,7 @@ def _expand_runtime_keys() -> set[str]:
                  "skills.local_execution_mode", "skills.cache_root"})
     keys.add("slash_commands.additional_roots")
     keys.add(DISPLAY_TIMEZONE_CONFIG_KEY)
+    keys.add(TERMINAL_TWO_LINE_PROMPT_KEY)
     keys.add("recursion_limit")
     keys.update({"tools.permission_mode", "tools.permissions", "tools.shell", "tools.storage_root"})
     keys.update({"browser.executable_path", "browser.storage_root", "browser.idle_ttl_seconds", "browser.operation_timeout_seconds"})
@@ -482,6 +486,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "skills.local_execution_mode": "snapshot",
     "skills.cache_root": "",
     DISPLAY_TIMEZONE_CONFIG_KEY: DEFAULT_DISPLAY_TIMEZONE,
+    TERMINAL_TWO_LINE_PROMPT_KEY: False,
     "google_calendar.enabled": True,
     "security.jwt_secret": "",
     "recursion_limit": 1000,
@@ -1164,6 +1169,12 @@ SETTING_METADATA: dict[str, dict[str, Any]] = {
         "label": "Display Timezone",
         "options": DISPLAY_TIMEZONE_OPTIONS,
     },
+    TERMINAL_TWO_LINE_PROMPT_KEY: {
+        "type": "boolean",
+        "description": "Show the current directory on its own line in new workspace terminals.",
+        "category": "preferences",
+        "label": "Two-line terminal prompt",
+    },
     # Workflow execution settings
     "recursion_limit": {
         "type": "number",
@@ -1494,6 +1505,7 @@ __all__ = [
     "DEFAULT_GITHUB_WORKSPACE_ROOT",
     "DEFAULT_WORKSPACE_ROOT",
     "DISPLAY_TIMEZONE_CONFIG_KEY",
+    "TERMINAL_TWO_LINE_PROMPT_KEY",
     "LLM_FALLBACK_MODEL_KEY",
     "LLM_FALLBACK_PROVIDER_KEY",
     "REPOSITORY_SKILLS_DIR_KEY",

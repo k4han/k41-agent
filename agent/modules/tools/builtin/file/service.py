@@ -16,7 +16,7 @@ from agent.modules.tools.builtin.file.files import FileService
 from agent.modules.tools.builtin.file.engine import CodingEngine
 from agent.modules.tools.builtin.file.names import PROCESS_TOOLS
 from agent.modules.tools.builtin.file.models import CodingError, CodingInvocation, InvocationContext, ResultError, ToolDefinition, ToolResult
-from agent.modules.tools.builtin.file.processes import ProcessManager, resolve_shell
+from agent.modules.tools.builtin.file.processes import AgentTerminalObserver, ProcessManager, resolve_shell
 from agent.modules.tools.runtime.invocation import resolve_process_secrets, resolve_project_secrets
 from agent.modules.tools.runtime.services import WorkspaceToolRuntime, get_tool_runtime
 from agent.modules.tools.runtime.storage import digest
@@ -34,13 +34,14 @@ class CodingService(CodingEngine):
 
     def __init__(
         self, root: Path, *, shell: str | None = None, runtime: WorkspaceToolRuntime | None = None,
+        terminal_observer: AgentTerminalObserver | None = None,
     ) -> None:
         self.runtime = runtime if runtime is not None else WorkspaceToolRuntime(root)
         self.storage = self.runtime.storage
         self.permissions = self.runtime.permissions
         from agent.modules.skills import invalidate_repository_skills_for_path
         self.files = FileService(self.permissions, on_change=invalidate_repository_skills_for_path)
-        self.processes = ProcessManager(self.storage)
+        self.processes = ProcessManager(self.storage, terminal_observer=terminal_observer)
         self.shell = resolve_shell(shell)
         self.remote = self.runtime.remote
         self.processes.remote = self.remote
@@ -56,12 +57,13 @@ class CodingService(CodingEngine):
             from agent.modules.projects import get_project_workspace_service
             await get_project_workspace_service().assert_writable(context)
 
-    async def execute(self, name: str, values: dict[str, Any], context: InvocationContext) -> ToolResult:
+    async def execute(self, name: str, values: dict[str, Any], context: InvocationContext,
+                      *, show_in_terminal: bool = False) -> ToolResult:
         if context.backend != "local":
             options = {"secret_resolver": self.resolve_process_secrets} if name == "bash" else {}
             result = await self.remote.execute(name, values, context, **options)
         else:
-            result = await super().execute(name, values, context)
+            result = await super().execute(name, values, context, show_in_terminal=show_in_terminal)
             result = ToolResult.model_validate(result.to_dict())
         if result.status == "running" and result.data.get("process_id") and not context.auxiliary:
             if not context.project_workspace_id:
@@ -340,11 +342,18 @@ def active_coding_service(container: Any = None) -> CodingService | None:
 def get_coding_service(container: Any = None) -> CodingService:
     from agent.bootstrap.container import require_active_container
     active = require_active_container(container)
+
+    def observe_terminal(job, **options):
+        from agent.modules.workspaces import get_terminal_service
+
+        return get_terminal_service(active).register_agent(job, **options)
+
     with active._lazy_lock:
         if active._coding_service is None:
             runtime = get_tool_runtime(active)
             active._coding_service = CodingService(
                 runtime.storage.root, shell=active.config_service.get("tools.shell", None), runtime=runtime,
+                terminal_observer=observe_terminal,
             )
         return active._coding_service
 

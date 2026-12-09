@@ -57,7 +57,7 @@ const settingsNavGroups: SettingsNavGroup[] = [
     id: "general",
     label: "Preferences",
     items: [
-      { href: "/settings/appearance", label: "Appearance", icon: () => <Palette size={15} />, description: "Theme & display", keywords: "theme dark light system appearance timezone display preferences" },
+      { href: "/settings/appearance", label: "Appearance", icon: () => <Palette size={15} />, description: "Theme & display", keywords: "theme dark light system appearance timezone display preferences terminal prompt" },
       { href: SHORTCUT_SETTINGS_PATH, label: "Keyboard Shortcuts", icon: () => <Keyboard size={15} />, description: "Customize key combinations", keywords: "keyboard keys hotkeys keybindings command palette" },
       { href: "/settings/security", label: "Security", icon: () => <KeyRound size={15} />, description: "Password & access", keywords: "security password auth credentials" },
     ],

@@ -8,6 +8,7 @@ import mimetypes
 import shutil
 import subprocess
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
@@ -143,9 +144,11 @@ async def _delete_temp_workspace_directory(locator: str) -> bool:
     try:
         from agent.bootstrap.container import require_active_container
         container = require_active_container()
-        if container._coding_service:
-            await container._coding_service.processes.stop_workspace(str(target))
-        await asyncio.to_thread(shutil.rmtree, target)
+        terminals = container._terminal_service
+        async with terminals.workspace_cleanup(LOCAL_BACKEND, str(target)) if terminals else nullcontext():
+            if container._coding_service:
+                await container._coding_service.processes.stop_workspace(str(target))
+            await asyncio.to_thread(shutil.rmtree, target)
     except OSError as exc:
         logger.warning("Failed to remove temp workspace %s: %s", target, exc)
         return False
@@ -1289,16 +1292,19 @@ async def _temp_workspace_owner_is_gone(thread_id: str) -> bool:
 
 
 async def delete_thread_workspace(thread_id: str) -> WorkspaceRef | None:
+    from agent.bootstrap.container import get_active_container
     from agent.modules.skills import get_skill_packages
     from agent.modules.tools import conversation_key
+
+    active = get_active_container()
+    if active is not None and active._terminal_service is not None:
+        await active._terminal_service.clear_thread(thread_id)
     owner_is_gone = await _temp_workspace_owner_is_gone(thread_id)
     if owner_is_gone:
         await asyncio.to_thread(get_skill_packages().snapshots.release, conversation_key(thread_id))
     workspace = await get_thread_workspace_ref(thread_id)
     if workspace is None:
         return None
-    from agent.bootstrap.container import get_active_container
-    active = get_active_container()
     binding = None
     if active is not None and active._persistence_ready:
         from agent.modules.projects import get_project_workspace_service

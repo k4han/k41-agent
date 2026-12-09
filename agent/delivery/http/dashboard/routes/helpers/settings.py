@@ -25,7 +25,13 @@ from agent.shared.config import (
     is_platform_managed_key,
     is_runtime_key,
 )
-from agent.shared.config.constants import DEFAULT_GIT_COMMIT_ATTRIBUTION, GIT_BOT_EMAIL_KEY, GIT_COMMIT_ATTRIBUTION_KEY, GIT_COMMIT_ATTRIBUTION_OPTIONS
+from agent.shared.config.constants import (
+    DEFAULT_GIT_COMMIT_ATTRIBUTION,
+    GIT_BOT_EMAIL_KEY,
+    GIT_COMMIT_ATTRIBUTION_KEY,
+    GIT_COMMIT_ATTRIBUTION_OPTIONS,
+    TERMINAL_TWO_LINE_PROMPT_KEY,
+)
 from agent.shared.infrastructure.config_file import coerce_bool
 
 
@@ -390,6 +396,12 @@ def normalize_setting_value(key: str, value: Any | None) -> Any | None:
             return _normalize_bootstrap_port(value)
         if key in BOOTSTRAP_BOOLEAN_CONFIG_KEYS:
             return coerce_bool(value)
+    if key == TERMINAL_TWO_LINE_PROMPT_KEY:
+        if value is None:
+            return False
+        if not isinstance(value, bool):
+            raise HTTPException(status_code=400, detail="Two-line terminal prompt must be a boolean.")
+        return value
     if key == "display.timezone":
         if value is None:
             return None

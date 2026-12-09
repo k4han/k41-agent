@@ -33,6 +33,7 @@ DESCRIPTIONS = {
         "If the result is still running, use read_process_output with its process_id and cursor until it finishes. "
         "Start a dependent step only after the check exits with code 0. "
         "timeout_seconds limits the process tree lifetime. yield_time_ms only limits the initial wait. "
+        "Set tty=true for a host command that needs a TTY, such as an interactive menu. "
         "Activated skills provide K41_SKILL_* environment variables and K41_WORKSPACE_ROOT."
     ),
     "read_process_output": "Observe a workspace process using its explicit byte cursor. Returns next cursor, state and exit code; no implicit output consumption.",
@@ -202,6 +203,8 @@ def make_coding_tool(name: str, *, retained_only: bool = False, targeted: bool =
             path = posixpath.normpath(params.path.replace("\\", "/"))
             if not path.startswith(".k41-agent/outputs/"):
                 raise CodingError("permission_denied", "This read tool can only read retained tool output.")
+        if name == "bash":
+            return await service.execute(name, params.model_dump(), context, show_in_terminal=True)
         return await service.execute(name, params.model_dump(), context)
 
     description = DESCRIPTIONS[name] if not retained_only else "Read retained tool output under .k41-agent/outputs/ only. Use offset/limit or byte_offset and next_byte_offset for long lines."

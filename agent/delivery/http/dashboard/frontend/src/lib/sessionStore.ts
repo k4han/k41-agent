@@ -96,7 +96,7 @@ function connect() {
       console.error("Failed to parse workspace file event", error);
     }
   });
-  for (const name of ["BROWSER_SESSION_CHANGED", "COMPUTER_SESSION_CHANGED"] as const) {
+  for (const name of ["BROWSER_SESSION_CHANGED", "COMPUTER_SESSION_CHANGED", "TERMINAL_SESSIONS_CHANGED"] as const) {
     connection.addEventListener(SESSION_EVENTS[name], (event) => {
       if (source !== connection) return;
       try { notify(CUSTOM_DOM_EVENTS[name], JSON.parse(event.data)); }

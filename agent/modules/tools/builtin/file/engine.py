@@ -45,7 +45,8 @@ class CodingEngine:
             metadata = {"input_hash": digest(values["text"])} if name == "write_process_input" else {}
             self.permissions.assert_allowed(context, name, values["process_id"], **metadata)
 
-    async def execute(self, name: str, values: dict[str, Any], context: InvocationContext) -> ToolResult:
+    async def execute(self, name: str, values: dict[str, Any], context: InvocationContext,
+                      *, show_in_terminal: bool = False) -> ToolResult:
         if name in FILE_TOOLS:
             return await self.files.execute(name, values, context)
         if name == "bash":
@@ -55,8 +56,13 @@ class CodingEngine:
             self.permissions.assert_allowed(context, "shell", values["command"], shell=self.shell,
                                             workdir=str(cwd), allow_interrupt=False)
             secrets = await self.resolve_process_secrets(context, command=values["command"])
+            options = {}
+            if values.get("tty"):
+                options["tty"] = True
+            if show_in_terminal:
+                options["show_in_terminal"] = True
             job = await self.processes.start(context, values["command"], cwd, values["timeout_seconds"], self.shell,
-                                             execution_secrets=secrets)
+                                             execution_secrets=secrets, **options)
             try:
                 return await self.processes.observe(job, yield_time_ms=values["yield_time_ms"], preview=True)
             except asyncio.CancelledError:

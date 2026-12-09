@@ -8,6 +8,7 @@ import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { fetchCatalog } from "@/lib/catalogStore";
 import { readNDJSONStream } from "@/lib/chatStreamHandler";
 import type { StreamCallbacks } from "@/lib/chatStreamHandler";
+import type { TerminalSession } from "@/lib/terminals";
 import "@/styles.css";
 
 document.getElementById("root")!.style.height = "640px";
@@ -17,6 +18,7 @@ const entry = (path: string, kind = "file", size = 10) => ({
 });
 const serviceTests = new URLSearchParams(window.location.search).has("services");
 const largeWorkspace = new URLSearchParams(window.location.search).has("large");
+const terminalTests = new URLSearchParams(window.location.search).has("terminals");
 let entries = [entry("src", "directory"), ...Array.from({ length: largeWorkspace ? 5000 : 200 }, (_, i) => entry(`file-${i}.txt`))];
 let changes = serviceTests ? [] : Array.from({ length: largeWorkspace ? 5000 : 1 }, (_, i) => ({ path: `file-${i}.txt`, status: "modified", additions: 1, deletions: 0 }));
 let browserStatus = { open: false, generation: null as string | null, revision: 0, profile_id: null,
@@ -28,6 +30,61 @@ const requests: { kind: string; path: string; locator: string | null }[] = [];
 const held = new Set<string>();
 const pending = new Map<string, (() => void)[]>();
 const nativeFetch = window.fetch.bind(window);
+const terminalRequests: { path: string; method: string; query: string }[] = [];
+const terminalInputs: { id: string; data: string }[] = [];
+const terminals = new Map<string, TerminalSession>();
+const terminalSockets = new Set<TerminalSocket>();
+const terminalEncoder = new TextEncoder();
+let terminalCount = 0;
+
+class TerminalSocket {
+  static readonly OPEN = 1;
+  readyState = 0;
+  bufferedAmount = 0;
+  binaryType = "arraybuffer";
+  id = "";
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+
+  constructor() {
+    queueMicrotask(() => {
+      if (this.readyState !== 0) return;
+      this.readyState = TerminalSocket.OPEN;
+      terminalSockets.add(this);
+      this.onopen?.();
+    });
+  }
+
+  send(data: string | Uint8Array<ArrayBuffer>) {
+    if (typeof data !== "string") {
+      terminalInputs.push({ id: this.id, data: new TextDecoder().decode(data) });
+      return;
+    }
+    const payload = JSON.parse(data) as { ticket?: string };
+    if (payload.ticket) {
+      this.id = payload.ticket;
+      const session = terminals.get(this.id)!;
+      this.message({ type: "ready", session });
+      this.onmessage?.({ data: terminalEncoder.encode(`\x1b[6n\x1b[32m${session.title}\x1b[0m\r\n`).buffer });
+      this.message({ type: "replay_done" });
+    } else {
+      terminalInputs.push({ id: this.id, data });
+    }
+  }
+
+  message(payload: object) {
+    this.onmessage?.({ data: JSON.stringify(payload) });
+  }
+
+  close(code = 1000) {
+    this.readyState = 3;
+    terminalSockets.delete(this);
+    this.onclose?.({ code });
+  }
+}
+
+if (terminalTests) window.WebSocket = TerminalSocket as unknown as typeof WebSocket;
 let aborted = 0;
 let contentRevision = 0;
 let nestedImageRevision = 1;
@@ -70,6 +127,36 @@ window.clearTimeout = (id) => { pollTimers.delete(id!); pollIntervals.delete(id!
 
 window.fetch = async (input, init) => {
   const url = new URL(String(input), window.location.href);
+  if (url.pathname.startsWith("/dashboard-api/workspace/terminals")) {
+    const result = (payload: unknown) => new Response(JSON.stringify(payload), {
+      headers: { "content-type": "application/json", "x-csrf-token": "workspace-terminal-test" },
+    });
+    const supported = url.searchParams.get("backend") === "local";
+    const cwd = url.searchParams.get("locator") || "";
+    if (!terminalTests) return result({ supported, sessions: [] });
+    const method = init?.method || "GET";
+    terminalRequests.push({ path: url.pathname, method, query: url.search });
+    const [, id, action] = url.pathname.split("/").slice(3);
+    if (method === "GET") return result({ supported, sessions: supported ? [...terminals.values()].filter((item) => item.cwd === cwd) : [] });
+    if (action === "ticket") return result({ ticket: id });
+    if (action === "stop") {
+      const stopped = { ...terminals.get(id)!, status: "cancelled" as const, writable: false };
+      terminals.set(id, stopped);
+      for (const socket of terminalSockets) {
+        if (socket.id === id) {
+          socket.message({ type: "status", session: stopped });
+          socket.close();
+        }
+      }
+      return result(stopped);
+    }
+    const opened: TerminalSession = {
+      id: `user-${++terminalCount}`, title: "User shell", source: "user", mode: "pty",
+      status: "running", writable: true, exit_code: null, cwd,
+    };
+    terminals.set(opened.id, opened);
+    return result(opened);
+  }
   if (serviceTests && url.pathname === "/dashboard-api/catalog") return new Response(JSON.stringify({ backends: [
     { name: "local", title: "Local", enabled: true, capabilities: ["desktop"] },
   ] }), { headers: { "content-type": "application/json" } });
@@ -134,10 +221,23 @@ function WorkspaceFixture() {
   const [visible, setVisible] = createSignal(true);
   const [running, setRunning] = createSignal(false);
   const [threadId, setThreadId] = createSignal("thread-one");
+  const [backend, setBackend] = createSignal<"local" | "modal">("local");
+  const workspace = () => ({ backend: backend(), locator: locator(), label: `Project ${revision()}`, metadata: {} });
   Object.assign(window, {
     workspaceTest: {
       requests,
       serviceRequests,
+      terminalRequests,
+      terminalInputs,
+      terminalSocketCount: () => terminalSockets.size,
+      disconnectTerminals: () => { for (const socket of terminalSockets) socket.close(1006); },
+      addAgentTerminal: (id: string, writable = true) => {
+        terminals.set(id, {
+          id, title: writable ? "Agent command" : "Protected agent command", source: "agent", mode: "pipe",
+          status: "running", writable, exit_code: null, cwd: locator(),
+        });
+        window.dispatchEvent(new CustomEvent(CUSTOM_DOM_EVENTS.TERMINAL_SESSIONS_CHANGED));
+      },
       isVisible: visible,
       setThreadId,
       advanceTime: (ms: number) => { clockOffset += ms; },
@@ -183,6 +283,7 @@ function WorkspaceFixture() {
         ),
       ),
       setLocator,
+      setBackend,
       unmount: () => setMounted(false),
       replaceWorkspaceObject: () => setRevision((value) => value + 1),
       hold: (key: string) => held.add(key),
@@ -212,7 +313,11 @@ function WorkspaceFixture() {
           onBrowserResume={serviceTests ? () => {} : undefined}
           onBrowserOpen={serviceTests ? () => setVisible(true) : undefined}
           workingDir={locator()}
-          workspace={{ backend: "local", locator: locator(), label: `Project ${revision()}`, metadata: {} }}
+          workspace={workspace()}
+          binding={terminalTests ? {
+            scope: { key: "project:11", kind: "project", label: "Project", metadata: {} },
+            execution: workspace(), project_id: 5, project_workspace_id: 11, runtime_generation: 7,
+          } : undefined}
           onWorkingDirChange={() => {}}
         />
       </Show>

@@ -96,8 +96,11 @@ def resume_initial_thread(kernel, process_id: int) -> None:
 
 
 class WindowsJob:
-    def __init__(self, process: subprocess.Popen[bytes], *, track_descendants: bool = True) -> None:
+    def __init__(self, process_id: int, process_handle: int, *, track_descendants: bool = True) -> None:
         self.lock = threading.Lock()
+        self.root = psutil.Process(process_id)
+        self.root_created = self.root.create_time()
+        self.known = {process_id: self.root}
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
         kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -115,14 +118,11 @@ class WindowsJob:
             raise ctypes.WinError(ctypes.get_last_error())
         limits = ExtendedLimits()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE; no breakaway.
-        if not kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
+        if not kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not kernel.AssignProcessToJobObject(self.handle, process_handle):
             error = ctypes.get_last_error()
             kernel.CloseHandle(self.handle)
             self.handle = None
             raise ctypes.WinError(error)
-        self.root = psutil.Process(process.pid)
-        self.root_created = self.root.create_time()
-        self.known = {process.pid: self.root}
         self.tracking_lock = threading.Lock()
         self.tracking_stop = threading.Event()
         # Long-lived agents rely on job membership alone; the fast rescan is
@@ -216,7 +216,9 @@ def spawn_contained(*args, track_descendants: bool = True, **kwargs) -> subproce
     process = subprocess.Popen(*args, **kwargs)
     if os.name == "nt":
         try:
-            process.coding_job = WindowsJob(process, track_descendants=track_descendants)
+            process.coding_job = WindowsJob(
+                process.pid, int(process._handle), track_descendants=track_descendants
+            )
             # Popen closes its initial thread handle. Reopen that thread and
             # resume only after containment, removing the child creation race.
             resume_initial_thread(process.coding_job.kernel, process.pid)

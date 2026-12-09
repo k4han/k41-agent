@@ -36,6 +36,7 @@ from agent.delivery.http.dashboard.routes import (
     usage as usage_routes,
     workspace as workspace_routes,
     workspace_git as workspace_git_routes,
+    workspace_terminals as workspace_terminal_routes,
     instabox as instabox_routes,
     web_connections as web_connections_routes,
 )
@@ -55,6 +56,7 @@ for child_router in (
     google_calendar_routes.router,
     workspace_routes.router,
     workspace_git_routes.router,
+    workspace_terminal_routes.router,
     projects_routes.router,
     project_secrets_routes.router,
     agents_routes.router,

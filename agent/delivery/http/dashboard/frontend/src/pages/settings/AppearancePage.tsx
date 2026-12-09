@@ -13,17 +13,20 @@ import type { SettingsPayload } from "@/types";
 import { SettingsLayout } from "./SettingsLayout";
 
 type ThemeMode = "light" | "dark" | "system";
+const TERMINAL_TWO_LINE_PROMPT_KEY = "display.terminal_two_line_prompt";
+
 export function AppearancePage() {
   const [dark, setDark] = createSignal(false);
   const [mode, setMode] = createSignal<ThemeMode>("system");
   const [systemDark, setSystemDark] = createSignal(false);
 
-  // Server settings for display & chat
   const [timezone, setTimezone] = createSignal("UTC");
   const [timezoneOptions, setTimezoneOptions] = createSignal<string[]>(["UTC"]);
+  const [twoLineTerminalPrompt, setTwoLineTerminalPrompt] = createSignal(false);
   const [loadingConfig, setLoadingConfig] = createSignal(false);
   const [configError, setConfigError] = createSignal("");
   const [savingTimezone, setSavingTimezone] = createSignal(false);
+  const [savingTerminalPrompt, setSavingTerminalPrompt] = createSignal(false);
   const { showThinking, toggleShowThinking } = useShowThinking();
 
   const { showToast } = useToast();
@@ -47,6 +50,7 @@ export function AppearancePage() {
     try {
       const payload = await apiFetch<SettingsPayload>("/dashboard-api/config");
       if (payload?.settings) {
+        setTwoLineTerminalPrompt(payload.settings[TERMINAL_TWO_LINE_PROMPT_KEY]?.value === true);
         const tzInfo = payload.settings["display.timezone"];
         if (tzInfo) {
           setTimezone(String(tzInfo.value || "UTC"));
@@ -115,6 +119,19 @@ export function AppearancePage() {
       showToast(err instanceof Error ? err.message : "Failed to update timezone", "error");
     } finally {
       setSavingTimezone(false);
+    }
+  };
+
+  const toggleTerminalPrompt = async () => {
+    const next = !twoLineTerminalPrompt();
+    setSavingTerminalPrompt(true);
+    try {
+      await putJson(`/settings/${TERMINAL_TWO_LINE_PROMPT_KEY}`, { value: next });
+      setTwoLineTerminalPrompt(next);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to update terminal prompt.", "error");
+    } finally {
+      setSavingTerminalPrompt(false);
     }
   };
 
@@ -251,15 +268,36 @@ export function AppearancePage() {
                   options={timezoneOptions().map((value) => ({ value, label: value }))}
                   onChange={handleTimezoneChange}
                 />
-                <Show when={configError()}>
-                  <div class="row-wrap" role="alert">
-                    <span class="hint text-danger">{configError()}</span>
-                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => void loadServerSettings()}>
-                      Retry
-                    </button>
-                  </div>
-                </Show>
               </div>
+              <div class="row appearance-row-between">
+                <div>
+                  <div id="appearance-terminal-prompt-label" class="appearance-option-title">Two-line terminal prompt</div>
+                  <div id="appearance-terminal-prompt-hint" class="hint">When off, new workspace terminals use the host shell's prompt. Applies to all users.</div>
+                </div>
+                <button
+                  class={`toggle-control ${twoLineTerminalPrompt() ? "active" : ""}`}
+                  type="button"
+                  role="switch"
+                  aria-checked={twoLineTerminalPrompt()}
+                  aria-labelledby="appearance-terminal-prompt-label"
+                  aria-describedby="appearance-terminal-prompt-hint"
+                  disabled={loadingConfig() || Boolean(configError()) || savingTerminalPrompt()}
+                  onClick={() => void toggleTerminalPrompt()}
+                >
+                  <span class="toggle-track">
+                    <span class="toggle-thumb" />
+                  </span>
+                  <span class="toggle-text">{twoLineTerminalPrompt() ? "On" : "Off"}</span>
+                </button>
+              </div>
+              <Show when={configError()}>
+                <div class="row-wrap" role="alert">
+                  <span class="hint text-danger">{configError()}</span>
+                  <button class="btn btn-secondary btn-sm" type="button" onClick={() => void loadServerSettings()}>
+                    Retry
+                  </button>
+                </div>
+              </Show>
             </div>
           </div>
         </section>

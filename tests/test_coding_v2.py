@@ -51,6 +51,20 @@ def python_command(source):
     return f"{shlex.quote(sys.executable)} -c {shlex.quote(argument)}"
 
 
+def test_windows_shell_detection_skips_unavailable_app_execution_alias(tmp_path, monkeypatch):
+    from agent.modules.tools.builtin.file import processes
+
+    powershell = tmp_path / "powershell.exe"
+    powershell.touch()
+    commands = {"pwsh": str(tmp_path / "pwsh.exe"), "powershell": str(powershell)}
+    monkeypatch.setattr(processes.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(processes.shutil, "which", commands.get)
+    monkeypatch.delenv("K41_SHELL", raising=False)
+
+    assert processes.resolve_shell() == str(powershell)
+    assert processes.resolve_shell(commands["pwsh"]) == commands["pwsh"]
+
+
 @pytest.mark.asyncio
 async def test_read_pages_version_and_edit_after_external_change(coding):
     service, context, workspace = coding
@@ -518,6 +532,153 @@ async def test_process_stdin_cursor_exit_and_thread_isolation(coding):
     assert repeated.data["cursor"] == observed.data["cursor"]
     empty = await service.processes.observe(job, cursor=observed.data["cursor"])
     assert "hello" not in empty.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tty", [False, True], ids=["pipe", "pty"])
+async def test_agent_bash_terminal_uses_existing_process_and_stdin(coding, monkeypatch, tty):
+    service, context, workspace = coding
+    terminal = SimpleNamespace(output=[], state=None)
+
+    def observe_terminal(job, **options):
+        terminal.id = job.id
+        terminal.options = options
+        return SimpleNamespace(append=terminal.output.append, finish=finish)
+
+    def finish(status, exit_code):
+        terminal.state = status, exit_code
+
+    service.processes.terminal_observer = observe_terminal
+    command = python_command(
+        "import sys; print(f'parent tty={sys.stdin.isatty()}', flush=True); "
+        "first = input(); second = input(); print(f'answer={first},{second}', flush=True); sys.exit(7)"
+    )
+    result = await service.invoke(make_coding_tool("bash").coding_definition,
+                                  {"command": command, "tty": tty, "yield_time_ms": 0}, context)
+    assert result.status == "running"
+    job = service.processes.get(context, result.data["process_id"])
+    assert terminal.id == job.id and terminal.options["cwd"] == str(workspace)
+    assert terminal.options["tty"] is tty and not terminal.options["has_secrets"]
+    assert bool(terminal.options["resize"]) is tty
+    if tty:
+        await terminal.options["resize"](100, 30)
+    newline = b"\r" if tty else b"\n"
+    sending = asyncio.Event()
+    release = asyncio.Event()
+    original_send = service.processes._send
+
+    async def send_after_disconnect(job, data):
+        sending.set()
+        await release.wait()
+        await original_send(job, data)
+
+    monkeypatch.setattr(service.processes, "_send", send_after_disconnect)
+    viewer_input = asyncio.create_task(terminal.options["send"](b"human" + newline))
+    await sending.wait()
+    viewer_input.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await viewer_input
+    await service.processes.send(job, (b"agent" + newline).decode())
+    await asyncio.wait_for(job.finished.wait(), 15)
+
+    output = "".join(terminal.output)
+    assert f"parent tty={tty}" in output and "answer=human,agent" in output
+    assert terminal.state == ("completed", 7)
+    result = await service.processes.observe(job)
+    assert result.error.code == "nonzero_exit" and result.data["exit_code"] == 7
+    assert "answer=human,agent" in result.content
+
+    terminal.id = None
+    values = SCHEMAS["bash"].model_validate({"command": "echo internal", "yield_time_ms": 1000}).model_dump()
+    internal = await service.execute("bash", values, context)
+    await service.processes.get(context, internal.data["process_id"]).finished.wait()
+    assert terminal.id is None
+
+
+@pytest.mark.asyncio
+async def test_agent_terminal_masks_execution_secrets_and_rejects_secret_pty(coding, monkeypatch):
+    service, context, _ = coding
+    command = python_command("import os; print(os.environ['TEST_AGENT_SECRET'])")
+    secret_value = "private-value-for-agent-terminal"
+    captured = []
+    observed = []
+
+    async def secrets(context, *, command):
+        return {"TEST_AGENT_SECRET": secret_value}
+
+    def observe_terminal(job, **options):
+        observed.append(options)
+        return SimpleNamespace(append=captured.append, finish=lambda *_: None)
+
+    monkeypatch.setattr(service, "resolve_process_secrets", secrets)
+    service.processes.terminal_observer = observe_terminal
+    bash = make_coding_tool("bash").coding_definition
+    blocked = await service.invoke(bash, {"command": command, "tty": True}, context)
+    assert blocked.error.code == "unsupported_terminal" and not observed
+
+    result = await service.invoke(bash, {"command": command, "yield_time_ms": 0}, context)
+    job = service.processes.get(context, result.data["process_id"])
+    await asyncio.wait_for(job.finished.wait(), 10)
+    assert len(observed) == 1 and observed[0]["has_secrets"]
+    assert "".join(captured).strip() == "[REDACTED]"
+    assert secret_value not in job.retained_plain()
+
+
+@pytest.mark.asyncio
+async def test_container_coding_service_publishes_terminal_sessions(isolated_container, tmp_path):
+    from agent.modules.tools import get_coding_service
+    from agent.modules.tools.runtime.services import WorkspaceToolRuntime
+    from agent.modules.workspaces import TerminalTarget, WorkspaceRef, get_terminal_service
+
+    context = InvocationContext("Example agent", str(tmp_path), "terminal-thread")
+    isolated_container._tool_runtime = WorkspaceToolRuntime(tmp_path / "coding-output")
+    coding = get_coding_service(isolated_container)
+    service = get_terminal_service(isolated_container)
+    try:
+        result = await coding.invoke(make_coding_tool("bash").coding_definition,
+                                     {"command": "echo live-view", "yield_time_ms": 30000}, context)
+        assert result.status == "success"
+
+        target = TerminalTarget(WorkspaceRef(locator=str(tmp_path)), context.thread_id)
+        session = service.get(result.data["process_id"], target, "admin")
+        assert session.summary()["source"] == "agent"
+        assert session.summary()["status"] == "completed"
+        assert b"live-view" in session.snapshot()[0]
+    finally:
+        await coding.processes.close()
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_shell_terminal_default_replays_pre_terminal_journal(coding):
+    service, context, _ = coding
+    called = replace(context, tool_call_id="pre-terminal-shell")
+    command = "echo legacy"
+    first = await invoke(service, called, "bash", command=command)
+    legacy_values = {"command": command, "workdir": None, "timeout_seconds": 120, "yield_time_ms": 1000}
+    service.storage.complete(called, service.fingerprint("bash", legacy_values), first)
+    replay = await invoke(service, called, "bash", command=command, tty=False)
+    assert replay.error is None and replay.data["process_id"] == first.data["process_id"]
+    assert len(service.processes.jobs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True], ids=["timeout", "thread-stop"])
+async def test_agent_tty_timeout_and_thread_cleanup(coding, stop):
+    service, context, _ = coding
+    command = python_command("import time; time.sleep(30)")
+    result = await invoke(service, context, "bash", command=command, tty=True,
+                          timeout_seconds=30 if stop else 1, yield_time_ms=0)
+    assert result.status == "running"
+    job = service.processes.get(context, result.data["process_id"])
+    if stop:
+        assert service.processes.stop_thread_now(context.thread_id) == 1
+    await asyncio.wait_for(job.finished.wait(), 10)
+
+    assert job.exit_code() is not None
+    assert (await service.processes.observe(job)).error.code == ("cancelled" if stop else "timeout")
+    assert not service.processes.retiring_jobs
 
 
 @pytest.mark.asyncio

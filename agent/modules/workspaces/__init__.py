@@ -374,6 +374,13 @@ def __getattr__(name):
         "list_workspace_commands": "markdown_commands",
         "parse_workspace_command": "markdown_commands",
         "temp_workspace_root": "service",
+        "get_terminal_service": "terminal",
+        "TerminalError": "terminal",
+        "TerminalTarget": "terminal",
+        "MAX_TERMINAL_FRAME": "terminal",
+        "WorkspaceTerminalProcess": "terminal",
+        "open_host_terminal": "terminal_host",
+        "HostTerminalProcess": "terminal_host",
     }
     if name not in modules:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -381,6 +388,13 @@ def __getattr__(name):
 
 
 __all__ += [
+    "get_terminal_service",
+    "TerminalError",
+    "TerminalTarget",
+    "MAX_TERMINAL_FRAME",
+    "WorkspaceTerminalProcess",
+    "open_host_terminal",
+    "HostTerminalProcess",
     "relative_remote_path",
     "READS",
     "STRUCTURED_READS",
