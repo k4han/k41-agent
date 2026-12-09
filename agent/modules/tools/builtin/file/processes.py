@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_TERMINAL_PUBLICATION_DELAY_SECONDS = 5
+
 _GITHUB_CREDENTIAL_HELPER = (
     "!f() { if [ \"$1\" = get ]; then "
     "printf '%s\\n' 'username=x-access-token' \"password=${GH_TOKEN:-$GITHUB_TOKEN}\"; "
@@ -119,11 +121,13 @@ def resolve_shell(configured: str | None = None) -> str:
 class AgentTerminalSink(Protocol):
     def append(self, text: str) -> None: ...
 
+    def publish(self) -> None: ...
+
     def finish(self, status: str, exit_code: int | None) -> None: ...
 
 
 class AgentTerminalObserver(Protocol):
-    def __call__(self, job: ProcessJob, *, cwd: str, tty: bool, has_secrets: bool,
+    def __call__(self, job: ProcessJob, *, command: str, cwd: str, tty: bool, has_secrets: bool,
                  send: Callable[[bytes], Awaitable[None]],
                  resize: Callable[[int, int], Awaitable[None]] | None,
                  stop: Callable[[], Awaitable[None]]) -> AgentTerminalSink | None: ...
@@ -165,6 +169,14 @@ class ProcessJob:
 
     def exit_code(self) -> int | None:
         return self.pty_exit_code if self.tty else self.process.poll()
+
+    def publish_terminal(self) -> None:
+        if self.terminal_sink is not None and self.status == "running":
+            try:
+                if self.exit_code() is None:
+                    self.terminal_sink.publish()
+            except Exception:
+                logger.warning("Could not publish agent terminal session", exc_info=True)
 
     def capture(self, stream: Any, label: str) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -277,6 +289,7 @@ class ProcessManager:
             validate_execution_secrets(execution_secrets, context.skill_environment)
         except ValueError as exc:
             raise CodingError("invalid_secret_environment", str(exc)) from None
+        original_command = command
         name = Path(shell).name.lower()
         powershell_flags = ["-NoLogo", "-NoProfile"]
         if not tty:
@@ -374,7 +387,8 @@ class ProcessManager:
         if show_in_terminal and self.terminal_observer is not None:
             try:
                 job.terminal_sink = self.terminal_observer(
-                    job, cwd=str(cwd), tty=tty, has_secrets=bool(execution_secrets),
+                    job, command=SecretRedactor(job.secret_values).feed(original_command, final=True),
+                    cwd=str(cwd), tty=tty, has_secrets=bool(execution_secrets),
                     send=lambda data: self._send_from_terminal(job, data),
                     resize=process.resize if tty else None, stop=lambda: self.stop(job),
                 )
@@ -404,6 +418,10 @@ class ProcessManager:
                     logger.debug("Failed to remove temporary command file or skill lease", exc_info=True)
 
     async def _watch(self, job: ProcessJob, script: Path | None) -> None:
+        terminal_publication = None
+        if job.terminal_sink is not None:
+            delay = max(0, job.started + _TERMINAL_PUBLICATION_DELAY_SECONDS - time.monotonic())
+            terminal_publication = asyncio.get_running_loop().call_later(delay, job.publish_terminal)
         try:
             if job.tty:
                 await self._watch_pty(job)
@@ -416,6 +434,8 @@ class ProcessManager:
             job.status = "error"
             logger.warning("Failed to monitor agent command", exc_info=True)
         finally:
+            if terminal_publication is not None:
+                terminal_publication.cancel()
             if job.session_id:
                 job.registry.unregister_pid(job.session_id, job.process.pid)
             self._release_job_files(script, job.skill_lease, *job.skill_leases)

@@ -16,6 +16,7 @@ const encoder = new TextEncoder();
 type ViewerMessage = {
   type: "ready" | "replay_done" | "status" | "error";
   session?: TerminalSession;
+  command?: string | null;
   history_truncated?: boolean;
   message?: string;
 };
@@ -37,6 +38,7 @@ function TerminalViewer(props: {
   const [connection, setConnection] = createSignal<"connecting" | "connected" | "closed">("connecting");
   const [error, setError] = createSignal("");
   const [historyTruncated, setHistoryTruncated] = createSignal(false);
+  const [command, setCommand] = createSignal<string | null>();
   const [input, setInput] = createSignal("");
   let screen!: HTMLDivElement;
   let socket: WebSocket | undefined;
@@ -143,7 +145,10 @@ function TerminalViewer(props: {
             return;
           }
           if (message.session?.id === props.session.id) props.onSessionChange(message.session);
-          if (message.type === "ready" && message.history_truncated) setHistoryTruncated(true);
+          if (message.type === "ready") {
+            setCommand(message.command);
+            setHistoryTruncated(Boolean(message.history_truncated));
+          }
           if (message.type === "error") setError(message.message || "The terminal could not complete the request.");
           if (message.type !== "replay_done") return;
           window.clearTimeout(timeout);
@@ -192,6 +197,14 @@ function TerminalViewer(props: {
 
   return (
     <div class="workspace-terminal-view" data-remote-keyboard="terminal">
+      <Show when={command()}>
+        {(text) => (
+          <figure class="workspace-terminal-command">
+            <figcaption>Command</figcaption>
+            <pre aria-label="Command" tabIndex={0}><code>{text()}</code></pre>
+          </figure>
+        )}
+      </Show>
       <Show when={error()}><p class="workspace-terminal-error" role="alert">{error()}</p></Show>
       <Show when={historyTruncated()}><p class="workspace-terminal-notice">Showing recent output. Earlier output was truncated.</p></Show>
       <Show when={connection() === "connecting"}>

@@ -7,6 +7,7 @@ import os
 import stat
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -576,7 +577,7 @@ async def test_agent_bash_terminal_uses_existing_process_and_stdin(coding, monke
     def observe_terminal(job, **options):
         terminal.id = job.id
         terminal.options = options
-        return SimpleNamespace(append=terminal.output.append, finish=finish)
+        return SimpleNamespace(append=terminal.output.append, publish=lambda: None, finish=finish)
 
     def finish(status, exit_code):
         terminal.state = status, exit_code
@@ -591,6 +592,7 @@ async def test_agent_bash_terminal_uses_existing_process_and_stdin(coding, monke
     assert result.status == "running"
     job = service.processes.get(context, result.data["process_id"])
     assert terminal.id == job.id and terminal.options["cwd"] == str(workspace)
+    assert terminal.options["command"] == command
     assert terminal.options["tty"] is tty and not terminal.options["has_secrets"]
     assert bool(terminal.options["resize"]) is tty
     if tty:
@@ -642,7 +644,7 @@ async def test_agent_terminal_masks_execution_secrets_and_rejects_secret_pty(cod
 
     def observe_terminal(job, **options):
         observed.append(options)
-        return SimpleNamespace(append=captured.append, finish=lambda *_: None)
+        return SimpleNamespace(append=captured.append, publish=lambda: None, finish=lambda *_: None)
 
     monkeypatch.setattr(service, "resolve_process_secrets", secrets)
     service.processes.terminal_observer = observe_terminal
@@ -650,16 +652,17 @@ async def test_agent_terminal_masks_execution_secrets_and_rejects_secret_pty(cod
     blocked = await service.invoke(bash, {"command": command, "tty": True}, context)
     assert blocked.error.code == "unsupported_terminal" and not observed
 
-    result = await service.invoke(bash, {"command": command, "yield_time_ms": 0}, context)
+    result = await service.invoke(bash, {"command": f"{command} # {secret_value}", "yield_time_ms": 0}, context)
     job = service.processes.get(context, result.data["process_id"])
     await asyncio.wait_for(job.finished.wait(), 10)
     assert len(observed) == 1 and observed[0]["has_secrets"]
+    assert observed[0]["command"] == f"{command} # [REDACTED]"
     assert "".join(captured).strip() == "[REDACTED]"
     assert secret_value not in job.retained_plain()
 
 
 @pytest.mark.asyncio
-async def test_container_coding_service_publishes_terminal_sessions(isolated_container, tmp_path):
+async def test_agent_terminal_appears_after_five_seconds_independently_of_shell_yield(isolated_container, tmp_path, monkeypatch):
     from agent.modules.tools import get_coding_service
     from agent.modules.tools.runtime.services import WorkspaceToolRuntime
     from agent.modules.workspaces import TerminalTarget, WorkspaceRef, get_terminal_service
@@ -668,16 +671,46 @@ async def test_container_coding_service_publishes_terminal_sessions(isolated_con
     isolated_container._tool_runtime = WorkspaceToolRuntime(tmp_path / "coding-output")
     coding = get_coding_service(isolated_container)
     service = get_terminal_service(isolated_container)
-    try:
-        result = await coding.invoke(make_coding_tool("bash").coding_definition,
-                                     {"command": "echo live-view", "yield_time_ms": 30000}, context)
-        assert result.status == "success"
+    bash = make_coding_tool("bash").coding_definition
+    target = TerminalTarget(WorkspaceRef(locator=str(tmp_path)), context.thread_id)
+    published = asyncio.Event()
+    notify = service._changed
 
-        target = TerminalTarget(WorkspaceRef(locator=str(tmp_path)), context.thread_id)
-        session = service.get(result.data["process_id"], target, "admin")
+    def on_change():
+        notify()
+        published.set()
+
+    monkeypatch.setattr(service, "_changed", on_change)
+    try:
+        quick = await coding.invoke(bash, {"command": "echo quick", "yield_time_ms": 0}, context)
+        assert quick.status == "running"
+        quick_job = coding.processes.get(context, quick.data["process_id"])
+        await asyncio.wait_for(quick_job.finished.wait(), 10)
+        assert service.list(target, "admin") == []
+        assert quick_job.id not in service.sessions
+        assert not published.is_set()
+
+        command = python_command("print('live-view'); answer = input(); print(answer)")
+        result = await coding.invoke(bash, {"command": command}, context)
+        assert result.status == "running"
+        job = coding.processes.get(context, result.data["process_id"])
+        assert service.list(target, "admin") == []
+        assert not published.is_set()
+
+        await asyncio.wait_for(published.wait(), 10)
+        assert time.monotonic() - job.started >= 5
+        session = service.get(job.id, target, "admin")
+        assert session.command == command
         assert session.summary()["source"] == "agent"
-        assert session.summary()["status"] == "completed"
-        assert b"live-view" in session.snapshot()[0]
+        assert service.list(target, "admin") == [session.summary()]
+        assert session.summary()["status"] == "running"
+        await session.write(b"done\n")
+
+        await asyncio.wait_for(job.finished.wait(), 10)
+        listed, = service.list(target, "admin")
+        assert listed["id"] == session.id and listed["status"] == "completed" and listed["exit_code"] == 0
+        output, _, _ = session.snapshot()
+        assert b"live-view" in output and b"done" in output
     finally:
         await coding.processes.close()
         await service.close()

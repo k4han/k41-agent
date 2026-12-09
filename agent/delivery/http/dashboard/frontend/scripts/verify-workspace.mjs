@@ -504,13 +504,16 @@ try {
     const openTerminal = `document.querySelector('button[aria-label="New tab"]').click();
       Array.from(document.querySelectorAll('[role="menuitem"]')).find(item => item.textContent.includes('Terminal')).click();`;
     assert.equal(await js('workspaceTest.terminalRequests[0].query.includes("runtime_generation=7")'), true);
-    await js('workspaceTest.setRunning(true); workspaceTest.addAgentTerminal("agent-one");');
+    const command = 'echo first\necho second';
+    await js(`workspaceTest.setRunning(true); workspaceTest.addAgentTerminal("agent-one", true, ${JSON.stringify(command)});`);
     await until(() => js(`!!(${tab('Terminal')})`), 'running agent terminal is discovered');
     assert.equal(await js(`${tab('Files Explorer')}.getAttribute('aria-selected')`), 'true');
     assert.equal(await js(`Boolean(${terminalPanel})`), false, 'background terminal viewer stays unloaded');
 
     await js(`${tab('Terminal')}.click()`);
     await until(() => js(`${output}?.includes("Agent command") && document.querySelector('input[aria-label="Standard input"]')`), 'pipe output and input');
+    assert.equal(await js('document.querySelector(".workspace-terminal-command figcaption").textContent'), 'Command');
+    assert.equal(await js('document.querySelector(".workspace-terminal-command code").textContent'), command);
     await js(`const stdin = document.querySelector('input[aria-label="Standard input"]');
       stdin.value = 'yes'; stdin.dispatchEvent(new Event('input', { bubbles: true }));
       ${button('Send')}.click();`);
@@ -520,6 +523,7 @@ try {
     await until(() => js(`Boolean(${sessionTab('Protected agent command')})`), 'read-only agent session is listed');
     await js(`${sessionTab('Protected agent command')}.click()`);
     await until(() => js(`${output}?.includes("Protected agent command")`), 'read-only replay');
+    assert.equal(await js('document.querySelector(".workspace-terminal-command code").textContent'), 'echo ready');
     assert.equal(await js('!!document.querySelector(\'input[aria-label="Standard input"]\')'), false);
     await js(`${closeSession('Protected agent command')}.click()`);
     await until(() => js(`!${sessionTab('Protected agent command')} && ${output}?.includes("Agent command")`), 'closing a read-only tab detaches its viewer');
@@ -530,6 +534,7 @@ try {
     assert.equal(await js(`getComputedStyle(${newTerminal}).borderRadius`), '0px');
     await js(`${newTerminal}.click()`);
     await until(() => js(`${output}?.includes("User shell") && workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.includes('resize'))`), 'PTY output and resize');
+    assert.equal(await js('Boolean(document.querySelector(".workspace-terminal-command"))'), false);
     assert.equal(await js(`${sessionTab('User shell')}.firstElementChild.tagName`), 'svg');
     assert.equal(await js(`Boolean(${button('Stop terminal')})`), false);
     assert.equal(await js('workspaceTest.terminalInputs.some(input => input.id === "user-1" && input.data.startsWith("\\x1b"))'), false, 'replayed query must not send input');

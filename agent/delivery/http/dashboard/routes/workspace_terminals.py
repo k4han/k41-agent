@@ -223,7 +223,8 @@ async def viewer(websocket: WebSocket):
 
     async def stream_output() -> None:
         replay, cursor, truncated = session.snapshot()
-        await send({"type": "ready", "session": session.summary(), "history_truncated": truncated})
+        await send({"type": "ready", "session": session.summary(), "history_truncated": truncated,
+                    "command": session.command})
         for start in range(0, len(replay), MAX_TERMINAL_FRAME):
             await send(replay[start:start + MAX_TERMINAL_FRAME])
         await send({"type": "replay_done"})

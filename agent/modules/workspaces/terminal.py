@@ -122,6 +122,7 @@ class TerminalSession:
         resize: Callable[[int, int], Awaitable[None]] | None,
         stop: Callable[[], Awaitable[None]],
         notify: Callable[[], None],
+        command: str | None = None,
     ) -> None:
         self.id = identifier
         self.target = target
@@ -130,7 +131,9 @@ class TerminalSession:
         self.title = title
         self.mode = mode
         self.cwd = cwd
+        self.command = command
         self.accepts_input = writable
+        self.published = owner is not None  # Agent sessions capture output before they are published.
         self.status = "running"
         self.exit_code: int | None = None
         self.finished_at: float | None = None
@@ -212,6 +215,11 @@ class TerminalSession:
             if self.finished_at is not None:
                 return b"", cursor
             await self._changed.wait()
+
+    def publish(self) -> None:
+        if not self.published and self.finished_at is None:
+            self.published = True
+            self._notify()
 
     def finish(self, status: str, exit_code: int | None) -> None:
         if self.finished_at is not None:
@@ -302,7 +310,7 @@ class TerminalService:
 
     @staticmethod
     def visible(session: TerminalSession, target: TerminalTarget, admin: str) -> bool:
-        if session.scope != target.scope:
+        if not session.published or session.scope != target.scope:
             return False
         if session.owner is not None:
             return session.owner == admin
@@ -341,6 +349,7 @@ class TerminalService:
         send: Callable[[bytes], Awaitable[None]],
         resize: Callable[[int, int], Awaitable[None]] | None,
         stop: Callable[[], Awaitable[None]],
+        command: str | None = None,
     ) -> TerminalSession:
         context = job.context
         metadata = {} if context.backend == "local" else {"root": context.workspace}
@@ -348,15 +357,23 @@ class TerminalService:
             WorkspaceRef(backend=context.backend, locator=context.locator or context.workspace, metadata=metadata),
             root_thread_id(context.thread_id), context.project_id, context.project_workspace_id, context.runtime_generation,
         )
+
+        def notify() -> None:
+            if self.sessions.get(session.id) is not session:
+                return
+            if session.published:
+                self._changed()
+            elif session.finished_at is not None:
+                self.sessions.pop(session.id)
+
         session = TerminalSession(
             identifier=job.id, target=target, owner=None, title=context.agent_name or "Agent",
             mode="pty" if tty else "pipe", cwd=cwd, writable=not has_secrets,
-            send=send, resize=resize, stop=stop, notify=self._changed,
+            send=send, resize=resize, stop=stop, notify=notify, command=command,
         )
         self._prune()
         if not self._closed:
             self.sessions[session.id] = session
-            self._changed()
         return session
 
     async def start_user(self, target: TerminalTarget, admin: str, cols: int, rows: int) -> TerminalSession:

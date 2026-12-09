@@ -33,6 +33,7 @@ const nativeFetch = window.fetch.bind(window);
 const terminalRequests: { path: string; method: string; query: string }[] = [];
 const terminalInputs: { id: string; data: string }[] = [];
 const terminals = new Map<string, TerminalSession>();
+const terminalCommands = new Map<string, string>();
 const terminalSockets = new Set<TerminalSocket>();
 const terminalEncoder = new TextEncoder();
 let terminalCount = 0;
@@ -65,7 +66,7 @@ class TerminalSocket {
     if (payload.ticket) {
       this.id = payload.ticket;
       const session = terminals.get(this.id)!;
-      this.message({ type: "ready", session });
+      this.message({ type: "ready", session, command: terminalCommands.get(this.id) });
       this.onmessage?.({ data: terminalEncoder.encode(`\x1b[6n\x1b[32m${session.title}\x1b[0m\r\n`).buffer });
       this.message({ type: "replay_done" });
     } else {
@@ -231,7 +232,8 @@ function WorkspaceFixture() {
       terminalInputs,
       terminalSocketCount: () => terminalSockets.size,
       disconnectTerminals: () => { for (const socket of terminalSockets) socket.close(1006); },
-      addAgentTerminal: (id: string, writable = true) => {
+      addAgentTerminal: (id: string, writable = true, command = "echo ready") => {
+        terminalCommands.set(id, command);
         terminals.set(id, {
           id, title: writable ? "Agent command" : "Protected agent command", source: "agent", mode: "pipe",
           status: "running", writable, exit_code: null, cwd: locator(),

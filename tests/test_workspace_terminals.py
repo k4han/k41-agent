@@ -118,10 +118,11 @@ def ticket(client, session_id, scope):
     return response.json()["ticket"]
 
 
-def read_replay(ws, session_id):
+def read_replay(ws, session_id, *, command=None):
     ready = ws.receive_json()
     assert ready["type"] == "ready"
     assert ready["session"]["id"] == session_id
+    assert ready.get("command") == command
     replay = bytearray()
     while True:
         message = ws.receive()
@@ -272,6 +273,7 @@ def test_logout_revokes_terminal_viewers_and_unused_tickets(terminal_client, mon
 def test_agent_terminal_scope_and_read_only_input(terminal_client):
     client, scope, _, container = terminal_client
     writes = []
+    command = "echo first\necho second"
 
     async def register(secret):
         context = InvocationContext(agent_name="Example agent", workspace=scope["locator"], thread_id="root:sub:worker")
@@ -286,26 +288,33 @@ def test_agent_terminal_scope_and_read_only_input(terminal_client):
 
         session = get_terminal_service(container).register_agent(
             job, cwd=scope["locator"], tty=False, has_secrets=secret, send=write, resize=None, stop=stop,
+            command=command,
         )
         session.append("process output")
-        return session.id
+        return session
 
-    public_id = client.portal.call(register, False)
-    secret_id = client.portal.call(register, True)
-    assert client.get(BASE, params={**scope, "thread_id": "other"}).json()["sessions"] == []
+    public = client.portal.call(register, False)
+    secret = client.portal.call(register, True)
+    public_id, secret_id = public.id, secret.id
     root_scope = {**scope, "thread_id": "root"}
+    assert client.get(BASE, params=root_scope).json()["sessions"] == []
+    assert client.post(f"{BASE}/{public_id}/ticket", params=root_scope, json={}).status_code == 404
+    client.portal.call(public.publish)
+    client.portal.call(secret.publish)
+
+    assert client.get(BASE, params={**scope, "thread_id": "other"}).json()["sessions"] == []
     listed = client.get(BASE, params=root_scope).json()["sessions"]
     assert {item["id"]: item["writable"] for item in listed} == {public_id: True, secret_id: False}
     assert client.post(f"{BASE}/{secret_id}/stop", params=root_scope).status_code == 403
 
     with client.websocket_connect(VIEWER, headers=ORIGIN) as ws:
         ws.send_json({"ticket": ticket(client, secret_id, root_scope)})
-        assert read_replay(ws, secret_id) == b"process output"
+        assert read_replay(ws, secret_id, command=command) == b"process output"
         ws.send_bytes(b"blocked")
         assert ws.receive_json()["code"] == "read_only"
     with client.websocket_connect(VIEWER, headers=ORIGIN) as ws:
         ws.send_json({"ticket": ticket(client, public_id, root_scope)})
-        assert read_replay(ws, public_id) == b"process output"
+        assert read_replay(ws, public_id, command=command) == b"process output"
         ws.send_bytes(b"answer\n")
         assert ws.receive_bytes() == b"received"
         assert client.post(f"{BASE}/{public_id}/stop", params=root_scope).status_code == 200
@@ -347,10 +356,11 @@ def test_runtime_generation_changes_invalidate_ticket(terminal_client, monkeypat
         async def no_op(*args):
             pass
 
-        get_terminal_service(container).register_agent(
+        session = get_terminal_service(container).register_agent(
             SimpleNamespace(context=context, id="binding-agent"), cwd=ref.locator, tty=True,
             has_secrets=False, send=no_op, resize=no_op, stop=no_op,
         )
+        session.publish()
 
     client.portal.call(register)
     current_scope = {**scope, "thread_id": "root", "runtime_generation": generation}

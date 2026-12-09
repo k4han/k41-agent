@@ -120,6 +120,29 @@
   }
 }
 
+.workspace-terminal-command {
+  flex: 0 0 auto;
+  margin: 8px 10px 0;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.workspace-terminal-command figcaption {
+  padding: 5px 8px 0;
+  color: var(--muted);
+}
+
+.workspace-terminal-command pre {
+  max-height: min(96px, 20vh);
+  overflow: auto;
+  margin: 0;
+  padding: 3px 8px 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .workspace-terminal-screen {
   position: relative;
   flex: 1 1 0;
