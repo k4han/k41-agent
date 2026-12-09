@@ -13,6 +13,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -82,6 +83,26 @@ def output_page(raw: bytes, byte_limit: int, line_limit: int) -> str:
     return text
 
 
+def _powershell_available(executable: str) -> bool:
+    path = Path(executable)
+    try:
+        path.resolve(strict=True)
+    except OSError:
+        # Windows can launch App Execution Aliases even when realpath fails.
+        try:
+            if getattr(path.lstat(), "st_reparse_tag", None) != stat.IO_REPARSE_TAG_APPEXECLINK:
+                return False
+            result = subprocess.run(
+                [executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0"],
+                env=build_safe_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5, **hidden_subprocess_kwargs(),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return result.returncode == 0
+    return True
+
+
 def resolve_shell(configured: str | None = None) -> str:
     override = configured or os.environ.get("K41_SHELL")
     if override:
@@ -89,13 +110,7 @@ def resolve_shell(configured: str | None = None) -> str:
     if platform.system() == "Windows":
         for name in ("pwsh", "powershell"):
             executable = shutil.which(name)
-            if executable:
-                try:
-                    Path(executable).resolve(strict=True)
-                except OSError:
-                    # Windows App Execution Aliases can appear in PATH even
-                    # when the process cannot open the target executable.
-                    continue
+            if executable and _powershell_available(executable):
                 return executable
         return os.environ.get("COMSPEC", "cmd.exe")
     return shutil.which("bash") or "/bin/sh"

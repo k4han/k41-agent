@@ -127,9 +127,10 @@ def _spawn_host_terminal(
     executable = shutil.which(argv[0], path=env.get("PATH", os.defpath))
     if not executable:
         raise FileNotFoundError("The terminal executable was not found.")
-    command = [str(Path(executable).resolve()), *argv[1:]]
     if os.name == "nt":
+        command = [os.path.abspath(executable), *argv[1:]]
         return _spawn_windows_terminal(command, cwd, env, cols, rows)
+    command = [str(Path(executable).resolve()), *argv[1:]]
     return _spawn_posix_terminal(command, cwd, env, cols, rows)
 
 

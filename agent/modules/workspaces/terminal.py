@@ -108,7 +108,8 @@ async def open_local_workspace_terminal(
 
     if not Path(ref.locator).is_dir():
         raise FileNotFoundError("The workspace directory is unavailable.")
-    argv, extra_env = _terminal_shell_startup(resolve_shell(shell), two_line_prompt=two_line_prompt)
+    executable = await asyncio.to_thread(resolve_shell, shell)
+    argv, extra_env = _terminal_shell_startup(executable, two_line_prompt=two_line_prompt)
     env = build_safe_env(extra_vars=extra_env)
     return await open_host_terminal(argv, cwd=ref.locator, env=env, cols=cols, rows=rows)
 

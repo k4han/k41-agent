@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import os
+import stat
 import sys
 import threading
 from dataclasses import replace
@@ -63,6 +64,38 @@ def test_windows_shell_detection_skips_unavailable_app_execution_alias(tmp_path,
 
     assert processes.resolve_shell() == str(powershell)
     assert processes.resolve_shell(commands["pwsh"]) == commands["pwsh"]
+
+
+@pytest.mark.parametrize("alias_available", [True, False])
+def test_windows_shell_detection_checks_powershell_store_alias(tmp_path, monkeypatch, alias_available):
+    from agent.modules.tools.builtin.file import processes
+
+    alias = tmp_path / "pwsh.exe"
+    powershell = tmp_path / "powershell.exe"
+    powershell.touch()
+    commands = {"pwsh": str(alias), "powershell": str(powershell)}
+    lstat = Path.lstat
+
+    def alias_lstat(path):
+        if path == alias:
+            return SimpleNamespace(st_reparse_tag=stat.IO_REPARSE_TAG_APPEXECLINK)
+        return lstat(path)
+
+    def launch_probe(argv, **kwargs):
+        assert argv == [str(alias), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "exit 0"]
+        assert "K41_TEST_SERVER_SECRET" not in kwargs["env"]
+        if not alias_available:
+            raise OSError("The file cannot be accessed by the system")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(processes.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(processes.shutil, "which", commands.get)
+    monkeypatch.setattr(Path, "lstat", alias_lstat)
+    monkeypatch.setattr(processes.subprocess, "run", launch_probe)
+    monkeypatch.delenv("K41_SHELL", raising=False)
+    monkeypatch.setenv("K41_TEST_SERVER_SECRET", "not-for-the-probe")
+
+    assert processes.resolve_shell() == str(alias if alias_available else powershell)
 
 
 @pytest.mark.asyncio
