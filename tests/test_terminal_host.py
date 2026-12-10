@@ -98,7 +98,11 @@ async def test_workspace_two_line_prompt_tracks_current_directory(tmp_path, shel
 
     try:
         await read_until(terminal, prompt(workspace), normalize_vt=True)
-        await terminal.write(b"cd ..\r")
+        if shell == "powershell":
+            # Make command completion observable independently of the ConPTY prompt redraw.
+            await terminal.write(b"Set-Location -LiteralPath ..; [Console]::WriteLine((Get-Location).Path)\r")
+        else:
+            await terminal.write(b"cd ..\r")
         await read_until(terminal, prompt(workspace.parent), normalize_vt=True)
     finally:
         await terminal.close()
