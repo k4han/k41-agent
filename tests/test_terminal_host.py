@@ -82,10 +82,14 @@ def test_workspace_default_prompt_uses_normal_shell_startup(shell, args, monkeyp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("shell", ["powershell", "cmd"] if os.name == "nt" else ["bash", "/bin/sh"])
+@pytest.mark.parametrize(
+    "shell",
+    [pytest.param(None, id="default-shell"), "cmd"] if os.name == "nt" else ["bash", "/bin/sh"],
+)
 async def test_workspace_two_line_prompt_tracks_current_directory(tmp_path, shell):
-    executable = shutil.which(shell)
-    if executable is None:
+    # Follow the application's Windows selection, which prefers PowerShell 7 when available.
+    executable = shutil.which(shell) if shell is not None else None
+    if shell is not None and executable is None:
         pytest.skip(f"{shell} is unavailable")
     workspace = tmp_path.resolve() / "workspace with spaces"
     workspace.mkdir()
@@ -98,11 +102,7 @@ async def test_workspace_two_line_prompt_tracks_current_directory(tmp_path, shel
 
     try:
         await read_until(terminal, prompt(workspace), normalize_vt=True)
-        if shell == "powershell":
-            # Make command completion observable independently of the ConPTY prompt redraw.
-            await terminal.write(b"Set-Location -LiteralPath ..; [Console]::WriteLine((Get-Location).Path)\r")
-        else:
-            await terminal.write(b"cd ..\r")
+        await terminal.write(b"cd ..\r")
         await read_until(terminal, prompt(workspace.parent), normalize_vt=True)
     finally:
         await terminal.close()
