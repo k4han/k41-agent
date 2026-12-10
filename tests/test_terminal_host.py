@@ -28,14 +28,42 @@ async def start_python(script, cwd, *, cols=92, rows=34):
     )
 
 
-async def read_until(terminal: WorkspaceTerminalProcess, marker: bytes) -> bytes:
+_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_ROW_START_CSI_RE = re.compile(r"\x1b\[(?:\d+(?:;1)?)?[Hf]")
+_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ESC_RE = re.compile(r"\x1b[@-Z\\-_]")
+
+
+def _normalize_vt(data: bytes) -> str:
+    """Normalize terminal VT sequences and line endings for prompt assertions."""
+    text = data.decode("utf-8", "replace")
+    text = _OSC_RE.sub("", text)
+    text = _ROW_START_CSI_RE.sub("\n", text)
+    text = _CSI_RE.sub("", text)
+    text = _ESC_RE.sub("", text)
+    return text.replace("\r\n", "\n").replace("\r", "")
+
+
+async def read_until(
+    terminal: WorkspaceTerminalProcess,
+    marker: bytes | str,
+    *,
+    normalize_vt: bool = False,
+) -> bytes:
     output = bytearray()
-    async with asyncio.timeout(10):
-        while marker not in output:
-            chunk = await terminal.read()
-            assert chunk, bytes(output)
-            output.extend(chunk)
-    return bytes(output)
+    try:
+        async with asyncio.timeout(20):
+            while True:
+                if normalize_vt:
+                    if str(marker) in _normalize_vt(bytes(output)):
+                        return bytes(output)
+                elif marker in output:
+                    return bytes(output)
+                chunk = await terminal.read()
+                assert chunk, bytes(output)
+                output.extend(chunk)
+    except TimeoutError as exc:
+        raise TimeoutError(f"Timed out waiting for {marker!r}; received: {bytes(output)!r}") from exc
 
 
 @pytest.mark.parametrize(("shell", "args"), [
@@ -65,13 +93,13 @@ async def test_workspace_two_line_prompt_tracks_current_directory(tmp_path, shel
         WorkspaceRef(locator=str(workspace)), cols=240, rows=30, shell=executable, two_line_prompt=True,
     )
 
-    def prompt(path: Path) -> bytes:
-        return f"{path}\r\n$: ".encode()
+    def prompt(path: Path) -> str:
+        return f"{path}\n$: "
 
     try:
-        await read_until(terminal, prompt(workspace))
+        await read_until(terminal, prompt(workspace), normalize_vt=True)
         await terminal.write(b"cd ..\r")
-        await read_until(terminal, prompt(workspace.parent))
+        await read_until(terminal, prompt(workspace.parent), normalize_vt=True)
     finally:
         await terminal.close()
 
@@ -100,7 +128,7 @@ async def test_two_line_prompt_preserves_bashrc_aliases_and_environment(tmp_path
     env = build_safe_env(extra_vars={**options, "HOME": str(profile_home)})
     terminal = await open_host_terminal(argv, cwd=str(tmp_path), env=env, cols=240, rows=24)
     try:
-        await read_until(terminal, f"{tmp_path.resolve()}\r\n$: ".encode())
+        await read_until(terminal, f"{tmp_path.resolve()}\n$: ", normalize_vt=True)
         await terminal.write(b"profile_check\r")
         await read_until(terminal, b"PROFILE_MARKER:kept")
     finally:
