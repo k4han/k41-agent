@@ -30,7 +30,7 @@ async def test_preview_history_page_skips_live_thread_lookups(monkeypatch):
 @pytest.mark.parametrize("has_metadata", [False, True])
 async def test_chat_history_queries_overlap_and_use_resolved_checkpoint(monkeypatch, persistence_ready, has_metadata):
     from agent.bootstrap import container as container_module
-    from agent.modules import tools
+    from agent.modules import agent_runtime
 
     thread_id = "api_dashboard_123"
     started = [set(), set()]
@@ -68,9 +68,10 @@ async def test_chat_history_queries_overlap_and_use_resolved_checkpoint(monkeypa
         await synchronize(0, "workspace")
         return SimpleNamespace(model_dump=lambda: {"locator": "workspace"})
 
-    async def permissions(thread, *, checkpoint_id):
+    async def permissions(thread, *, checkpoint_id, agent_name):
         assert thread == thread_id
         assert checkpoint_id == "resolved-checkpoint"
+        assert agent_name == ("reviewer" if has_metadata else "default")
         await synchronize(1, "permissions")
         return [{"type": "permission_request"}]
 
@@ -95,7 +96,7 @@ async def test_chat_history_queries_overlap_and_use_resolved_checkpoint(monkeypa
     monkeypatch.setattr(conversations, "get_conversation_thread", metadata)
     monkeypatch.setattr(conversations, "workspace_ref_for_thread", workspace)
     monkeypatch.setattr(conversations, "get_thread_resume_error", resume_error)
-    monkeypatch.setattr(tools, "pending_permission_requests", permissions)
+    monkeypatch.setattr(agent_runtime, "get_pending_chat_requests", permissions)
 
     payload = await asyncio.wait_for(conversations.get_chat_thread_messages(
         thread_id, checkpoint_id="requested-checkpoint", admin="test_admin",

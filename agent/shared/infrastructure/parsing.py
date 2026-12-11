@@ -112,6 +112,25 @@ def extract_tool_display_content(message: object) -> str:
     return extract_final_text_content(getattr(message, "content", None))
 
 
+def extract_tool_work_evidence(message: object) -> dict | None:
+    """Project verified file changes and process outcomes without tool output."""
+    artifact = getattr(message, "artifact", None)
+    data = artifact.get("data") if isinstance(artifact, dict) else None
+    if not isinstance(data, dict):
+        return None
+    name = getattr(message, "name", None)
+    if name in {"write", "edit"} and artifact.get("status") == "success":
+        path = data.get("path")
+        if isinstance(path, str) and path:
+            return {"kind": "file", "path": path, "target": data.get("target")}
+    if name in {"bash", "read_process_output", "write_process_input", "stop_process"}:
+        process_id, state, exit_code = data.get("process_id"), data.get("state"), data.get("exit_code")
+        if isinstance(process_id, str) and state in ("running", "completed", "timeout", "cancelled", "error"):
+            return {"kind": "process", "process_id": process_id, "state": state,
+                    "exit_code": exit_code if type(exit_code) is int else None}
+    return None
+
+
 def tool_output_preview(name: object, content: object) -> str | None:
     """Keep structured results inline and summarize long, plain-text coding output."""
     if not isinstance(name, str) or name not in _TEXT_OUTPUT_TOOLS or not isinstance(content, str) or len(content) <= 2048:

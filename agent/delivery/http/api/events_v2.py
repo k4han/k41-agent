@@ -140,6 +140,8 @@ async def chat_events(request: ChatRequest, http_request: Request, admin: str = 
     handled = await accept_chat_response(request, thread_id, admin)
     if handled is not None:
         return stream_response(http_request, handled)
+    if request.interrupt_id and request.resume_payload is not None:
+        params["interrupt_id"] = request.interrupt_id
     if request.checkpoint_id and managed and await managed.repository.has_work(thread_id):
         raise HTTPException(409, detail="Stop async tasks before rewinding this conversation.")
     try:

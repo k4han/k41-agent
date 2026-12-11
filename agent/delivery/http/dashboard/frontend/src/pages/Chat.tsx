@@ -23,7 +23,7 @@ import { Markdown } from "@/components/Markdown";
 import { ChatThreadBadges } from "@/components/ChatThreadBadges";
 import { ChatTranscript } from "@/components/ChatTranscript";
 import { SubagentDetails } from "@/components/SubagentDetails";
-import { createTranscriptUserInputRequest, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole, type TranscriptUserInputRequest } from "@/components/Transcript";
+import type { ForkMessagePayload, TranscriptAttachment, TranscriptMessageActions, TranscriptRole, TranscriptUserInputRequest } from "@/components/Transcript";
 import type { UserInputRequestSubmitPayload } from "@/components/UserInputRequestCard";
 import type { WorkspaceSelectionDraft } from "@/components/WorkspaceSelector";
 import { useToast } from "@/components/Toast";
@@ -40,6 +40,7 @@ import {
   threadApiPath,
   threadMessageKey,
   toThreadTranscript,
+  restorePendingChatRequests,
 } from "@/lib/chatThreads";
 import type { NewChatNavigationState } from "@/lib/chatNavigation";
 import type { ThreadMessagesPage, ThreadMessagesPayload, ThreadTranscriptItem } from "@/lib/chatThreads";
@@ -126,7 +127,7 @@ import {
 } from "@/lib/permissionMode";
 import { useReasoningEffort } from "@/lib/useReasoningEffort";
 import { useAcpSessionOptions } from "@/lib/useAcpSessionOptions";
-import { isPermissionDecision, normalizeUserInputRequest, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
+import { isPermissionDecision, TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import {
   INITIALIZING_ENVIRONMENT_TEXT,
   isChatStatusText,
@@ -867,14 +868,9 @@ export function ChatPage() {
         ? prependIndependentThreadPage(earlierPage, projectedHistory.payload, projectedHistory.rows)
         : undefined;
       const rows = prepended ?? toThreadTranscript(payload.messages, payload.thread_id, payload.next_before ?? 0);
-      const historyItems = preserveTranscriptIds([
-        ...rows,
-        ...(payload.pending_requests || []).map((value) => {
-          const request = normalizeUserInputRequest(value);
-          return createTranscriptUserInputRequest({ toolCallId: request.tool_call_id, interruptId: request.interrupt_id,
-            title: request.title, questions: request.questions, submitLabel: request.submit_label });
-        }),
-      ], previous, allocItemId);
+      const historyItems = preserveTranscriptIds(
+        restorePendingChatRequests(rows, payload.pending_requests), previous, allocItemId,
+      );
       const stopped = payload.resume_error && isStoppedCheckpoint(payload.resume_error);
       const savedError = stopped ? null : payload.resume_error;
       if (savedError) {
@@ -1415,7 +1411,7 @@ export function ChatPage() {
     resumePayload?: ChatResumePayload,
     agentNameOverride?: string,
     queuedDraft?: QueuedMessage,
-    permissionReply?: { interruptId?: string | null; onAccepted: (threadId: string) => void },
+    pendingReply?: { interruptId?: string | null; onAccepted?: (threadId: string) => void },
   ) => {
     if (!chatOptionsReady()) return;
     isUnmounting = false;
@@ -1487,12 +1483,7 @@ export function ChatPage() {
       payload.resume = true;
       payload.message = "";
       if (resumePayload) payload.resume_payload = resumePayload;
-      if (permissionReply) {
-        payload.interrupt_id = permissionReply.interruptId || undefined;
-      } else if (resumePayload?.action === "answer") {
-        const request = items().slice().reverse().find((item) => item.type === "user_input_request");
-        if (request?.type === "user_input_request") payload.interrupt_id = request.interrupt_id || undefined;
-      }
+      if (pendingReply?.interruptId) payload.interrupt_id = pendingReply.interruptId;
     } else if (payload.thread_id && activeCheckpointId()) {
       payload.checkpoint_id = activeCheckpointId();
     }
@@ -1626,7 +1617,7 @@ export function ChatPage() {
       if (!response.body) {
         throw new Error("Streaming response is not available.");
       }
-      permissionReply?.onAccepted(streamThreadIdRef.id);
+      pendingReply?.onAccepted?.(streamThreadIdRef.id);
       if (queuedDraft) queue.forgetDraft(draftScope, queuedDraft.id);
       bindQueueResponse(response, streamThreadIdRef);
       if (!resume && resolvedWorkspace) {
@@ -1891,6 +1882,8 @@ export function ChatPage() {
         target_agent: targetAgent,
       },
       targetAgent,
+      undefined,
+      { interruptId: payload.interruptId },
     );
   };
   const handleRevisePlanReview = (payload: {
@@ -1919,6 +1912,7 @@ export function ChatPage() {
         action: "revise",
         feedback,
       },
+      undefined, undefined, { interruptId: payload.interruptId },
     );
   };
 
@@ -1955,7 +1949,7 @@ export function ChatPage() {
         interruptId: request.interrupt_id,
         onAccepted: (threadId) => {
           updateUserInputRequest(payload.toolCallId, { status: "answered", answers: payload.answers, summary }, threadId);
-          appendItem({ type: "message", role: "user", text: summary }, "turn-start", threadId);
+          appendItem({ type: "message", role: "user", text: summary, controlReply: true }, "turn-start", threadId);
         },
       });
       return;
@@ -1970,10 +1964,12 @@ export function ChatPage() {
         type: "message",
         role: "user",
         text: payload.summary,
+        controlReply: true,
       },
       "turn-start",
     );
-    void sendMessage(true, { action: "answer", answers: payload.answers, summary: payload.summary });
+    void sendMessage(true, { action: "answer", answers: payload.answers, summary: payload.summary },
+      undefined, undefined, { interruptId: request.interrupt_id });
   };
 
   const handleForkMessage = async (payload: ForkMessagePayload) => {

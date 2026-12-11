@@ -22,6 +22,16 @@ jobs:
         with:
           version: 0.12.13
       - run: uv sync --group dev
+      - name: Evaluate workspace tasks
+        run: >-
+          uv run --no-sync python -m pytest -q tests/test_workspace_agent_evaluation.py
+          -o junit_family=xunit1 --junitxml=workspace-evaluation.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-evaluation-${{ matrix.os }}
+          path: workspace-evaluation.xml
+          if-no-files-found: ignore
       - name: Verify browser sessions with local Chrome
         env:
           K41_TEST_BROWSER: "1"
@@ -73,3 +83,5 @@ jobs:
       - run: pnpm dashboard:build
       - run: pnpm --dir agent/delivery/http/dashboard/frontend test:browser
       - run: pnpm --dir agent/delivery/http/dashboard/frontend test:browser-ui
+      - run: pnpm --dir agent/delivery/http/dashboard/frontend test:chat-resume
+      - run: pnpm --dir agent/delivery/http/dashboard/frontend test:subagents-ui

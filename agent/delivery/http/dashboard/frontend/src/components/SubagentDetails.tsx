@@ -26,8 +26,10 @@ export function SubagentDetails(props: { activity: SubagentActivity; itemId?: nu
     : history.error() ? "Tools unavailable" : "Loading tools...";
   const failed = () => ["failed", "timed_out"].includes(background.activity().status);
   const paused = () => ["interrupted", "stopped", "waiting", "cancelled"].includes(background.activity().status);
-  createEffect(on([() => props.activity.delegation_id, () => query.task_id], ([delegation, target]) =>
-    setOpened(Boolean(target && target === (props.activity.task_id || delegation)))));
+  const taskIdentity = createMemo(() => props.activity.task_id || props.activity.delegation_id);
+  const selectedTask = createMemo(() => query.task_id);
+  createEffect(on([taskIdentity, selectedTask], ([taskId, target]) =>
+    setOpened(Boolean(target && target === taskId))));
 
   return (
     <details class="subagent-details" open={opened()} data-transcript-item-id={props.itemId} onToggle={(event) => {

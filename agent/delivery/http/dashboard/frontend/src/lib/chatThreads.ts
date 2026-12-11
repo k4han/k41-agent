@@ -12,6 +12,7 @@ import {
 import type { TranscriptAttachment, TranscriptItem, SubagentActivity } from "@/components/Transcript";
 import {
   ASK_USER_TOOL_NAME,
+  normalizeUserInputRequest,
   normalizeUserQuestion,
 } from "@/lib/userInputRequest";
 import {
@@ -21,6 +22,7 @@ import {
 import { thinkingDurationFor } from "@/lib/thinkingDurations";
 import { EXECUTE_TOOL_NAME, toolCallDisplay } from "@/lib/toolCallDisplay";
 import type { ToolOutputReference } from "@/lib/toolOutput";
+import type { ToolWorkEvidence } from "@/lib/workspaceRunEvidence";
 import { NO_WORKSPACE_KEY, NO_WORKSPACE_LABEL } from "@/lib/workspaceConstants";
 import { isNoWorkspace } from "@/lib/workspace";
 import type { ProjectSummary, WorkspaceBinding, WorkspaceRef } from "@/types";
@@ -77,6 +79,7 @@ export type ThreadMessage = {
   name?: string;
   tool_call_id?: string;
   tool_output?: ToolOutputReference;
+  work_evidence?: ToolWorkEvidence;
   status?: "error";
   tool_calls?: Array<{ id: string; name: string; args: unknown; subagent?: SubagentActivity }>;
   attachments?: TranscriptAttachment[];
@@ -120,6 +123,31 @@ export type ThreadMessagesPayload = ThreadMessagesPage & {
 };
 
 export type ThreadTranscriptItem = TranscriptItem & { key: string };
+
+export function restorePendingChatRequests(
+  rows: ThreadTranscriptItem[], requests?: Record<string, unknown>[],
+): ThreadTranscriptItem[] {
+  if (!requests) return rows;
+  const pending = requests.map((value) => {
+    const interruptId = String(value.interrupt_id || "");
+    const toolCallId = String(value.tool_call_id || "");
+    const key = `pending-${interruptId || toolCallId}`;
+    if (value.type === "plan_review") {
+      return { key, ...createTranscriptPlanReview({ toolCallId, interruptId, plan: String(value.plan || "") }) };
+    }
+    const request = normalizeUserInputRequest(value);
+    return { key, ...createTranscriptUserInputRequest({ toolCallId: request.tool_call_id,
+      interruptId: request.interrupt_id, title: request.title, questions: request.questions, submitLabel: request.submit_label }) };
+  });
+  const restored = rows.flatMap(row => {
+    if ((row.type !== "plan_review" && row.type !== "user_input_request") || row.status !== "pending") return [row];
+    const index = pending.findIndex(item => item.type === row.type && item.tool_call_id === row.tool_call_id);
+    if (index < 0) return [];
+    const [request] = pending.splice(index, 1);
+    return [{ ...request, key: row.key }];
+  });
+  return [...restored, ...pending];
+}
 
 export function threadMessageKey(index: number, id: string | null): string {
   return `message-${index}-${id || "unknown"}`;
@@ -306,6 +334,7 @@ export function toThreadTranscript(
             type: "message",
             role: parsed.status === "timed_out" ? "assistant" : "user",
             text: parsed.summary,
+            controlReply: true,
           });
         }
         return;
@@ -329,9 +358,10 @@ export function toThreadTranscript(
 
       const target = findTranscriptToolTarget(items, msg.tool_call_id, name);
       const failure = msg.status === "error" ? { executionStatus: "failed" as const } : {};
+      const evidence = msg.work_evidence ? { workEvidence: msg.work_evidence } : {};
 
       if (target) {
-        Object.assign(target, failure);
+        Object.assign(target, failure, evidence);
         if (msg.subagent) target.subagent = msg.subagent;
         target.result = msg.content;
         target.resultReceived = true;
@@ -351,6 +381,7 @@ export function toThreadTranscript(
           resultReference: msg.tool_output,
         }),
         ...failure,
+        ...evidence,
         subagent: msg.subagent,
       });
       return;

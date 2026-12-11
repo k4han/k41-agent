@@ -41,6 +41,7 @@ import {
   onMount,
   Show,
   type Accessor,
+  type JSX,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
@@ -62,6 +63,7 @@ import { parseToolDiff, toolDiffPath } from "@/lib/toolDiff";
 import { toolResultDisplay } from "@/lib/toolCallDisplay";
 import { hasToolCallResult } from "@/lib/toolCallStatus";
 import { toolOutputUrl, type ToolOutputReference } from "@/lib/toolOutput";
+import type { ToolWorkEvidence } from "@/lib/workspaceRunEvidence";
 import { getToolCategory } from "@/lib/toolGroupSummary";
 import { isShellTool, shellToolResult } from "@/lib/shellToolResult";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
@@ -136,6 +138,7 @@ export type TranscriptMessage = {
   messageIndex?: number;
   sourceCheckpointId?: string;
   parentCheckpointId?: string;
+  controlReply?: boolean;
   branch?: TranscriptBranch;
   attachments?: TranscriptAttachment[];
 };
@@ -172,6 +175,7 @@ export type TranscriptTool = {
   subagent?: SubagentActivity;
   executionStatus?: "running" | "completed" | "failed";
   outputDelta?: unknown;
+  workEvidence?: ToolWorkEvidence;
 };
 
 /** Model reasoning that preceded the next answer or tool call. */
@@ -421,6 +425,7 @@ export function TranscriptMessageView(props: {
   deferHighlight?: boolean;
   streaming?: boolean;
   itemId?: number;
+  afterMessage?: JSX.Element;
   actionsDisabled?: boolean;
   /** Show answer actions only for completed turns. */
   showAssistantActions?: boolean;
@@ -648,6 +653,7 @@ export function TranscriptMessageView(props: {
             </For>
           </div>
         </Show>
+        {props.afterMessage}
         <Show when={props.role === "user"}>
           <div class="message-actions" aria-label="Message actions" onClick={(e) => e.stopPropagation()}>
             <CopyButton
@@ -1862,6 +1868,7 @@ export interface TranscriptItemViewProps {
   /** True while this row is the one receiving streamed deltas. */
   streaming?: boolean;
   itemId?: number;
+  afterMessage?: JSX.Element;
   agents?: AgentCard[];
   activeAgentName?: string;
   actionsDisabled?: boolean;
@@ -1931,6 +1938,7 @@ export function TranscriptItemView(props: TranscriptItemViewProps) {
       deferHighlight={props.deferHighlight}
       streaming={props.streaming}
       itemId={props.itemId}
+      afterMessage={props.afterMessage}
       actionsDisabled={props.actionsDisabled}
       showAssistantActions={props.showAssistantActions}
       showRegenerateAction={props.showRegenerateAction}

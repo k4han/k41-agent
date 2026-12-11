@@ -282,11 +282,12 @@ try {
   for (const width of [360, 768, 1280, 1920]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const workspaceOpen of [false, true]) {
-      await js(`(() => {
-        const button = document.querySelector('button[aria-label="Open workspace"], button[aria-label="Close workspace"]');
-        if (button.getAttribute('aria-expanded') !== '${workspaceOpen}') button.click();
-      })()`);
-      await until(() => js(`!!document.querySelector('.chat-shell.workspace-${workspaceOpen ? 'open' : 'closed'}')`), 'workspace layout');
+      const toggleWorkspace = workspaceOpen ? 'Open workspace' : 'Collapse workspace';
+      const layout = `document.querySelector('.chat-shell.workspace-${workspaceOpen ? 'open' : 'closed'}')`;
+      const button = `document.querySelector('button[aria-label="${toggleWorkspace}"]')`;
+      await until(() => js(`!!(${layout} || ${button})`), 'workspace toggle is available');
+      await js(`if (!${layout}) ${button}.click()`);
+      await until(() => js(`!!${layout}`), `workspace layout at ${width}px with open=${workspaceOpen}`);
       const bounds = await js(`(() => {
         const reference = document.querySelector('.transcript-virtual-row').getBoundingClientRect();
         return Array.from(document.querySelectorAll('.transcript .subagent-details')).map(el => {
@@ -300,7 +301,7 @@ try {
       }
     }
   }
-  await js(`document.querySelector('button[aria-label="Close workspace"]')?.click()`);
+  await js(`document.querySelector('button[aria-label="Collapse workspace"]')?.click()`);
   await toggle('Saved agent');
   const nestedBounds = await js(`(() => {
     const parent = (${card('Saved agent')}).querySelector('.subagent-transcript').getBoundingClientRect();
@@ -389,11 +390,12 @@ try {
   assert.equal(await js('document.querySelectorAll(".tool-call-summary").length'), 1, 'delegation raw calls are replaced by cards');
   assert.equal(await js(`(${card('Kode')}).hasAttribute('data-transcript-item-id')`), true);
   await toggle('Kode');
-  await until(() => js(`(${card('Kode')}).open`), 'manually expanded live agent');
+  await until(() => js(`!!(${card('Kode')})?.querySelector('.subagent-transcript')`), 'manually expanded live agent');
   startTool('a', 'a3', 'pnpm build');
   await until(() => js(`${detail('Kode')} === 'bash pnpm build · +2'`), 'live update in open card');
   assert.equal(await js(`(${card('Kode')}).open`), true);
   await toggle('Kode');
+  await until(() => js(`!(${card('Kode')})?.querySelector('.subagent-transcript')`), 'manually collapsed live agent');
   send('tools', { event: 'tool-finished', tool_call_id: 'a3', output: '' }, ['child:a']);
   await until(() => js(`${detail('Kode')} === 'bash pnpm test · +1'`), 'finished tools stop being active before result projection');
   assert.equal(await js(`(${card('Kode')}).open`), false, 'updates respect manual collapse');

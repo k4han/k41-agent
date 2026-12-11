@@ -5,7 +5,10 @@ import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { FormSelect } from "@/components/FormSelect";
 import { apiFetch, putJson } from "@/lib/api";
-import { CHAT_TRANSCRIPT_DISPLAY_OPTIONS, chatTranscriptDisplayMode, setChatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
+import {
+  CHAT_TRANSCRIPT_DISPLAY_OPTIONS, chatTranscriptDisplayMode, setChatTranscriptDisplayMode,
+  setShowWorkspaceResults, showWorkspaceResults,
+} from "@/lib/chatTranscriptPreference";
 import { STORAGE_KEYS, THEME_OPTIONS } from "@/lib/uiConstants";
 import { useShowThinking } from "@/lib/useShowThinking";
 import type { SettingsPayload } from "@/types";
@@ -321,6 +324,22 @@ export function AppearancePage() {
                   options={CHAT_TRANSCRIPT_DISPLAY_OPTIONS}
                   onChange={setChatTranscriptDisplayMode}
                 />
+              </div>
+              <div class="row appearance-row-between">
+                <div id="appearance-workspace-results-label" class="appearance-option-title">Show workspace results</div>
+                <button
+                  class={`toggle-control ${showWorkspaceResults() ? "active" : ""}`}
+                  type="button"
+                  role="switch"
+                  aria-checked={showWorkspaceResults()}
+                  aria-labelledby="appearance-workspace-results-label"
+                  onClick={() => setShowWorkspaceResults(!showWorkspaceResults())}
+                >
+                  <span class="toggle-track">
+                    <span class="toggle-thumb" />
+                  </span>
+                  <span class="toggle-text">{showWorkspaceResults() ? "Shown" : "Hidden"}</span>
+                </button>
               </div>
               <div class="row appearance-row-between">
                 <div class="settings-label-row">

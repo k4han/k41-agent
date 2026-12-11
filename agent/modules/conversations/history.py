@@ -24,6 +24,7 @@ from agent.shared.infrastructure.parsing import (
     extract_final_text_content,
     extract_message_thinking,
     extract_tool_display_content,
+    extract_tool_work_evidence,
     tool_output_preview,
 )
 from agent.shared.infrastructure.errors import friendly_agent_error_message
@@ -750,6 +751,8 @@ def _serialize_thread_messages(
             entry["content"] = content if preview is None else preview
             if msg.status == "error":
                 entry["status"] = "error"
+            if evidence := extract_tool_work_evidence(msg):
+                entry["work_evidence"] = evidence
             if isinstance(msg.artifact, dict) and msg.artifact.get("browser"):
                 entry["browser_artifact"] = msg.artifact["browser"]
             if isinstance(msg.artifact, dict) and msg.artifact.get("subagent"):
@@ -997,16 +1000,19 @@ async def get_thread_resume_error(
     """Restore the original error for an unfinished latest checkpoint."""
     from agent.modules.agent_runtime import get_active_session_registry
     from agent.modules.agents import get_catalog_service
-    from agent.modules.workflows import get_workflow_graph, make_run_config
+    from agent.modules.workflows import checkpoint_workflow, get_workflow_graph, make_run_config
 
     thread_id = resolve_thread_id(thread_id)
     if any(session["thread_id"] == thread_id for session in get_active_session_registry().list_active()):
         return None
     try:
-        agent = get_catalog_service().get_agent(agent_name)
-        if agent is None:
-            return None
-        graph = get_workflow_graph(agent.graph_type)
+        workflow = await checkpoint_workflow(thread_id)
+        if not workflow:
+            agent = get_catalog_service().get_agent(agent_name)
+            if agent is None:
+                return None
+            workflow = agent.graph_type
+        graph = get_workflow_graph(workflow)
         state = await graph.aget_state(make_run_config(thread_id=thread_id))
         latest_checkpoint_id = str(_checkpoint_configurable(state.config).get("checkpoint_id") or "")
         # Continuation uses the latest checkpoint, so historical branches must

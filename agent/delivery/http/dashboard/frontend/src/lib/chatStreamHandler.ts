@@ -376,8 +376,11 @@ export function applyApplicationEvent(
       streamThreadIdRef.id,
       streamToolOutputReference(event.tool_output),
     );
-    if (failed) {
-      callbacks.updateToolActivity?.(toolCallId, { executionStatus: "failed" }, streamThreadIdRef.id);
+    if (failed || event.work_evidence) {
+      callbacks.updateToolActivity?.(toolCallId, {
+        ...(failed ? { executionStatus: "failed" as const } : {}),
+        ...(event.work_evidence ? { workEvidence: event.work_evidence as TranscriptTool["workEvidence"] } : {}),
+      }, streamThreadIdRef.id);
     }
     // Refresh the workspace only when the agent runs file-modifying tools.
     // Read-only tools (e.g. read, grep, glob, web search) are filtered out,

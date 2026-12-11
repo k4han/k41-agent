@@ -279,15 +279,16 @@ async def get_chat_thread_messages(
 
     active_checkpoint_id = page["active_checkpoint_id"]
     parsed = metadata or _parse_thread_id_safe(thread_id)
-    from agent.modules.tools import pending_permission_requests
+    agent_name = str(parsed.get("agent_name") or "default")
+    from agent.modules.agent_runtime import get_pending_chat_requests
     from agent.bootstrap.container import require_active_container
     container = require_active_container()
     # Permission and continuation state must use the checkpoint selected above.
     lookups = [
-        pending_permission_requests(thread_id, checkpoint_id=active_checkpoint_id),
+        get_pending_chat_requests(thread_id, checkpoint_id=active_checkpoint_id, agent_name=agent_name),
         get_thread_resume_error(
             thread_id,
-            agent_name=str(parsed.get("agent_name") or "default"),
+            agent_name=agent_name,
             checkpoint_id=active_checkpoint_id,
         ),
     ]

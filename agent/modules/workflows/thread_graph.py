@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 
+from agent.shared.thread_ids import resolve_thread_id
 from agent.modules.workflows.constants import (
     ACP_AGENT_GRAPH_TYPE,
     GRAPH_FAMILY_ACP,
@@ -58,3 +59,21 @@ async def thread_is_acp(thread_id: str) -> bool:
 
 async def graph_name_for_thread(thread_id: str) -> str:
     return ACP_AGENT_GRAPH_TYPE if await thread_is_acp(thread_id) else REACT_AGENT_GRAPH_TYPE
+
+
+async def checkpoint_workflow(thread_id: str, checkpoint_id: str | None = None) -> str | None:
+    """Read the workflow that wrote the selected root checkpoint."""
+    from agent.modules.workflows import get_checkpointer
+
+    try:
+        checkpointer = get_checkpointer()
+    except RuntimeError:
+        return None
+    config = {"thread_id": resolve_thread_id(thread_id), "checkpoint_ns": ""}
+    if checkpoint_id:
+        config["checkpoint_id"] = checkpoint_id
+    checkpoint = await checkpointer.aget_tuple({"configurable": config})
+    if checkpoint is None:
+        return None
+    workflow = checkpoint.metadata.get("k41_run_workflow")
+    return workflow if isinstance(workflow, str) and workflow else None

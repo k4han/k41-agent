@@ -21,9 +21,18 @@ function readDisplayMode(): ChatTranscriptDisplayMode {
   }
 }
 
-const [chatTranscriptDisplayMode, setDisplayMode] = createSignal(readDisplayMode());
+function readShowWorkspaceResults(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEYS.SHOW_WORKSPACE_RESULTS) === "true";
+  } catch {
+    return false;
+  }
+}
 
-export { chatTranscriptDisplayMode };
+const [chatTranscriptDisplayMode, setDisplayMode] = createSignal(readDisplayMode());
+const [showWorkspaceResults, setWorkspaceResultsVisibility] = createSignal(readShowWorkspaceResults());
+
+export { chatTranscriptDisplayMode, showWorkspaceResults };
 
 export function setChatTranscriptDisplayMode(value: string): void {
   const mode = displayMode(value);
@@ -35,10 +44,22 @@ export function setChatTranscriptDisplayMode(value: string): void {
   }
 }
 
+export function setShowWorkspaceResults(show: boolean): void {
+  setWorkspaceResultsVisibility(show);
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.SHOW_WORKSPACE_RESULTS, String(show));
+  } catch {
+    // Keep the in-memory preference when browser storage is unavailable.
+  }
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === STORAGE_KEYS.CHAT_TRANSCRIPT_DISPLAY || event.key === null) {
       setDisplayMode(readDisplayMode());
+    }
+    if (event.key === STORAGE_KEYS.SHOW_WORKSPACE_RESULTS || event.key === null) {
+      setWorkspaceResultsVisibility(readShowWorkspaceResults());
     }
   });
 }

@@ -10,6 +10,7 @@ from agent.modules.workflows.run_config import (
     make_config as make_run_config,
 )
 from agent.modules.workflows.thread_graph import (
+    checkpoint_workflow,
     graph_family_for,
     graph_name_for_thread,
     thread_graph_family,
@@ -226,6 +227,7 @@ __all__ = [
     "thread_graph_family",
     "get_workflow_graph",
     "graph_name_for_thread",
+    "checkpoint_workflow",
     "thread_is_acp",
     "initialize_checkpointer",
     "get_checkpointer",

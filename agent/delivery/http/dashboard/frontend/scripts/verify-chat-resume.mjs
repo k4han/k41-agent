@@ -475,8 +475,100 @@ try {
   assert.equal(await js(`document.querySelector('.chat-prompt-input').value`), 'Keep this draft if the stop fails');
   completeControlledRun('Processed the attachment');
   await until(() => js(`${sendButton}?.disabled === false && document.body.textContent.includes('Processed the attachment')`), 'attachment turn completes');
+
+  const work = fixtures['/dashboard-api/chat-history/other-turn'];
+  const editedPaths = [
+    'src/components/nested/folder/with-a-very-long-directory-name/and-another-long-directory-for-the-workspace-file/value.py',
+    'tests/test_value.py', 'README.md', 'config.toml',
+  ];
+  const edits = editedPaths.map((path, index) => {
+    const receipt = 'Changed ' + path + ': +1/-1; version=edited';
+    const diff = [receipt, '--- a/' + path, '+++ b/' + path, '@@ -1 +1 @@', '-before', '+after'].join('\n');
+    return { path, receipt, diff, callId: 'workspace-edit-' + index };
+  });
+  fixtures['/dashboard-api/chat-tool-output/other-turn'] = { content: edits[3].diff };
+  work.messages = [
+    { id: 'workspace-user', role: 'user', content: 'Fix the test' },
+    { id: 'workspace-tools', role: 'assistant', content: '', tool_calls: [
+      ...edits.map(edit => ({ id: edit.callId, name: 'edit', args: { path: edit.path } })),
+      { id: 'workspace-check', name: 'bash', args: { command: 'python -m pytest' } },
+    ] },
+    ...edits.map((edit, index) => ({
+      id: 'edit-result-' + index, role: 'tool', name: 'edit', tool_call_id: edit.callId,
+      content: index === 3 ? edit.receipt + '\n…' : edit.diff,
+      tool_output: index === 3 ? { checkpoint_id: work.active_checkpoint_id, message_index: index + 2 } : undefined,
+      work_evidence: { kind: 'file', path: edit.path },
+    })),
+    { id: 'check-result', role: 'tool', name: 'bash', tool_call_id: 'workspace-check', content: 'Tests passed',
+      work_evidence: { kind: 'process', process_id: 'check-process', state: 'completed', exit_code: 0 } },
+    { id: 'work-answer', role: 'assistant', content: 'Fixed the test' },
+  ];
+  const workPage = base + '/chat?thread_id=other-turn';
+  const appearancePage = base + '/settings/appearance';
+  const workspaceResultsSwitch = `document.querySelector('button[aria-labelledby="appearance-workspace-results-label"]')`;
+  const workspaceResults = `document.querySelector('.workspace-run-evidence')`;
+  const moreFiles = `${workspaceResults}.querySelector('.workspace-run-more')`;
+  const review = `document.querySelector('[role="dialog"]:has(.workspace-run-review)')`;
+  const reviewSelect = `${review}.querySelector('select')`;
+  const waitForWorkAnswer = () => until(() => js(`document.body.textContent.includes('Fixed the test')`), 'workspace answer loaded');
+
+  await call('Page.navigate', { url: workPage });
+  await waitForWorkAnswer();
+  assert.equal(await js(`!!${workspaceResults}`), false, 'workspace results are hidden by default');
+
+  await call('Page.navigate', { url: appearancePage });
+  await until(() => js(`${workspaceResultsSwitch}?.getAttribute('aria-checked') === 'false'`), 'workspace results switch defaults to off');
+  await click(workspaceResultsSwitch);
+  await until(() => js(`${workspaceResultsSwitch}.getAttribute('aria-checked') === 'true'`), 'workspace results switch is on');
+
+  await call('Page.navigate', { url: workPage });
+  for (const phase of ['history load', 'page reload']) {
+    if (phase === 'page reload') {
+      await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+      await call('Page.reload');
+    }
+    await until(() => js(`!!${workspaceResults}`), `workspace results after ${phase}`);
+    assert.match(await js(`${workspaceResults}.querySelector('.workspace-run-header').textContent`), /Edited 4 files.*\+4-4/);
+    assert.equal(await js(`${workspaceResults}.querySelectorAll('.workspace-run-file').length`), 3);
+    assert.equal(await js(`${workspaceResults}.nextElementSibling.classList.contains('assistant-actions')`), true);
+    assert.equal(await js(`(() => {
+      const row = ${workspaceResults}.querySelector('.workspace-run-file');
+      const directory = row.querySelector('.workspace-run-directory');
+      const filename = row.querySelector('.workspace-run-filename');
+      return row.scrollWidth === row.clientWidth && filename.scrollWidth === filename.clientWidth
+        && (${phase === 'history load'} || directory.scrollWidth > directory.clientWidth);
+    })()`), true, `a long path keeps its filename visible after ${phase}`);
+    await click(moreFiles);
+    assert.equal(await js(`${workspaceResults}.querySelectorAll('.workspace-run-file').length`), 4);
+    await click(`${workspaceResults}.querySelectorAll('.workspace-run-file')[3]`);
+    await until(() => js(`${review}?.querySelector('.tool-call-diff-code.is-added')?.textContent === 'after'`), 'deferred file diff loaded');
+    assert.equal(await js(`${reviewSelect}.value`), 'config.toml');
+    await js(`${reviewSelect}.selectedIndex = 1; ${reviewSelect}.dispatchEvent(new Event('change', { bubbles: true }))`);
+    assert.equal(await js(`${reviewSelect}.value`), 'tests/test_value.py');
+    await click(`${review}.querySelector('.dialog-close-btn')`);
+    await click(moreFiles);
+    assert.equal(await js(`${workspaceResults}.querySelectorAll('.workspace-run-file').length`), 3);
+    await click(`${workspaceResults}.querySelector('.workspace-run-actions button:last-child')`);
+    await until(() => js(`!!${review}`), 'change review opened');
+    assert.equal(await js(`${reviewSelect}.value`), editedPaths[0]);
+    await click(`${review}.querySelector('.dialog-close-btn')`);
+    await click(`${workspaceResults}.querySelector('summary')`);
+    const evidence = await js(`${workspaceResults}.querySelector('details[open]').textContent`);
+    assert.match(evidence, /python -m pytest/);
+    assert.match(evidence, /Exit code 0/);
+  }
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await call('Page.navigate', { url: appearancePage });
+  await until(() => js(`${workspaceResultsSwitch}?.getAttribute('aria-checked') === 'true'`), 'workspace results preference persisted');
+  await click(workspaceResultsSwitch);
+  await until(() => js(`${workspaceResultsSwitch}.getAttribute('aria-checked') === 'false'`), 'workspace results switch is off');
+  await call('Page.navigate', { url: workPage });
+  await waitForWorkAnswer();
+  assert.equal(await js(`!!${workspaceResults}`), false, 'workspace results are hidden after switching off');
+
   assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
-  console.log('PASS: the composer retries, stops, resumes and sends new drafts, with checkpoint recovery and permission controls.');
+  console.log('PASS: the composer recovers from checkpoints and the workspace results preference survives a reload.');
 } finally {
   resumeResponse?.end();
   liveRun?.response.end();

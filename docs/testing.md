@@ -25,6 +25,23 @@ uv run pytest -q
 The default run includes every test collected from `tests/` and `agent/internal/`.
 Use `--durations=20` to find slow cases.
 
+## Workspace agent evaluation
+
+The workspace evaluation drives the v2 chat route with scripted model responses,
+real coding tools, a temporary workspace, and SQLite checkpoints. It covers file
+changes, permission decisions, questions and plan reviews, command exit codes,
+and a transient model failure.
+
+```powershell
+uv run pytest -q tests/test_workspace_agent_evaluation.py -o junit_family=xunit1 --junitxml=workspace-evaluation.xml
+```
+
+Each case reports pass or fail, elapsed seconds, estimated model tokens, and the
+number of model calls in the JUnit report. The coding-tools workflow uploads a
+report for each operating system in its matrix. Compare reports on the same
+operating system. The scripted responses measure runtime behavior and prompt
+size. Model-generated decisions need a separate evaluation with a real provider.
+
 ## Markers
 
 | Marker | Meaning |

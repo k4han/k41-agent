@@ -21,13 +21,20 @@ function loadModule(path, dependencies = {}) {
 }
 
 const toolCallStatus = loadModule('../src/lib/toolCallStatus.ts');
-const { buildCompactTranscriptActivityLayout, buildTranscriptActivityView, findTranscriptAnswerId, findTranscriptCompletedAnswerIds, isTranscriptActivityBoundary, isTranscriptWaitingForModel, transcriptRowKind } = loadModule(
+const activity = loadModule(
   '../src/lib/transcriptActivity.ts',
   {
     '@/lib/htmlPreview': { HTML_PREVIEW_TOOL_NAME: 'html_preview' },
     '@/lib/toolCallStatus': toolCallStatus,
   },
 );
+const { buildCompactTranscriptActivityLayout, buildTranscriptActivityView, findTranscriptAnswerId, findTranscriptCompletedAnswerIds, isTranscriptActivityBoundary, isTranscriptWaitingForModel, transcriptRowKind } = activity;
+const { sumChangeCounts, workspaceRunEvidence } = loadModule('../src/lib/workspaceRunEvidence.ts', {
+  '@/lib/shellToolResult': loadModule('../src/lib/shellToolResult.ts'),
+  '@/lib/toolCallStatus': toolCallStatus,
+  '@/lib/toolDiff': loadModule('../src/lib/toolDiff.ts'),
+  '@/lib/transcriptActivity': activity,
+});
 
 const userMessage = (id, text = 'hello') => ({ id, type: 'message', role: 'user', text });
 const assistantMessage = (id, text = 'answer', extra = {}) => ({
@@ -43,6 +50,69 @@ const userInputRequest = (id) => ({
 
 const groupIds = (view, key) =>
   Array.from(view.entries.get(key).items, item => item.id);
+
+test('workspace results follow the user turn across approvals and process polling', () => {
+  const process = (state, exit_code) => ({ kind: 'process', process_id: 'p', state, exit_code });
+  const items = [
+    userMessage(1),
+    { ...toolCall(2, 'edit', { path: 'value.py' }, 'Changed'), workEvidence: { kind: 'file', path: 'value.py' } },
+    { ...userMessage(3, 'Allow once'), controlReply: true },
+    { ...toolCall(4, 'bash', { command: 'pytest' }, 'Starting'), workEvidence: process('running', null) },
+    { ...toolCall(5, 'read_process_output', {}, 'Failed'), workEvidence: process('completed', 1) },
+    toolCall(6, 'write_todos', { todos: [
+      { content: 'Apply patch', status: 'completed' }, { content: 'Fix failing check', status: 'in_progress' },
+    ] }, 'Updated'),
+    assistantMessage(7),
+    userMessage(8),
+    toolCall(9, 'bash', { command: 'pytest' }, 'Passed\n\nCommand exited with code 0.'),
+    assistantMessage(10),
+  ];
+  const summaries = workspaceRunEvidence(items, item => item.name !== 'write_todos', true);
+  assert.deepEqual(JSON.parse(JSON.stringify(summaries.get(7))), {
+    files: [{ path: 'value.py', edits: [{ content: 'Changed' }] }],
+    commands: [{ id: 4, command: 'pytest', outcome: 'Exit code 1' }],
+    remaining: ['Fix failing check'],
+  });
+  assert.equal(summaries.get(10).commands[0].outcome, 'Command exited with code 0.');
+  assert.deepEqual(Array.from(workspaceRunEvidence(items, () => true, false).keys()), [7]);
+});
+
+test('workspace results count each file once and retain its edits for review', () => {
+  const receipt = toolCall(2, 'edit', { path: 'src/value.py' }, 'Changed src/value.py: +6/-2; version=first');
+  const diff = toolCall(3, 'edit', { path: 'src/value.py' }, [
+    '--- a/src/value.py', '+++ b/src/value.py', '@@ -1 +1 @@', '-before', '+after',
+  ].join('\n'));
+  diff.workEvidence = { kind: 'file', path: 'src\\value.py' };
+  const remote = toolCall(4, 'write', { path: 'src/value.py' }, 'Changed src/value.py: +1/-0; version=remote');
+  remote.workEvidence = { kind: 'file', path: 'src/value.py', target: 'box' };
+  remote.resultReference = { checkpoint_id: 'checkpoint', message_index: 4 };
+  const failed = { ...receipt, id: 5, executionStatus: 'failed' };
+  const items = [userMessage(1), receipt, diff, remote, failed, assistantMessage(6)];
+
+  const { files } = workspaceRunEvidence(items, () => true, true).get(6);
+  assert.deepEqual(Array.from(files, file => file.path), ['src/value.py', 'box/src/value.py']);
+  assert.deepEqual({ ...files[0].counts }, { additions: 7, deletions: 3 });
+  assert.deepEqual({ ...sumChangeCounts(files) }, { additions: 8, deletions: 3 });
+  assert.equal(files[0].edits.length, 2);
+  assert.deepEqual(files[1].edits[0].reference, remote.resultReference);
+  assert.equal(sumChangeCounts([...files, { counts: undefined }]), undefined);
+});
+
+test('a process result in a later turn updates the original command', () => {
+  const command = {
+    ...toolCall(2, 'bash', { command: 'pytest' }, 'Starting'),
+    workEvidence: { kind: 'process', process_id: 'p', state: 'running', exit_code: null },
+  };
+  const poll = {
+    ...toolCall(5, 'read_process_output', { process_id: 'p' }, 'Failed'),
+    workEvidence: { kind: 'process', process_id: 'p', state: 'completed', exit_code: 1 },
+  };
+  const items = [userMessage(1), command, assistantMessage(3), userMessage(4), poll, assistantMessage(6)];
+
+  const summaries = workspaceRunEvidence(items, () => true, true);
+  assert.equal(summaries.get(3).commands[0].outcome, 'Exit code 1');
+  assert.equal(summaries.has(6), false);
+});
 
 test('compact activity groups progress once per turn while exposing answers, rich results and controls', () => {
   const view = buildCompactTranscriptActivityLayout([

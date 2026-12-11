@@ -15,6 +15,7 @@ from agent.shared.infrastructure.parsing import (
     extract_final_text_content,
     extract_message_thinking,
     extract_tool_display_content,
+    extract_tool_work_evidence,
 )
 from agent.shared.infrastructure.thinking_parser import (
     ContentWithThinking,
@@ -45,6 +46,7 @@ from agent.modules.acp import (
 )
 from agent.modules.workflows import (
     ACP_AGENT_GRAPH_TYPE,
+    checkpoint_workflow,
     get_workflow_graph,
     graph_family_for,
     thread_graph_family,
@@ -783,6 +785,8 @@ def _tool_result_event(message: ToolMessage, *, include_message_id: bool = False
         event["status"] = "error"
     if include_message_id and message.id:
         event["message_id"] = message.id
+    if include_message_id and (evidence := extract_tool_work_evidence(message)):
+        event["work_evidence"] = evidence
     if isinstance(message.artifact, dict) and message.artifact.get("browser"):
         event["browser_artifact"] = message.artifact["browser"]
     if isinstance(message.artifact, dict) and message.artifact.get("subagent"):
@@ -1090,6 +1094,36 @@ def _user_input_request_events_from_value_event(
             }
         )
     return out
+
+
+async def get_pending_chat_requests(thread_id: str, *, checkpoint_id: str, agent_name: str) -> list[dict[str, Any]]:
+    """Project live requests from the same checkpoint as the loaded transcript."""
+    from agent.modules.agents import get_catalog_service
+    from agent.modules.workflows import graph_name_for_thread
+
+    if not checkpoint_id:
+        return []
+    try:
+        workflow = await checkpoint_workflow(thread_id)
+        if not workflow:
+            agent = get_catalog_service().get_agent(agent_name)
+            workflow = agent.graph_type if agent else await graph_name_for_thread(thread_id)
+        graph = get_workflow_graph(workflow)
+        state = await graph.aget_state(make_run_config(thread_id=thread_id))
+        if _config_checkpoint_id(state.config) != checkpoint_id:
+            return []
+        event = {
+            "__interrupt__": [item for task in state.tasks for item in task.interrupts],
+            "messages": (state.values or {}).get("messages", []),
+        }
+        return [
+            *_plan_review_events_from_value_event(event),
+            *(item for item in _user_input_request_events_from_value_event(event)
+              if item["type"] != "browser_handoff_request"),
+        ]
+    except Exception:
+        logger.debug("Failed to load pending requests for %s", thread_id, exc_info=True)
+        return []
 
 
 def _run_config_from_checkpoint(
@@ -1405,6 +1439,7 @@ async def run_agent_stream(
     usage_context: dict[str, Any] | None = None,
     resume: bool = False,
     resume_payload: dict[str, Any] | None = None,
+    interrupt_id: str | None = None,
     checkpoint_id: str | None = None,
     emit_thinking: bool = False,
     workspace_command_mode: Literal["dashboard", "cli"] | None = None,
@@ -1465,13 +1500,15 @@ async def run_agent_stream(
     if agent_config is None:
         raise ValueError(f"Agent '{agent_name}' not found in catalog")
 
-    # Resolve: explicit params > agent config
+    thread_id = resolve_thread_id(thread_id)
+    # Plan approval uses the target agent's workflow to hand off the run.
+    if resume and workflow is None and _execution is None and getattr(normalized_resume_payload, "action", None) != "approve":
+        workflow = await checkpoint_workflow(thread_id, checkpoint_id)
     resolved_workflow = workflow or agent_config.graph_type
     if resolved_workflow == ACP_AGENT_GRAPH_TYPE:
         # ACP history is linear: the agent's session cannot rewind to a checkpoint.
         checkpoint_id = None
 
-    thread_id = resolve_thread_id(thread_id)
     await _assert_thread_graph_family(thread_id, resolved_workflow, agent_config)
     approval_supported = resolve_approval_supported(usage_context, thread_id, surfaces_interrupts=True)
     if _execution is not None and _execution.source == "scheduled" and browser_owner_id:
@@ -1545,9 +1582,7 @@ async def run_agent_stream(
         if notifications and not resume:
             await notifications.prepare_new_run(thread_id)
     conversation_title_task: asyncio.Task[dict[str, Any] | None] | None = None
-    if normalized_resume_payload is not None and normalized_resume_payload.action == "approve":
-        await _update_thread_agent(thread_id, agent_name, graph_family_for(resolved_workflow))
-    elif not resume and not checkpoint_id and (_execution is None or _execution.source == "start"):
+    if not resume and not checkpoint_id and (_execution is None or _execution.source == "start"):
         conversation_title_task = await _record_conversation_thread(
             thread_id=thread_id,
             agent_name=agent_name,
@@ -1581,8 +1616,10 @@ async def run_agent_stream(
     if _graph_accepts_context(graph):
         stream_kwargs["context"] = context
 
+    if approval_supported or _execution is not None:
+        stream_kwargs["durability"] = "sync"
     if _execution is not None:
-        stream_kwargs.update(durability="sync", control=_execution.control)
+        stream_kwargs["control"] = _execution.control
 
     registry = get_active_session_registry()
     queued_message = _queue_turn.message if _queue_turn is not None else None
@@ -1600,9 +1637,22 @@ async def run_agent_stream(
         user_message_id = None
         current_user_seen = True
         if normalized_resume_payload is not None:
-            input_data = Command(
-                resume=normalized_resume_payload.model_dump(exclude_none=True)
-            )
+            reply = normalized_resume_payload.model_dump(exclude_none=True)
+            if interrupt_id:
+                waiting = next((item for item in getattr(state, "interrupts", ()) if item.id == interrupt_id), None)
+                request_type = {
+                    "answer": ASK_USER_INTERRUPT_TYPE, "approve": PLAN_REVIEW_INTERRUPT_TYPE,
+                    "revise": PLAN_REVIEW_INTERRUPT_TYPE, "permission": "permission_request",
+                    "acp_permission": ACP_PERMISSION_INTERRUPT_TYPE, "browser_handoff": "browser_handoff_request",
+                }[normalized_resume_payload.action]
+                value = _interrupt_value(waiting)
+                if (not isinstance(value, dict) or value.get("type") != request_type
+                        or ("request_id" in reply and value.get("request_id") != reply["request_id"])
+                        or ("handoff_id" in reply and value.get("handoff_id") != reply["handoff_id"])):
+                    raise ValueError("The response does not match the pending request.")
+                if resolved_workflow != ACP_AGENT_GRAPH_TYPE:
+                    reply = {interrupt_id: reply}
+            input_data = Command(resume=reply)
     else:
         user_message = await asyncio.to_thread(
             _make_user_message, user_input, attachments, workspace=workspace, rendered_command=rendered_command,
@@ -1618,6 +1668,9 @@ async def run_agent_stream(
         permission_command = _tool_permission_resume(thread_id, state, normalized_resume_payload)
         if permission_command is not None:
             input_data = permission_command
+
+    if normalized_resume_payload is not None and normalized_resume_payload.action == "approve":
+        await _update_thread_agent(thread_id, agent_name, graph_family_for(resolved_workflow))
 
     title_event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -1868,6 +1921,7 @@ async def run_agent_edit_stream(
     )
 
     base_config["configurable"]["approval_supported"] = approval_supported
+    base_config.setdefault("metadata", {})["k41_run_workflow"] = resolved_workflow
 
     source_state, original_message = await _find_message_source_state(
         graph,
@@ -1932,6 +1986,9 @@ async def run_agent_edit_stream(
     }
     if _graph_accepts_context(graph):
         stream_kwargs["context"] = context
+
+    if approval_supported:
+        stream_kwargs["durability"] = "sync"
 
     registry = get_active_session_registry()
     user_message_id = _message_id(edited_message)

@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   SHOW_THINKING: "k41-dashboard-show-thinking",
   AUTO_EXPAND_THINKING: "k41-dashboard-auto-expand-thinking",
   CHAT_TRANSCRIPT_DISPLAY: "k41-dashboard-chat-transcript-display",
+  SHOW_WORKSPACE_RESULTS: "k41-dashboard-show-workspace-results",
 } as const;
 
 export const HOME_CACHE_MAX_AGE_MS = 10 * 60_000;

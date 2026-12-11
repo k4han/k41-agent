@@ -50,6 +50,20 @@ Replay remains available for 30 seconds after completion. Disconnecting a
 subscriber does not cancel execution.
 The existing session-stop endpoint cancels the run, including its delegated work.
 
+Runs that support dashboard approvals save graph checkpoints synchronously.
+After a restart, the dashboard restores pending questions, plan reviews, and
+permission requests from the latest checkpoint. Send the restored
+`interrupt_id` with the response so a stale card cannot resume another request.
+The dashboard can also continue an unfinished checkpoint at its last saved step.
+Coding tool settlements are reused on replay. Operations whose outcome could
+not be recorded can report an unknown outcome.
+
+Coding tool results include a small `work_evidence` entry for successful file
+writes and edits and for observed process states. The live stream and checkpoint
+history expose the same fields so the dashboard can summarize work after reload.
+Workspace results are hidden by default. Enable them under Settings →
+Appearance → Chat Preferences. The setting is saved in the current browser.
+
 The `/v1/api/chat/events` endpoints and their `/api` aliases have been removed.
 Background SSE streams publish v3 envelopes under the `agent` event name.
 There is no alternate wire format or fallback to graph `astream`.

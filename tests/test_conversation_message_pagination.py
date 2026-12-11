@@ -214,7 +214,7 @@ def history_client(message_history, monkeypatch):
     monkeypatch.setattr(conversations, "get_conversation_thread", AsyncMock(return_value=None))
     monkeypatch.setattr(conversations, "workspace_ref_for_thread", AsyncMock(return_value=None))
     monkeypatch.setattr(conversations, "get_thread_resume_error", AsyncMock(return_value=None))
-    monkeypatch.setattr("agent.modules.tools.pending_permission_requests", AsyncMock(return_value=[]))
+    monkeypatch.setattr("agent.modules.agent_runtime.get_pending_chat_requests", AsyncMock(return_value=[]))
     app = FastAPI()
     app.include_router(conversations.router)
     app.dependency_overrides[get_current_admin] = lambda: "admin"

@@ -4,10 +4,11 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 
 import { TranscriptActivityGroup } from "@/components/TranscriptActivityGroup";
 import { StatusIndicator } from "@/components/StatusIndicator";
+import { WorkspaceRunEvidence } from "@/components/WorkspaceRunEvidence";
 import { PLAN_MODE_TOOL_NAME, TranscriptItemView, type ForkMessagePayload, type TranscriptAttachment, type TranscriptMessageActions, type TranscriptRole } from "@/components/Transcript";
 import type { ChatTranscriptItem } from "@/lib/chatStreamStore";
 import { liveAsyncTask, type AsyncTask } from "@/lib/asyncSubagents";
-import { chatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
+import { chatTranscriptDisplayMode, showWorkspaceResults } from "@/lib/chatTranscriptPreference";
 import { findTranscriptAnswerId, findTranscriptCompletedAnswerIds, isTranscriptWaitingForModel, type TranscriptActivityEntry } from "@/lib/transcriptActivity";
 import { THINKING_TEXT } from "@/lib/chatStatus";
 import { GENERATE_IMAGE_TOOL_NAME } from "@/lib/generatedImages";
@@ -15,6 +16,7 @@ import { useShowThinking } from "@/lib/useShowThinking";
 import { useStreamingTranscriptItem } from "@/lib/useStreamingTranscriptItem";
 import { useTranscriptActivityView } from "@/lib/useTranscriptActivityView";
 import { ASK_USER_TOOL_NAME } from "@/lib/userInputRequest";
+import { workspaceRunEvidence } from "@/lib/workspaceRunEvidence";
 import type { AgentCard } from "@/types";
 
 const HISTORY_START_THRESHOLD = 1;
@@ -153,6 +155,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const virtualKeys = createMemo(() => Array.from(virtualRows().keys()));
   const answerItemId = createMemo(() => findTranscriptAnswerId(props.items));
   const completedAnswerIds = createMemo(() => streamActive() ? new Set<number>() : findTranscriptCompletedAnswerIds(props.items));
+  const evidenceByAnchor = createMemo(on(
+    [showWorkspaceResults, streamActive, () => props.layoutRevision, () => props.items.length, includeItem],
+    ([visible]) => visible ? workspaceRunEvidence(props.items, includeItem(), !streamActive()) : undefined,
+  ));
   // Hidden reasoning still means the model is working on its reply.
   const thinkingHidden = createMemo(() => streamActive() && !showThinking()
     && props.items[props.items.length - 1]?.type === "thinking");
@@ -310,6 +316,15 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                   }
                   return current;
                 };
+                const showEvidenceInMessage = () => {
+                  const row = item();
+                  return row?.type === "message" && row.role === "assistant";
+                };
+                const renderWorkspaceResults = () => (
+                  <Show when={evidenceByAnchor()?.get(item()?.id ?? group()?.items.at(-1)?.id ?? -1)}>
+                    {(evidence) => <WorkspaceRunEvidence evidence={evidence()} threadId={props.currentThreadId} />}
+                  </Show>
+                );
                 return (
                   <div
                     class="transcript-virtual-row chat-column"
@@ -353,6 +368,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           item={row()}
                           messageActions={props.messageActions?.(row().key)}
                           itemId={row().id}
+                          afterMessage={showEvidenceInMessage() ? renderWorkspaceResults() : undefined}
                           deferHighlight={isStreamingItem(row().id)}
                           streaming={isStreamingItem(row().id)}
                           showAssistantActions={showAssistantActions(row().id)}
@@ -372,6 +388,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           onMessageClick={props.onMessageClick}
                         />
                       )}
+                    </Show>
+                    <Show when={!showEvidenceInMessage()}>
+                      {renderWorkspaceResults()}
                     </Show>
                   </div>
                 );
