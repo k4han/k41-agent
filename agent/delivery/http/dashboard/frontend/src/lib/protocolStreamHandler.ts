@@ -125,6 +125,7 @@ function childScope(parent: Scope, descriptor: SubagentActivity, thread: StreamT
       if (item.type === "message" || item.type === "thinking") item.text += text;
     }),
     replaceMessage: (id, text) => patch(id, (item) => { if (item.type === "message") item.text = text; }),
+    setMessageModel: (id, modelName) => patch(id, (item) => { if (item.type === "message") item.modelName = modelName; }),
     finishThinking: (id, durationMs) => patch(id, (item) => { if (item.type === "thinking") item.durationMs = durationMs; }),
     removeItem: (id) => { scope.items = scope.items.filter((item) => item.id !== id); schedule(); },
     updateToolResult: (id, name, result) => {

@@ -57,6 +57,16 @@ def extract_thinking_content(value: object) -> str:
     return parse_content_for_thinking(value).thinking
 
 
+def extract_message_model_name(message: object) -> str:
+    """Read the model identifier stored in a provider's response metadata."""
+    metadata = getattr(message, "response_metadata", None) or {}
+    for key in ("model_name", "model"):
+        name = metadata.get(key)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return ""
+
+
 def extract_message_thinking(message: object) -> str:
     """Extract all reasoning carried by a model message.
 

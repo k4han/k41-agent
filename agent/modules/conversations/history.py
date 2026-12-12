@@ -22,6 +22,7 @@ from agent.modules.conversations.service import (
 )
 from agent.shared.infrastructure.parsing import (
     extract_final_text_content,
+    extract_message_model_name,
     extract_message_thinking,
     extract_tool_display_content,
     extract_tool_work_evidence,
@@ -727,6 +728,8 @@ def _serialize_thread_messages(
             content = extract_final_text_content(getattr(msg, "content", None))
             entry["role"] = "assistant"
             entry["content"] = content or ""
+            if model_name := extract_message_model_name(msg):
+                entry["model_name"] = model_name
             thinking = extract_message_thinking(msg).strip()
             if thinking:
                 entry["thinking"] = thinking

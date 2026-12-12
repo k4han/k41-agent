@@ -68,6 +68,7 @@ export type ThreadMessage = {
   id: string | null;
   role: "user" | "assistant" | "tool" | "system";
   content: string;
+  model_name?: string;
   source?: string;
   async_wakeup?: { wakeup_id: string; agent_names: string[] };
   /** Model reasoning that preceded this assistant message. */
@@ -410,6 +411,7 @@ export function toThreadTranscript(
         messageId: msg.id || undefined,
         role: msg.role,
         text: msg.content,
+        modelName: msg.model_name,
         messageIndex: msg.message_index,
         sourceCheckpointId: msg.source_checkpoint_id,
         parentCheckpointId: msg.parent_checkpoint_id,

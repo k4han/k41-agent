@@ -133,6 +133,17 @@ async def test_pages_stay_on_selected_checkpoint_and_preserve_absolute_indices(m
 
 
 @pytest.mark.asyncio
+async def test_history_returns_the_model_saved_on_each_reply(message_history):
+    message_history.messages[-5].response_metadata = {"model": "provider-model-a"}
+    message_history.messages[-3].response_metadata = {"model_name": "provider-model-b", "model": "alias"}
+    latest = await history.get_thread_messages_page("thread", limit=6)
+    assert [message.get("model_name") for message in latest["messages"]] == [
+        None, "provider-model-a", None, "provider-model-b", None, None,
+    ]
+    assert "model_name" not in latest["messages"][-1]
+
+
+@pytest.mark.asyncio
 async def test_only_selected_messages_are_serialized_and_enriched(message_history, monkeypatch):
     from agent.modules import agent_runtime
 

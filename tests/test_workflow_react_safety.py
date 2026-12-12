@@ -111,6 +111,15 @@ def react(monkeypatch, tmp_path, isolated_container):
 
 
 @pytest.mark.asyncio
+async def test_checkpoint_keeps_reported_model_and_falls_back_to_resolved_model(react):
+    await react.run(AIMessage(content="Configured model"))
+    await react.run(AIMessage(content="Reported model", response_metadata={"model_name": "provider-version"}))
+    saved = await react.graph.aget_state(react.config)
+    assert [message.response_metadata["model_name"] for message in saved.values["messages"]
+            if isinstance(message, AIMessage)] == ["demo", "provider-version"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("runner", [False, True])
 @pytest.mark.parametrize("switch", [True, False])
 async def test_direct_plan_replays_only_eligible_siblings(react, runner, switch):

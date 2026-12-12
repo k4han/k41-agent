@@ -479,7 +479,8 @@ async def test_real_delegated_runtime_forwards_child_tokens_and_returns_final_te
         }])
         result = await tools.ainvoke({"messages": [call]}, config=config)
         assert result["messages"][-1].content == "child answer"
-        return {"messages": [call, *result["messages"], AIMessage(content="parent answer")]}
+        answer = AIMessage(content="parent answer", response_metadata={"model_name": "parent-model"})
+        return {"messages": [call, *result["messages"], answer]}
     parent = compile_graph(parent_work, saver=saver)
     catalog = SimpleNamespace(get_agent=lambda name: SimpleNamespace(graph_type=name, tools=[]),
                               validate_call=lambda caller, target: True)
@@ -507,5 +508,7 @@ async def test_real_delegated_runtime_forwards_child_tokens_and_returns_final_te
     lifecycle = next(event["params"]["data"] for event in child_events if event["method"] == "lifecycle")
     assert lifecycle["tool_call_id"] == "dispatch-call"
     assert lifecycle["agent_name"] == "child"
-    assert [projection["content"] for event in events if (projection := application_event(event))
-            and projection["type"] == "final"] == ["parent answer"]
+    assert [(projection["content"], projection["model_name"]) for event in events
+            if (projection := application_event(event)) and projection["type"] == "final"] == [
+        ("parent answer", "parent-model"),
+    ]

@@ -35,7 +35,7 @@ const fixtures = {
   '/dashboard-api/chat-history/other-turn': {
     thread_id: 'other-turn', active_checkpoint_id: 'other-checkpoint',
     platform: 'api', user_id: 'dashboard', agent_name: 'default',
-    messages: [{ id: 'other-answer', role: 'assistant', content: 'Other conversation answer' }],
+    messages: [{ id: 'other-answer', role: 'assistant', content: 'Other conversation answer', model_name: 'saved-response-model' }],
     resume_error: null,
   },
 };
@@ -282,6 +282,23 @@ try {
   await until(() => js(`!!document.querySelector('a[href="/c/other-turn"]')`), 'other conversation link');
   await js(`document.querySelector('a[href="/c/other-turn"]').click()`);
   await until(() => js('document.body.textContent.includes("Other conversation answer")'), 'other conversation loaded');
+  const modelButton = 'document.querySelector(\'.assistant-actions button[aria-label="Response model: saved-response-model"]\')';
+  await until(async () => {
+    const center = await js(`(() => {
+      const button = ${modelButton};
+      if (!button) return null;
+      button.scrollIntoView({ block: 'nearest' });
+      const bounds = button.getBoundingClientRect();
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    if (!center) return false;
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...center });
+    await delay(180);
+    return js('document.querySelector(\'[role="tooltip"]\')?.textContent === "saved-response-model"');
+  }, 'saved response model on hover');
   assert.equal(await js(`!!${retryButton}`), false, 'completed conversations must not inherit the failed action');
   await js(`document.querySelector('a[href="/c/failed-turn"]').click()`);
   await until(() => js(`${retryButton}?.disabled === false`), 'retry restored after switching conversations');
@@ -510,7 +527,7 @@ try {
   const moreFiles = `${workspaceResults}.querySelector('.workspace-run-more')`;
   const review = `document.querySelector('[role="dialog"]:has(.workspace-run-review)')`;
   const reviewSelect = `${review}.querySelector('select')`;
-  const waitForWorkAnswer = () => until(() => js(`document.body.textContent.includes('Fixed the test')`), 'workspace answer loaded');
+  const waitForWorkAnswer = () => until(() => js(`document.body?.textContent.includes('Fixed the test')`), 'workspace answer loaded');
 
   await call('Page.navigate', { url: workPage });
   await waitForWorkAnswer();

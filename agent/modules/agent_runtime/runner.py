@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langgraph.types import Command
 from agent.shared.infrastructure.parsing import (
     extract_final_text_content,
+    extract_message_model_name,
     extract_message_thinking,
     extract_tool_display_content,
     extract_tool_work_evidence,
@@ -750,6 +751,17 @@ def _extract_message_chunk_content(event: Any) -> str:
 
 def _message_id(message: Any) -> str:
     return str(getattr(message, "id", "") or "")
+
+
+def _final_message_event(
+    message: AIMessage, content: str, *, protocol_events: bool,
+) -> dict[str, Any]:
+    event = {"type": "final", "content": content}
+    if protocol_events:
+        event["message_id"] = _message_id(message)
+        if model_name := extract_message_model_name(message):
+            event["model_name"] = model_name
+    return event
 
 
 def _configurable(config: dict[str, Any]) -> dict[str, Any]:
@@ -1835,11 +1847,7 @@ async def run_agent_stream(
                             }
                         if content:
                             registry.update_step(session_id, SESSION_STEP_RESPONDING)
-                            yield {
-                                "type": "final",
-                                "content": content,
-                                **({"message_id": message_id} if _protocol_events else {}),
-                            }
+                            yield _final_message_event(message, content, protocol_events=_protocol_events)
                         if tool_calls:
                             for tc in tool_calls:
                                 tool_name = tc.get("name") or "unknown"
@@ -2114,11 +2122,7 @@ async def run_agent_edit_stream(
                         }
                     if content:
                         registry.update_step(session_id, SESSION_STEP_RESPONDING)
-                        yield {
-                            "type": "final",
-                            "content": content,
-                            **({"message_id": message_id} if _protocol_events else {}),
-                        }
+                        yield _final_message_event(message, content, protocol_events=_protocol_events)
                     if tool_calls:
                         for tc in tool_calls:
                             tool_name = tc.get("name") or "unknown"

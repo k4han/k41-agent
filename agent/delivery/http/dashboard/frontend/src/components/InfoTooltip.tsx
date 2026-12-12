@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, JSX, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
-import { HelpCircle } from "lucide-solid";
+import { Dynamic, Portal } from "solid-js/web";
+import { HelpCircle, type LucideIcon } from "lucide-solid";
 
 import { classNames } from "@/lib/utils";
 
@@ -13,6 +13,7 @@ export type InfoTooltipProps = {
   label?: string;
   class?: string;
   size?: number;
+  icon?: LucideIcon;
 };
 
 function positionPopover(trigger: HTMLElement, popover: HTMLElement) {
@@ -151,7 +152,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
           }
         }}
       >
-        <HelpCircle size={props.size ?? 14} aria-hidden="true" />
+        <Dynamic component={props.icon ?? HelpCircle} size={props.size ?? 14} aria-hidden="true" />
       </button>
       <Show when={open()}>
         <Portal>

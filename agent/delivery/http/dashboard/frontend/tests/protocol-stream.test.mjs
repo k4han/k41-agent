@@ -44,6 +44,7 @@ function fixture(previous = [], replaying = false) {
     appendItem: (item) => { const id = nextId++; items.push({ ...item, id }); return id; },
     updateMessage: (id, text) => { items.find((item) => item.id === id).text += text; },
     replaceMessage: (id, text) => { items.find((item) => item.id === id).text = text; },
+    setMessageModel: (id, modelName) => { items.find((item) => item.id === id).modelName = modelName; },
     removeItem: (id) => { const index = items.findIndex((item) => item.id === id); if (index >= 0) items.splice(index, 1); },
     finishThinking: () => {},
     updateToolResult: (id, name, result, _threadId, resultReference) => {
@@ -85,6 +86,23 @@ test('a deferred result keeps the preview, failure status and replay reference',
   assert.equal(tool.resultReceived, true);
   assert.equal(tool.executionStatus, 'failed');
   assert.deepEqual({ ...tool.resultReference }, reference);
+});
+
+test('a final event labels its streamed or replayed answer without changing earlier answers', () => {
+  const prior = { id: 1, type: 'message', role: 'assistant', text: 'Earlier answer',
+    messageId: 'earlier', modelName: 'earlier-model' };
+  for (const replaying of [false, true]) {
+    const saved = { id: 2, type: 'message', role: 'assistant', text: 'New answer', messageId: 'lc_run--latest' };
+    const f = fixture(replaying ? [prior, saved] : [prior], replaying);
+    f.send('messages', [{ event: 'message-start', id: 'lc_run--latest' }, { run_id: 'latest' }]);
+    f.send('custom:k41', { type: 'message', message_id: 'latest', content: 'New answer', projection: 'ui' });
+    f.send('custom:k41', { type: 'final', message_id: 'lc_run--latest', content: 'New answer',
+      model_name: 'new-model', projection: 'ui' });
+    assert.deepEqual(f.items.map(({ text, modelName }) => [text, modelName]), [
+      ['Earlier answer', 'earlier-model'],
+      ['New answer', 'new-model'],
+    ]);
+  }
 });
 
 test('model retry status replaces the pending row and leaves one recovered answer', () => {

@@ -43,6 +43,7 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
   metadata: {
     layoutRevision: Accessor<number>;
     composerItems: Accessor<ChatTranscriptItem[]>;
+    setMessageModel: (id: number, modelName: string) => void;
     updateTool: (toolCallId: string, update: (item: ChatTranscriptTool) => ChatTranscriptTool) => void;
   },
 ] {
@@ -155,6 +156,13 @@ export function createTranscriptItems(initialItems: ChatTranscriptItem[] = []): 
     {
       layoutRevision,
       composerItems: () => state.composerItemIndices.map((index) => state.items[index]),
+      setMessageModel: (id, modelName) => untrack(() => {
+        const index = indices.get(id);
+        if (index === undefined) return;
+        setState("items", index, produce((item) => {
+          if (item.type === "message" && item.role === "assistant") item.modelName = modelName;
+        }));
+      }),
       updateTool: (toolCallId, update) => untrack(() => batch(() => {
         let layoutChanged = false;
         let composerChanged = false;

@@ -26,7 +26,7 @@ from agent.modules.workflows.decision_context import bind_decision_context_tool
 from agent.modules.workflows.execution.loop_guard import LoopGuard, TIME_LIMIT, TOKEN_LIMIT, TokenLimitExceeded
 from agent.modules.workflows.execution.model_request import ModelHistory
 from agent.modules.workflows.execution.response_validation import tool_call_error
-from agent.shared.infrastructure.parsing import extract_final_text_content
+from agent.shared.infrastructure.parsing import extract_final_text_content, extract_message_model_name
 from agent.modules.workflows.prompt_builders import (
     build_llm_system_prompt,
     get_run_project_instructions,
@@ -261,6 +261,8 @@ async def _invoke(model, resolved, agent_name, config, system, history, tools, p
             reserved_tokens=model_response_reserve(resolved),
         ),
     )
+    if not extract_message_model_name(response):
+        response.response_metadata["model_name"] = resolved.model_name
     emit_reported_context_usage(response, resolved=resolved, config=config, context_breakdown=context_breakdown)
     guard.record_usage(response, estimated_input)
     return response

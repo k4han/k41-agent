@@ -24,6 +24,7 @@ export interface StreamCallbacks {
   appendItem: (item: TranscriptItem, mode: AppendScrollMode, threadId?: string) => number;
   updateMessage: (id: number, chunk: string, threadId?: string) => void;
   replaceMessage?: (id: number, text: string, threadId?: string) => void;
+  setMessageModel?: (id: number, modelName: string, threadId?: string) => void;
   finishThinking?: (id: number, durationMs: number, threadId?: string) => void;
   removeItem?: (id: number, threadId?: string) => void;
   updateToolResult: (toolCallId: string, name: string, result: unknown, threadId?: string, reference?: ToolOutputReference) => void;
@@ -456,9 +457,13 @@ export function applyApplicationEvent(
   }
 
   if (event.type === STREAM_EVENTS.FINAL) {
+    const modelName = typeof event.model_name === "string" ? event.model_name : "";
     // ACP agents stream this text as `message` events. Text then a tool then the
     // end resets `received`, so that check alone would show it a second time.
     if (streamedRef.received || event.already_streamed === true) {
+      if (modelName && assistantIdRef.id !== null) {
+        callbacks.setMessageModel?.(assistantIdRef.id, modelName, streamThreadIdRef.id);
+      }
       return;
     }
     const content = String(event.content || "");
@@ -472,6 +477,7 @@ export function applyApplicationEvent(
         streamThreadIdRef.id,
       );
     }
+    if (modelName) callbacks.setMessageModel?.(assistantIdRef.id, modelName, streamThreadIdRef.id);
     if (callbacks.replaceMessage) {
       callbacks.replaceMessage(assistantIdRef.id, content, streamThreadIdRef.id);
     } else {

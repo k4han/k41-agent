@@ -188,6 +188,10 @@ export function useChatStreams(params: UseChatStreamsParams) {
     }
   };
 
+  const setMessageModel = (id: number, modelName: string, targetThreadId?: string) => {
+    transcriptFor(targetThreadId)?.[7].setMessageModel(id, modelName);
+  };
+
   const finishThinking = (id: number, durationMs: number, targetThreadId?: string) => {
     const transcript = transcriptFor(targetThreadId);
     if (!transcript) return;
@@ -429,6 +433,7 @@ export function useChatStreams(params: UseChatStreamsParams) {
     appendItem,
     updateMessage,
     replaceMessage,
+    setMessageModel,
     finishThinking,
     removeItem,
     updateTool: (toolCallId: string, update: (item: ChatTranscriptTool) => ChatTranscriptTool, threadId?: string) => {

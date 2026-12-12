@@ -15,6 +15,7 @@ import {
   Globe,
   GripHorizontal,
   Image as ImageIcon,
+  Info,
   Loader2,
   Maximize2,
   Monitor,
@@ -48,6 +49,7 @@ import { Dynamic } from "solid-js/web";
 import { AgentPicker } from "@/components/AgentPicker";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { browserImageUrl } from "@/lib/browserViewer";
 import { Markdown } from "@/components/Markdown";
 import { StatusIndicator } from "@/components/StatusIndicator";
@@ -133,6 +135,7 @@ export type TranscriptMessage = {
   messageId?: string;
   role: TranscriptRole;
   text: string;
+  modelName?: string;
   generatedImagePending?: boolean;
   generatedImageToolCallId?: string | null;
   messageIndex?: number;
@@ -415,6 +418,7 @@ function formatAttachmentSize(size: number): string {
 export function TranscriptMessageView(props: {
   role: TranscriptRole;
   text: string;
+  modelName?: string;
   generatedImagePending?: boolean;
   attachments?: TranscriptAttachment[];
   messageIndex?: number;
@@ -725,6 +729,17 @@ export function TranscriptMessageView(props: {
                 successMessage="Response copied."
                 iconSize={15}
               />
+              <Show when={props.modelName}>
+                {(name) => (
+                  <InfoTooltip
+                    class="message-action-btn"
+                    icon={Info}
+                    size={15}
+                    label={`Response model: ${name()}`}
+                    text={name()}
+                  />
+                )}
+              </Show>
               <Show when={props.onForkMessage && props.sourceCheckpointId && props.messageIndex !== undefined}>
                 <button
                   class="message-action-btn"
@@ -1928,6 +1943,7 @@ export function TranscriptItemView(props: TranscriptItemViewProps) {
     <TranscriptMessageView
       role={props.item.role}
       text={props.item.text}
+      modelName={props.item.modelName}
       generatedImagePending={props.item.generatedImagePending}
       attachments={props.item.attachments}
       messageIndex={props.messageActions?.messageIndex ?? props.item.messageIndex}
