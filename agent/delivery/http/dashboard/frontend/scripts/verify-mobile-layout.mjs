@@ -252,7 +252,7 @@ try {
     }
     await navigate('/settings/prompt-variables');
     await until(() => js('!!document.querySelector("tbody td")'), 'variables table');
-    await tap('.settings-resource-actions .btn-primary');
+    await tap('.settings-resource-actions [data-variant=primary]');
     await until(() => js('!!document.querySelector(".dialog input")'), 'create dialog');
     await delay(250);
     await assertFits('.dialog, .dialog-header, .dialog-footer');
@@ -262,12 +262,12 @@ try {
       const value = document.querySelector('.dialog textarea');
       value.value = 'Mobile content'; value.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
-    await tap('.dialog-footer .btn-primary');
+    await tap('.dialog-footer [data-variant=primary]');
     await until(() => js('!document.querySelector(".dialog-backdrop")'), 'save dialog');
     assert.deepEqual(writes.at(-1), { path: '/prompt-variables', method: 'POST', body: { name: 'mobile_test', value: 'Mobile content' } });
     assert.equal(await js('document.body.style.overflow'), '');
     assert.equal(await js('document.documentElement.style.overflow'), '');
-    await tap('tbody .btn-danger');
+    await tap('tbody [data-variant=danger]');
     await until(() => js('!!document.querySelector(".confirm-dialog-content")'), 'delete confirmation');
     await delay(250);
     await assertFits('.dialog, .dialog-footer');

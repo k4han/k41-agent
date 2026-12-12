@@ -112,7 +112,7 @@ export function ProjectsPage() {
       title="Projects"
       subtitle="Manage your project workspaces and conversations."
       actions={
-        <button class="btn btn-primary" type="button" onClick={() => setAdding(true)}>
+        <button class="btn" data-variant="primary" type="button" onClick={() => setAdding(true)}>
           <Plus size={16} />
           Add project
         </button>
@@ -142,7 +142,8 @@ export function ProjectsPage() {
             <option value="all">All projects</option>
           </select>
           <button
-            class="btn btn-icon"
+            class="btn"
+            data-icon-only="true"
             aria-label="Refresh projects"
             disabled={loading()}
             onClick={() => void load()}

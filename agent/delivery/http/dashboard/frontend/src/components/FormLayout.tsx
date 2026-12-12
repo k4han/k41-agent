@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, JSX, Show, splitProps } from "solid-js";
+import type { ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
 
 export type FormGridProps = {
@@ -37,22 +38,10 @@ export function FormGrid(props: FormGridProps) {
     };
   });
 
-  const columnsClass = createMemo(() => {
-    if (local.columns === "auto") {
-      return "form-grid--auto";
-    }
-    if (local.columns === "responsive") {
-      return "form-grid--responsive";
-    }
-    if (typeof local.columns === "number") {
-      return `form-grid--${local.columns}`;
-    }
-    return "form-grid--responsive";
-  });
-
   return (
     <div
-      class={classNames("form-grid", columnsClass(), local.class)}
+      class={classNames("form-grid", local.class)}
+      data-columns={local.columns ?? "responsive"}
       style={gridStyle()}
     >
       {local.children}
@@ -91,10 +80,8 @@ export function FormSection(props: FormSectionProps) {
     <div class={classNames("form-section", local.class)}>
       <Show when={local.title}>
         <div
-          class={classNames(
-            "form-section-header",
-            local.collapsible && "form-section-header--collapsible"
-          )}
+          class="form-section-header"
+          data-variant={local.collapsible ? "collapsible" : "default"}
           onClick={toggleCollapse}
         >
           <div class="form-section-header-content">
@@ -104,10 +91,7 @@ export function FormSection(props: FormSectionProps) {
             </Show>
           </div>
           <Show when={local.collapsible}>
-            <div class={classNames(
-              "form-section-collapse-icon",
-              collapsed() && "form-section-collapse-icon--collapsed"
-            )}>
+            <div class="form-section-collapse-icon" data-state={collapsed() ? "collapsed" : "expanded"}>
               ▼
             </div>
           </Show>
@@ -179,7 +163,8 @@ export function FormColumn(props: FormColumnProps) {
 
   return (
     <div
-      class={classNames("form-column", local.flex && "form-column--flex", local.class)}
+      class={classNames("form-column", local.class)}
+      data-variant={local.flex ? "flex" : "default"}
       style={columnStyle()}
     >
       {local.children}
@@ -228,25 +213,11 @@ export type FormActionsProps = {
 export function FormActions(props: FormActionsProps) {
   const [local] = splitProps(props, ["align", "sticky", "class", "children"]);
 
-  const alignClass = createMemo(() => {
-    switch (local.align) {
-      case "center":
-        return "form-actions--center";
-      case "right":
-        return "form-actions--right";
-      default:
-        return "form-actions--left";
-    }
-  });
-
   return (
     <div
-      class={classNames(
-        "form-actions",
-        alignClass(),
-        local.sticky && "form-actions--sticky",
-        local.class
-      )}
+      class={classNames("form-actions", local.class)}
+      data-align={local.align ?? "left"}
+      data-variant={local.sticky ? "sticky" : "default"}
     >
       {local.children}
     </div>
@@ -256,27 +227,21 @@ export function FormActions(props: FormActionsProps) {
 export type FormCardProps = {
   title?: string;
   description?: string;
-  variant?: "default" | "compact" | "elevated";
+  variant?: "default" | "elevated";
+  size?: ControlSize;
   class?: string;
   children: JSX.Element;
 };
 
 export function FormCard(props: FormCardProps) {
-  const [local] = splitProps(props, ["title", "description", "variant", "class", "children"]);
-
-  const variantClass = createMemo(() => {
-    switch (local.variant) {
-      case "compact":
-        return "form-card--compact";
-      case "elevated":
-        return "form-card--elevated";
-      default:
-        return "form-card--default";
-    }
-  });
+  const [local] = splitProps(props, ["title", "description", "variant", "size", "class", "children"]);
 
   return (
-    <div class={classNames("form-card", variantClass(), local.class)}>
+    <div
+      class={classNames("form-card", local.class)}
+      data-variant={local.variant ?? "default"}
+      data-size={local.size ?? (local.variant === "elevated" ? "lg" : "md")}
+    >
       <Show when={local.title || local.description}>
         <div class="form-card-header">
           <Show when={local.title}>

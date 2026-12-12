@@ -278,7 +278,8 @@ export function AppearancePage() {
                   <div id="appearance-terminal-prompt-hint" class="hint">When off, new workspace terminals use the host shell's prompt. Applies to all users.</div>
                 </div>
                 <button
-                  class={`toggle-control ${twoLineTerminalPrompt() ? "active" : ""}`}
+                  class="toggle-control"
+                  data-state={twoLineTerminalPrompt() ? "checked" : "unchecked"}
                   type="button"
                   role="switch"
                   aria-checked={twoLineTerminalPrompt()}
@@ -296,7 +297,7 @@ export function AppearancePage() {
               <Show when={configError()}>
                 <div class="row-wrap" role="alert">
                   <span class="hint text-danger">{configError()}</span>
-                  <button class="btn btn-secondary btn-sm" type="button" onClick={() => void loadServerSettings()}>
+                  <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={() => void loadServerSettings()}>
                     Retry
                   </button>
                 </div>
@@ -328,7 +329,8 @@ export function AppearancePage() {
               <div class="row appearance-row-between">
                 <div id="appearance-workspace-results-label" class="appearance-option-title">Show workspace results</div>
                 <button
-                  class={`toggle-control ${showWorkspaceResults() ? "active" : ""}`}
+                  class="toggle-control"
+                  data-state={showWorkspaceResults() ? "checked" : "unchecked"}
                   type="button"
                   role="switch"
                   aria-checked={showWorkspaceResults()}
@@ -350,7 +352,8 @@ export function AppearancePage() {
                   />
                 </div>
                 <button
-                  class={`toggle-control ${showThinking() ? "active" : ""}`}
+                  class="toggle-control"
+                  data-state={showThinking() ? "checked" : "unchecked"}
                   type="button"
                   role="switch"
                   aria-checked={showThinking()}

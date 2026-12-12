@@ -59,7 +59,7 @@ export function ProjectCreateDialog(props: { onClose: () => void }) {
         allowTemporary={false} selection={selection()} embedded onBrowserOpenChange={setBrowserOpen}
         onSelectionChange={(value) => { setSelection(value); setResolved(null); }} />
       <Show when={error()}><p class="project-error" role="alert">{error()}</p></Show>
-      <button class="btn btn-primary" type="button" disabled={!valid() || busy()} onClick={() => void save()}>
+      <button class="btn" data-variant="primary" type="button" disabled={!valid() || busy()} onClick={() => void save()}>
         {busy() ? "Adding..." : "Add project"}</button>
     </div>
   </Dialog>;

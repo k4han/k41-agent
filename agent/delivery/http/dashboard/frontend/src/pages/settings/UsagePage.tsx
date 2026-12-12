@@ -312,7 +312,8 @@ export function UsagePage() {
                   </div>
                 </Show>
                 <button
-                  class="btn btn-sm"
+                  class="btn"
+                  data-size="sm"
                   type="button"
                   onClick={() => load()}
                   disabled={busy()}
@@ -343,15 +344,17 @@ export function UsagePage() {
                 <div class="row-wrap">
                   <div class="panel-title">Filters</div>
                   <Show when={filtersDirty()}>
-                    <span class="badge badge-warning">Unapplied changes</span>
+                    <span class="badge" data-variant="warning">Unapplied changes</span>
                   </Show>
                 </div>
                 <div class="row-wrap">
-                  <button class="btn btn-sm" type="button" disabled={busy()} onClick={clearFilters}>
+                  <button class="btn" data-size="sm" type="button" disabled={busy()} onClick={clearFilters}>
                     Clear
                   </button>
                   <button
-                    class={`btn btn-sm ${filtersDirty() ? "btn-primary" : ""}`}
+                    class="btn"
+                    data-variant={filtersDirty() ? "primary" : "default"}
+                    data-size="sm"
                     type="button"
                     disabled={busy() || !filtersDirty()}
                     onClick={() => load()}
@@ -518,10 +521,10 @@ export function UsagePage() {
                   Showing {paginationStart(payload())}-{paginationEnd(payload())} of {payload().pagination.total}
                 </span>
                 <div class="row-wrap">
-                  <button class="btn btn-sm" type="button" disabled={payload().pagination.offset === 0} onClick={previousPage}>
+                  <button class="btn" data-size="sm" type="button" disabled={payload().pagination.offset === 0} onClick={previousPage}>
                     Previous
                   </button>
-                  <button class="btn btn-sm" type="button" disabled={!payload().pagination.has_more} onClick={nextPage}>
+                  <button class="btn" data-size="sm" type="button" disabled={!payload().pagination.has_more} onClick={nextPage}>
                     Next
                   </button>
                 </div>

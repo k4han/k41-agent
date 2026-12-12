@@ -94,8 +94,8 @@ export function ProviderDefaults(props: {
           </label>
         </Show>
         <Show when={poolsLoading()}><p class="hint" role="status">Loading model pools...</p></Show>
-        <Show when={poolError()}><div class="provider-source-error" role="alert"><span>{poolError()}</span><button class="btn btn-sm" type="button" onClick={() => void loadPools()}>Retry model pools</button></div></Show>
-        <div><button class="btn btn-primary" type="submit" disabled={props.busy || !valid() || selection() === serverModel() || Boolean(props.unavailable.llm)}><Save size={14} />Save selection</button></div>
+        <Show when={poolError()}><div class="provider-source-error" role="alert"><span>{poolError()}</span><button class="btn" data-size="sm" type="button" onClick={() => void loadPools()}>Retry model pools</button></div></Show>
+        <div><button class="btn" data-variant="primary" type="submit" disabled={props.busy || !valid() || selection() === serverModel() || Boolean(props.unavailable.llm)}><Save size={14} />Save selection</button></div>
       </form>
       <section class="panel panel-body stack" data-decision-default>
         <div class="settings-label-row">
@@ -120,8 +120,8 @@ export function ProviderDefaults(props: {
         </div>}</Show>
         <Show when={props.sources.decision && !decisionProviders().some((provider) => provider.configured)}><p class="hint">Add and configure a Decision connection to choose it here.</p></Show>
         <div class="row-wrap items-center">
-          <A class="btn btn-sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</A>
-          <Show when={decisionDefault()}><button class="btn btn-sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</button></Show>
+          <A class="btn" data-size="sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</A>
+          <Show when={decisionDefault()}><button class="btn" data-size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</button></Show>
         </div>
       </section>
       <section class="panel panel-body stack provider-web-defaults">
@@ -148,7 +148,7 @@ export function ProviderDefaults(props: {
                   </For>
                 </select>
               </label>
-              <Show when={props.sources.web?.defaults[service.type]}><div><button class="btn btn-sm" type="button" disabled={props.busy || Boolean(props.unavailable.web)} onClick={() => props.onClear("web", service.label, service.type)}>Clear {service.label} default</button></div></Show>
+              <Show when={props.sources.web?.defaults[service.type]}><div><button class="btn" data-size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.web)} onClick={() => props.onClear("web", service.label, service.type)}>Clear {service.label} default</button></div></Show>
             </div>
           )}</For>
         </div>

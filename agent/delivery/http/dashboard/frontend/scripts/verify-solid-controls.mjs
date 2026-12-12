@@ -85,12 +85,62 @@ try {
   await call('Runtime.enable');
   await call('Page.navigate', { url: base + '/__solid-controls' });
   await until(() => js('!!window.solidControls && !!document.querySelector(".form-select-trigger")'), 'control fixtures');
+  const applyButton = 'document.querySelector(\'button[aria-label="Apply"]\')';
+  const formButton = 'document.querySelector(".form-button")';
+  const appearance = element => js(`{
+    const button = ${element};
+    const { variant, size, iconSize, state } = button.dataset;
+    [variant, size, iconSize, state, button.disabled, button.getAttribute("aria-busy"), getComputedStyle(button.querySelector("svg")).width]
+  }`);
+  assert.deepEqual(await appearance(applyButton), ['warning', 'sm', '18', 'idle', false, null, '18px']);
+  assert.equal(await js(`getComputedStyle(${applyButton}).marginLeft`), '3px');
+  await js('solidControls.setLoading(true)');
+  assert.deepEqual(await appearance(applyButton), ['secondary', 'lg', '24', 'loading', true, 'true', '24px']);
+  assert.deepEqual(await appearance(formButton), ['secondary', 'sm', '18', 'loading', true, 'true', '18px']);
+  await js('solidControls.setLoading(false); solidControls.setConfirmOpen(true)');
+  const confirm = 'document.querySelector("[role=dialog][data-state=open][data-variant=danger][data-size=sm]")';
+  await until(() => js(`!!${confirm}`), 'confirmation appearance');
+  assert.equal(await js(`getComputedStyle(${confirm}.querySelector(".dialog-header-icon svg")).width`), '21px');
+  await js(`${confirm}.querySelector("button[data-variant=danger]").click()`);
+  assert.equal(await js(`${confirm}.querySelector("button[data-variant=danger][data-state=loading]").disabled`), true);
+  await js('solidControls.setConfirmOpen(false); solidControls.setLoading(false)');
+
+  const formInput = 'document.querySelector("#test-validation[data-size=sm]")';
+  assert.equal(await js(`${formInput}.dataset.state`), 'idle');
+  await js(`${formInput}.dispatchEvent(new FocusEvent("blur"))`);
+  assert.deepEqual(await js(`[${formInput}.dataset.state, ${formInput}.getAttribute("aria-invalid")]`), ['error', 'true']);
+  await js(`${formInput}.value = "Valid"; ${formInput}.dispatchEvent(new Event("input", { bubbles: true }))`);
+  assert.deepEqual(await js(`[${formInput}.dataset.state, ${formInput}.getAttribute("aria-invalid")]`), ['valid', 'false']);
+
+  const copy = `document.querySelector('.copy-button[data-variant=ghost][data-size=sm][data-icon-size="18"]')`;
+  await js(`Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: text => new Promise(resolve => { window.copiedText = text; window.finishCopy = resolve; }) }
+  }); ${copy}.click()`);
+  assert.equal(await js(`${copy}.dataset.state`), 'copying');
+  assert.equal(await js(`${copy}.disabled`), true);
+  await js('window.finishCopy()');
+  await until(() => js(`${copy}.dataset.state === "copied"`), 'clipboard success');
+  assert.equal(await js('window.copiedText'), 'Example');
+  await until(() => js(`${copy}.dataset.state === "idle"`), 'clipboard state reset');
+
+  const select = `document.querySelector('.select-control[data-size=lg][data-icon-size="18"]')`;
+  assert.equal(await js(`getComputedStyle(${select}).minHeight`), '42px');
+  await js(`${select}.querySelector("button").click()`);
+  await until(() => js(`!!document.querySelector(".select-control-menu[data-state=open] [role=option][data-state=selected]")`), 'selected option');
+  assert.equal(await js(`${select}.dataset.state`), 'open');
+  await js(`${select}.querySelector("button").click()`);
+  assert.equal(await js(`${select}.dataset.state`), 'closed');
+
+  const multiSelect = `document.querySelector('.form-select[data-variant=multiple][data-size=sm][data-icon-size="16"]')`;
+  assert.equal(await js(`${multiSelect}.dataset.state`), 'closed');
   await js('document.querySelector(".form-select-trigger").click()');
   await until(() => js('document.querySelectorAll("[role=option]").length === 3'), 'multi-select options');
+  assert.equal(await js(`${multiSelect}.dataset.state`), 'open');
   await js('window.originalOptions = Array.from(document.querySelectorAll("[role=option]")); originalOptions[0].click()');
   assert.deepEqual(await js('solidControls.values()'), ['a']);
-  assert.deepEqual(await js('originalOptions.map(option => [option.getAttribute("aria-selected"), option.disabled])'), [
-    ['true', false], ['false', true], ['false', true],
+  assert.deepEqual(await js('originalOptions.map(option => [option.dataset.state, option.getAttribute("aria-selected"), option.disabled])'), [
+    ['selected', 'true', false], ['disabled', 'false', true], ['disabled', 'false', true],
   ]);
   assert.equal(await js('originalOptions.every((option, index) => document.querySelectorAll("[role=option]")[index] === option)'), true);
   await js('originalOptions[0].click()');
@@ -105,6 +155,8 @@ try {
   assert.equal(await js('originalOptions[1].disabled'), false);
   assert.equal(await js('originalOptions[2].disabled'), true);
   await js('document.querySelector(".form-select-trigger").click()');
+  assert.equal(await js(`${multiSelect}.dataset.state`), 'closed');
+  console.log('PASS: control variants, sizes, icon sizes, and states update in the DOM and CSS.');
   console.log('PASS: multi-select updates in place, allows deselection at its limit, and reacts to external changes.');
 
   await js('solidControls.openMcp()');

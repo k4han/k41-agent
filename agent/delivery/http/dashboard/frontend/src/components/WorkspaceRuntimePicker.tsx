@@ -73,7 +73,7 @@ export function WorkspaceRuntimePicker(props: {
     <Show when={!props.draft && selected() === "local" && props.payload.workspace?.execution.backend !== "local"}>
       <p>Execution will continue in the fixed host workspace after synchronization completes.</p>
     </Show>
-    <button class="btn btn-primary" type="button"
+    <button class="btn" data-variant="primary" type="button"
       disabled={props.disabled || props.busy || unavailable() || needsPreview() || (selected() === currentBackend() && !recoverTemporary())}
       onClick={() => void props.onSwitch(selected())}>{props.busy ? "Switching backend..."
         : props.draft ? "Use selected backend" : recoverTemporary() && selected() === currentBackend() ? "Recover environment" : "Switch backend"}</button>

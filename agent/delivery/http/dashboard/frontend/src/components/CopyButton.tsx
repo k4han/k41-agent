@@ -1,8 +1,10 @@
 import { createSignal, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { Check, Copy } from "lucide-solid";
 
+import type { ButtonAppearanceProps } from "@/components/Button";
+import { iconSizeStyle } from "@/components/controlAppearance";
 import { useToast } from "@/components/Toast";
-import { writeToClipboard } from "@/lib/utils";
+import { classNames, writeToClipboard } from "@/lib/utils";
 
 export type CopyButtonState = {
   copied: Accessor<boolean>;
@@ -10,7 +12,7 @@ export type CopyButtonState = {
   failed: Accessor<boolean>;
 };
 
-type CopyButtonProps = {
+type CopyButtonProps = ButtonAppearanceProps & {
   value: string | (() => string);
   class?: string;
   title?: string;
@@ -21,7 +23,6 @@ type CopyButtonProps = {
   failureMessage?: string;
   disabled?: boolean;
   showIcon?: boolean;
-  iconSize?: number;
   iconClass?: string;
   iconPosition?: "start" | "end";
   resetDelayMs?: number;
@@ -81,9 +82,9 @@ export function CopyButton(props: CopyButtonProps) {
   const defaultIcon = () => (
     <Show
       when={copied()}
-      fallback={<Copy size={props.iconSize ?? 14} class={props.iconClass} />}
+      fallback={<Copy size={props.iconSize ?? 14} class={props.iconClass} aria-hidden="true" />}
     >
-      <Check size={props.iconSize ?? 14} class={props.iconClass} />
+      <Check size={props.iconSize ?? 14} class={props.iconClass} aria-hidden="true" />
     </Show>
   );
   const content = () => {
@@ -150,11 +151,22 @@ export function CopyButton(props: CopyButtonProps) {
 
   return (
     <button
-      class={props.class || "btn btn-icon"}
+      class={classNames(
+        "copy-button",
+        (!props.class || props.variant || props.size || props.iconOnly) && "btn",
+        props.class,
+      )}
+      data-variant={props.variant ?? "default"}
+      data-size={props.size ?? "md"}
+      data-icon-size={props.iconSize}
+      data-icon-only={(props.iconOnly ?? (!props.class && !props.children)) ? "true" : undefined}
+      data-state={copying() ? "copying" : copied() ? "copied" : failed() ? "error" : props.disabled ? "disabled" : "idle"}
+      style={iconSizeStyle(props.iconSize)}
       type="button"
       title={currentTitle()}
       aria-label={currentAriaLabel()}
       disabled={props.disabled || copying()}
+      aria-busy={copying() ? "true" : undefined}
       onClick={() => void copy()}
     >
       {content()}

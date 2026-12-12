@@ -1,6 +1,7 @@
 import { createMemo, createSignal, JSX, onMount, Show, splitProps } from "solid-js";
 import { Eye, EyeOff, Check, X } from "lucide-solid";
 
+import type { ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
 
 export type ValidationRule = {
@@ -9,6 +10,8 @@ export type ValidationRule = {
 };
 
 export type FormInputProps = {
+  size?: ControlSize;
+  iconSize?: number;
   value: string;
   onChange: (value: string) => void;
   type?: "text" | "password" | "email" | "url" | "number";
@@ -39,6 +42,8 @@ export type FormInputProps = {
 
 export function FormInput(props: FormInputProps) {
   const [local, others] = splitProps(props, [
+    "size",
+    "iconSize",
     "value",
     "onChange",
     "type",
@@ -153,7 +158,7 @@ export function FormInput(props: FormInputProps) {
   };
 
   return (
-    <div class={classNames("form-input-wrapper", local.class)}>
+    <div class={classNames("form-input-wrapper", local.class)} data-icon-size={local.iconSize ?? 14}>
       <div class="form-input-control">
         <input
           {...others}
@@ -177,11 +182,9 @@ export function FormInput(props: FormInputProps) {
           min={local.min}
           max={local.max}
           step={local.step}
-          class={classNames(
-            "input",
-            error() && "input--error",
-            isValid() && local.showValidationStatus && "input--valid",
-          )}
+          class="input"
+          data-size={local.size ?? "md"}
+          data-state={error() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
           ref={(el) => {
             if (typeof local.ref === "function") {
               local.ref(el);
@@ -198,26 +201,27 @@ export function FormInput(props: FormInputProps) {
           <Show when={local.type === "password" && local.showTogglePassword}>
             <button
               type="button"
-              class="form-input-action form-input-action--toggle"
+              class="form-input-action"
+              data-state={showPassword() ? "visible" : "hidden"}
               onClick={togglePassword}
               aria-label={showPassword() ? "Hide password" : "Show password"}
               disabled={local.disabled}
             >
-              <Show when={showPassword()} fallback={<Eye size={14} />}>
-                <EyeOff size={14} />
+              <Show when={showPassword()} fallback={<Eye size={local.iconSize ?? 14} />}>
+                <EyeOff size={local.iconSize ?? 14} />
               </Show>
             </button>
           </Show>
 
           <Show when={local.showValidationStatus && touched()}>
             <Show when={error()}>
-              <div class="form-input-status form-input-status--error">
-                <X size={14} />
+              <div class="form-input-status-icon" data-state="error">
+                <X size={local.iconSize ?? 14} />
               </div>
             </Show>
             <Show when={isValid()}>
-              <div class="form-input-status form-input-status--valid">
-                <Check size={14} />
+              <div class="form-input-status-icon" data-state="valid">
+                <Check size={local.iconSize ?? 14} />
               </div>
             </Show>
           </Show>
@@ -238,6 +242,8 @@ export function FormInput(props: FormInputProps) {
 }
 
 export type FormTextareaProps = {
+  size?: ControlSize;
+  iconSize?: number;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -263,6 +269,8 @@ export type FormTextareaProps = {
 
 export function FormTextarea(props: FormTextareaProps) {
   const [local, others] = splitProps(props, [
+    "size",
+    "iconSize",
     "value",
     "onChange",
     "placeholder",
@@ -361,7 +369,7 @@ export function FormTextarea(props: FormTextareaProps) {
   });
 
   return (
-    <div class={classNames("form-textarea-wrapper", local.class)}>
+    <div class={classNames("form-textarea-wrapper", local.class)} data-icon-size={local.iconSize ?? 14}>
       <div class="form-textarea-control">
         <textarea
           {...others}
@@ -380,11 +388,9 @@ export function FormTextarea(props: FormTextareaProps) {
           aria-describedby={
             error() ? `${local.id || local.name}-error` : undefined
           }
-          class={classNames(
-            "textarea",
-            error() && "textarea--error",
-            isValid() && local.showValidationStatus && "textarea--valid",
-          )}
+          class="textarea"
+          data-size={local.size ?? "md"}
+          data-state={error() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
           style={resizeStyle()}
           ref={(el) => {
             if (typeof local.ref === "function") {
@@ -401,13 +407,13 @@ export function FormTextarea(props: FormTextareaProps) {
         <Show when={local.showValidationStatus && touched()}>
           <div class="form-textarea-status">
             <Show when={error()}>
-              <div class="form-textarea-status--error">
-                <X size={14} />
+              <div class="form-textarea-status-icon" data-state="error">
+                <X size={local.iconSize ?? 14} />
               </div>
             </Show>
             <Show when={isValid()}>
-              <div class="form-textarea-status--valid">
-                <Check size={14} />
+              <div class="form-textarea-status-icon" data-state="valid">
+                <Check size={local.iconSize ?? 14} />
               </div>
             </Show>
           </div>

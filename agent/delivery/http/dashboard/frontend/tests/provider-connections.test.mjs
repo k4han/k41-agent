@@ -84,7 +84,7 @@ test("providers design tokens and stylesheet are correctly integrated", async ()
 
   const providersCss = await readFile(new URL("../src/styles/providers.css", import.meta.url), "utf8");
   assert.match(providersCss, /\.model-spec-capabilities\s*\{[^}]*text-overflow:\s*ellipsis/);
-  assert.match(providersCss, /\.model-spec-card\.is-default\s*\{[^}]*var\(--primary\)/);
+  assert.match(providersCss, /\.model-spec-card\[data-state=default\]\s*\{[^}]*var\(--primary\)/);
   assert.match(providersCss, /\.provider-picker-logo-container\s*\{[^}]*var\(--surface-2\)/);
   assert.match(providersCss, /\.decision-signpost-banner\s*\{[^}]*var\(--primary\)/);
 });
@@ -294,8 +294,8 @@ test("the unified provider desk confirms deletion and clearing defaults", async 
   const desk = await readFile(new URL("../src/pages/settings/ProviderDeskPage.tsx", import.meta.url), "utf8");
   assert.match(desk, /title="Delete Connection"/);
   assert.match(desk, /title="Clear Default Connection"/);
-  assert.match(desk, /confirmVariant="danger"/);
-  assert.match(desk, /confirmVariant="warning"/);
+  assert.match(desk, /confirmLabel="Delete" variant="danger"/);
+  assert.match(desk, /confirmLabel="Clear Default" variant="warning"/);
 });
 
 test("ProvidersPage Model Specifications catalog features interactive controls and state tracking", async () => {
@@ -305,7 +305,7 @@ test("ProvidersPage Model Specifications catalog features interactive controls a
   assert.doesNotMatch(providersPage, /<CopyButton[^>]*class="model-spec-card/);
 
   // Compact CopyButton in header
-  assert.match(providersPage, /class="btn btn-icon btn-sm model-spec-copy-btn"/);
+  assert.match(providersPage, /<CopyButton[^>]*class="model-spec-copy-btn"\s+size="sm"\s+iconOnly/);
 
   // Action buttons
   assert.match(providersPage, /class="model-spec-actions"/);
@@ -314,9 +314,7 @@ test("ProvidersPage Model Specifications catalog features interactive controls a
   assert.match(providersPage, /Set Default/);
   assert.match(providersPage, /Add to Models/);
 
-  // The compact catalog exposes state through card classes and action controls.
-  assert.match(providersPage, /"is-default": isDefault\(\)/);
-  assert.match(providersPage, /"is-configured": isConfigured\(\)/);
+  assert.match(providersPage, /data-state=\{isDefault\(\) \? "default" : isConfigured\(\) \? "configured" : "available"\}/);
   assert.match(providersPage, /disabled=\{isDefault\(\)\}/);
   assert.match(providersPage, /disabled=\{isConfigured\(\)\}/);
 
@@ -327,10 +325,10 @@ test("ProvidersPage Model Specifications catalog features interactive controls a
 
 test("providers.css contains token-compliant styling for interactive model catalog", async () => {
   const providersCss = await readFile(new URL("../src/styles/providers.css", import.meta.url), "utf8");
-  assert.match(providersCss, /\.model-spec-card\.is-default\s*\{[^}]*var\(--primary\)/);
-  assert.match(providersCss, /\.model-spec-card\.is-default\s*\{[^}]*var\(--primary-subtle\)/);
+  assert.match(providersCss, /\.model-spec-card\[data-state=default\]\s*\{[^}]*var\(--primary\)/);
+  assert.match(providersCss, /\.model-spec-card\[data-state=default\]\s*\{[^}]*var\(--primary-subtle\)/);
   assert.match(providersCss, /\.model-spec-actions\s*\{[^}]*display:\s*flex;/);
-  assert.match(providersCss, /\.model-spec-card\.is-configured:not\(\.is-default\)\s*\{/);
+  assert.match(providersCss, /\.model-spec-card\[data-state=configured\]\s*\{/);
   assert.match(providersCss, /\.model-spec-grid\s*\{[^}]*max-height:\s*400px;/);
 });
 

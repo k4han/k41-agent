@@ -77,7 +77,8 @@ export function AgentPromptTab(props: {
             {(variable) => (
               <button
                 type="button"
-                class="btn btn-sm"
+                class="btn"
+                data-size="sm"
                 style={{
                   "justify-content": "space-between",
                   "text-align": "left",

@@ -228,7 +228,8 @@ export function UserInputRequestCard(props: {
           when={isLastQuestion()}
           fallback={
             <button
-              class="btn btn-primary user-input-submit-btn"
+              class="btn user-input-submit-btn"
+              data-variant="primary"
               type="button"
               onClick={goNext}
               disabled={props.disabled || !canContinue()}
@@ -239,7 +240,8 @@ export function UserInputRequestCard(props: {
           }
         >
         <button
-          class="btn btn-primary user-input-submit-btn"
+          class="btn user-input-submit-btn"
+          data-variant="primary"
           type="button"
           onClick={submit}
           disabled={props.disabled || !canSubmit()}

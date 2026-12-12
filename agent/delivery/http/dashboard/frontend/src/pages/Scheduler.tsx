@@ -809,7 +809,9 @@ function JobCard(props: {
         </div>
         <div class="scheduler-job-actions">
           <button
-            class="btn btn-sm btn-ghost scheduler-job-action-btn"
+            class="btn scheduler-job-action-btn"
+            data-variant="ghost"
+            data-size="sm"
             type="button"
             title="Edit job"
             aria-label="Edit job"
@@ -818,7 +820,9 @@ function JobCard(props: {
             <Edit3 size={14} />
           </button>
           <button
-            class="btn btn-sm btn-ghost scheduler-job-action-btn"
+            class="btn scheduler-job-action-btn"
+            data-variant="ghost"
+            data-size="sm"
             type="button"
             title="Run history"
             aria-label="Run history"
@@ -827,7 +831,9 @@ function JobCard(props: {
             <History size={14} />
           </button>
           <button
-            class="btn btn-sm btn-ghost scheduler-job-action-btn"
+            class="btn scheduler-job-action-btn"
+            data-variant="ghost"
+            data-size="sm"
             type="button"
             title={props.job.paused ? "Resume job" : "Pause job"}
             aria-label={props.job.paused ? "Resume job" : "Pause job"}
@@ -838,7 +844,9 @@ function JobCard(props: {
             </Show>
           </button>
           <button
-            class="btn btn-sm btn-ghost scheduler-job-delete scheduler-job-action-btn"
+            class="btn scheduler-job-delete scheduler-job-action-btn"
+            data-variant="ghost"
+            data-size="sm"
             type="button"
             title="Delete job"
             aria-label="Delete job"
@@ -882,7 +890,7 @@ function JobCard(props: {
             <span class="mono hint" title={props.job.user_id}>{props.job.user_id}</span>
           </div>
         </div>
-        <button class="btn btn-sm" type="button" disabled={props.running} onClick={props.onRun}>
+        <button class="btn" data-size="sm" type="button" disabled={props.running} onClick={props.onRun}>
           <Play size={13} />
           Run now
         </button>
@@ -1145,7 +1153,7 @@ export function SchedulerPage() {
         </>
       }
       actions={
-        <button class="btn btn-primary" type="button" disabled={!data()} onClick={openCreate}>
+        <button class="btn" data-variant="primary" type="button" disabled={!data()} onClick={openCreate}>
           <Plus size={14} />
           New job
         </button>
@@ -1206,7 +1214,7 @@ export function SchedulerPage() {
                       <div class="empty-state-hint">
                         Run the agent on a schedule and deliver the result to a channel.
                       </div>
-                      <button class="btn btn-sm btn-primary empty-state-action" type="button" onClick={openCreate}>
+                      <button class="btn empty-state-action" data-variant="primary" data-size="sm" type="button" onClick={openCreate}>
                         <Plus size={13} />
                         New job
                       </button>
@@ -1252,7 +1260,7 @@ export function SchedulerPage() {
                   <button class="btn" type="button" onClick={() => setCreateOpen(false)}>
                     Cancel
                   </button>
-                  <button class="btn btn-primary" type="button" disabled={saving()} onClick={createJob}>
+                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={createJob}>
                     <Plus size={14} />
                     Create job
                   </button>
@@ -1277,7 +1285,7 @@ export function SchedulerPage() {
                   <button class="btn" type="button" onClick={() => setEditJob(null)}>
                     Close
                   </button>
-                  <button class="btn btn-primary" type="button" disabled={saving()} onClick={updateJob}>
+                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={updateJob}>
                     Save Changes
                   </button>
                 </>
@@ -1294,7 +1302,7 @@ export function SchedulerPage() {
               title="Delete Job"
               message={<p>Delete the scheduled job <strong>{truncateText(deleteTarget()?.task || "", 120)}</strong>? Existing run history will be kept.</p>}
               confirmLabel="Delete"
-              confirmVariant="danger"
+              variant="danger"
               loading={deleting()}
               onClose={() => { if (!deleting()) setDeleteTarget(null); }}
               onConfirm={() => void confirmDeleteJob()}

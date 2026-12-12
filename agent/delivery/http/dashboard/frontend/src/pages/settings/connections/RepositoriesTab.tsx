@@ -277,18 +277,16 @@ export function RepositoriesTab() {
           </div>
           <div class="row-wrap">
             <span
-              class={
-                gh.github()?.enabled
-                  ? "badge badge-success"
-                  : "badge badge-warning"
-              }
+              class="badge"
+              data-variant={gh.github()?.enabled ? "success" : "warning"}
               title={gh.github()?.enabled ? "Enabled" : "Disabled"}
             >
               {gh.github()?.enabled ? "enabled" : "disabled"}
             </span>
             <Show when={gh.github()?.install_url && gh.isConfigured()}>
               <a
-                class="btn btn-sm"
+                class="btn"
+                data-size="sm"
                 href={gh.github()!.install_url}
                 target="_blank"
                 rel="noreferrer"
@@ -362,7 +360,8 @@ export function RepositoriesTab() {
                   <div class="channel-webhook-helper-value" onClick={(e) => e.stopPropagation()}>
                     <code>{payload().webhook_url}</code>
                     <button
-                      class="btn btn-sm"
+                      class="btn"
+                      data-size="sm"
                       type="button"
                       onClick={() => void gh.copyWebhookUrl(payload().webhook_url)}
                     >
@@ -379,7 +378,8 @@ export function RepositoriesTab() {
         <footer class="channel-card-footer">
           <div class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
             <button
-              class={`toggle-control ${gh.github()?.enabled ? "active" : ""}`}
+              class="toggle-control"
+              data-state={gh.github()?.enabled ? "checked" : "unchecked"}
               type="button"
               role="switch"
               aria-checked={Boolean(gh.github()?.enabled)}
@@ -396,7 +396,8 @@ export function RepositoriesTab() {
 
           <div class="channel-card-actions">
             <button
-              class="btn btn-sm"
+              class="btn"
+              data-size="sm"
               type="button"
               disabled={gh.busy() === "sync"}
               onClick={(e) => {
@@ -409,7 +410,8 @@ export function RepositoriesTab() {
               {gh.busy() === "sync" ? "Syncing..." : "Sync"}
             </button>
             <button
-              class="btn btn-sm"
+              class="btn"
+              data-size="sm"
               type="button"
               disabled={gh.busy() === "test" || !gh.isConfigured()}
               onClick={(e) => {
@@ -426,7 +428,9 @@ export function RepositoriesTab() {
               {gh.busy() === "test" ? "Testing..." : "Test"}
             </button>
             <button
-              class="btn btn-sm btn-primary"
+              class="btn"
+              data-variant="primary"
+              data-size="sm"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -437,7 +441,8 @@ export function RepositoriesTab() {
               Configure
               <Show when={gh.pendingChanges().length > 0}>
                 <span
-                  class="badge badge-warning"
+                  class="badge"
+                  data-variant="warning"
                   style={{ "margin-left": "4px" }}
                 >
                   {gh.pendingChanges().length}
@@ -516,7 +521,7 @@ function FailedGitHubDeliveries() {
     <section class="channel-config-card">
       <header class="channel-config-header">
         <h2 class="channel-config-title">Failed webhook deliveries</h2>
-        <button type="button" class="btn btn-sm" onClick={() => void load()}>Refresh</button>
+        <button type="button" class="btn" data-size="sm" onClick={() => void load()}>Refresh</button>
       </header>
       <DataGate data={deliveries()} error={error()} onRetry={load}>
         {(items) => (
@@ -541,7 +546,8 @@ function FailedGitHubDeliveries() {
                   </div>
                   <button
                     type="button"
-                    class="btn btn-sm"
+                    class="btn"
+                    data-size="sm"
                     disabled={retrying() !== undefined}
                     onClick={() => void retry(delivery.delivery_id)}
                   >
@@ -573,7 +579,8 @@ export function GitHubSettingsPage() {
       actions={
         <div class="row-wrap" style={{ gap: "8px" }}>
           <button
-            class="btn btn-sm"
+            class="btn"
+            data-size="sm"
             type="button"
             onClick={() => navigate("/settings/connections")}
           >
@@ -581,7 +588,8 @@ export function GitHubSettingsPage() {
             Back to Connections
           </button>
           <button
-            class="btn btn-sm"
+            class="btn"
+            data-size="sm"
             type="button"
             disabled={gh.busy() === "test" || !gh.isConfigured()}
             onClick={() => void gh.test()}
@@ -590,7 +598,9 @@ export function GitHubSettingsPage() {
             {gh.busy() === "test" ? "Testing..." : "Test connection"}
           </button>
           <button
-            class="btn btn-sm btn-primary"
+            class="btn"
+            data-variant="primary"
+            data-size="sm"
             type="button"
             disabled={gh.pendingChanges().length === 0 || gh.busy() === "save"}
             onClick={() => void gh.save()}
@@ -635,7 +645,8 @@ export function GitHubSettingsPage() {
                 <div class="row-wrap channel-config-header-actions">
                   <div class="channel-toggle-cell">
                     <button
-                      class={`toggle-control ${gh.github()?.enabled ? "active" : ""}`}
+                      class="toggle-control"
+                      data-state={gh.github()?.enabled ? "checked" : "unchecked"}
                       type="button"
                       role="switch"
                       aria-checked={Boolean(gh.github()?.enabled)}
@@ -650,7 +661,8 @@ export function GitHubSettingsPage() {
                     </button>
                   </div>
                   <button
-                    class="btn btn-sm"
+                    class="btn"
+                    data-size="sm"
                     type="button"
                     disabled={gh.busy() === "sync"}
                     onClick={() => void gh.sync()}
@@ -660,7 +672,8 @@ export function GitHubSettingsPage() {
                   </button>
                   <Show when={payload().install_url && payload().configured}>
                     <a
-                      class="btn btn-sm"
+                      class="btn"
+                      data-size="sm"
                       href={payload().install_url}
                       target="_blank"
                       rel="noreferrer"

@@ -69,7 +69,9 @@ export function UpdateDialog() {
             <div class="update-dialog-footer-left">
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn"
+                data-variant="secondary"
+                data-size="sm"
                 onClick={handleManualCheck}
                 disabled={loading()}
               >
@@ -80,7 +82,9 @@ export function UpdateDialog() {
             <div class="update-dialog-footer-right">
               <button
                 type="button"
-                class="btn btn-ghost btn-sm"
+                class="btn"
+                data-variant="ghost"
+                data-size="sm"
                 onClick={closeUpdateDialog}
               >
                 Close
@@ -88,7 +92,9 @@ export function UpdateDialog() {
               <Show when={info()?.has_update && info()?.install_type === "managed"}>
                 <button
                   type="button"
-                  class="btn btn-primary btn-sm"
+                  class="btn"
+                  data-variant="primary"
+                  data-size="sm"
                   onClick={handleStartUpdate}
                   disabled={updating() || loading() || Boolean(versionCheckError())}
                 >

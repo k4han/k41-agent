@@ -200,7 +200,7 @@ export function NotificationsPage() {
                       return (
                         <button
                           class="toggle-control notification-event"
-                          classList={{ active: enabled() }}
+                          data-state={enabled() ? "checked" : "unchecked"}
                           type="button"
                           role="switch"
                           aria-checked={enabled()}
@@ -276,7 +276,7 @@ export function NotificationsPage() {
                 </span>
                 <div class="notification-actions">
                   <button class="btn" type="button" disabled={saving() || !dirty()} onClick={discard}>Discard</button>
-                  <button class="btn btn-primary" type="submit" disabled={saving() || !dirty()}>Save settings</button>
+                  <button class="btn" data-variant="primary" type="submit" disabled={saving() || !dirty()}>Save settings</button>
                 </div>
               </footer>
             </form>
@@ -288,7 +288,7 @@ export function NotificationsPage() {
           <div class="notification-error-banner" role="alert">
             <p class="notification-error">{error()}</p>
             <Show when={!settings()}>
-              <button class="btn btn-secondary btn-sm" type="button" onClick={() => void refetch()}>
+              <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={() => void refetch()}>
                 Retry
               </button>
             </Show>

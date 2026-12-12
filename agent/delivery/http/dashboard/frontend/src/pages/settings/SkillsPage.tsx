@@ -429,7 +429,8 @@ export function SkillsPage() {
           actions={
             <>
               <button
-                class="btn btn-primary"
+                class="btn"
+                data-variant="primary"
                 disabled={busy()}
                 onClick={() => setCreateOpen(true)}
               >
@@ -525,7 +526,8 @@ export function SkillsPage() {
             </div>
             <div>
               <button
-                class="btn btn-primary"
+                class="btn"
+                data-variant="primary"
                 disabled={busy()}
                 onClick={() =>
                   void execute(async () => {
@@ -571,7 +573,8 @@ export function SkillsPage() {
                     No skills found in this scope.
                   </div>
                   <button
-                    class="btn btn-primary"
+                    class="btn"
+                    data-variant="primary"
                     disabled={busy()}
                     onClick={() => setCreateOpen(true)}
                   >
@@ -593,7 +596,8 @@ export function SkillsPage() {
                         {item.name}
                       </strong>
                       <span
-                        class={`badge ${item.source.scope === "project" ? "badge-info" : ""}`}
+                        class="badge"
+                        data-variant={item.source.scope === "project" ? "info" : "default"}
                       >
                         {item.source.scope === "project"
                           ? "Workspace"
@@ -601,19 +605,20 @@ export function SkillsPage() {
                       </span>
                       <Show when={item.shadowed}>
                         <span
-                          class="badge badge-warning"
+                          class="badge"
+                          data-variant="warning"
                           title="Shadowed by workspace skill with same name"
                         >
                           Shadowed
                         </span>
                       </Show>
                       <Show when={!item.enabled}>
-                        <span class="badge badge-danger">
+                        <span class="badge" data-variant="danger">
                           Disabled or invalid
                         </span>
                       </Show>
                       <Show when={item.enabled}>
-                        <span class="badge badge-success">Enabled</span>
+                        <span class="badge" data-variant="success">Enabled</span>
                       </Show>
                     </div>
                   </div>
@@ -629,7 +634,8 @@ export function SkillsPage() {
                       <For each={item.diagnostics}>
                         {(diagnostic) => (
                           <div
-                            class="badge badge-warning"
+                            class="badge"
+                            data-variant="warning"
                             style={{
                               "white-space": "normal",
                               "text-align": "left",
@@ -671,7 +677,8 @@ export function SkillsPage() {
                       <Download size={14} /> Export ZIP
                     </a>
                     <button
-                      class="btn btn-danger"
+                      class="btn"
+                      data-variant="danger"
                       disabled={busy()}
                       onClick={() => setDeleteTarget(item)}
                     >
@@ -841,7 +848,8 @@ export function SkillsPage() {
                   <For each={diagnostics()}>
                     {(diagnostic) => (
                       <div
-                        class="badge badge-warning"
+                        class="badge"
+                        data-variant="warning"
                         style={{
                           "white-space": "normal",
                           "text-align": "left",
@@ -858,7 +866,8 @@ export function SkillsPage() {
               </Show>
               <div>
                 <button
-                  class="btn btn-primary"
+                  class="btn"
+                  data-variant="primary"
                   disabled={busy() || mode() === "preview"}
                   onClick={() => void saveDocument()}
                 >
@@ -1069,7 +1078,8 @@ export function SkillsPage() {
                         />
                         <div>
                           <button
-                            class="btn btn-primary"
+                            class="btn"
+                            data-variant="primary"
                             disabled={busy()}
                             onClick={() =>
                               void execute(async () => {
@@ -1202,7 +1212,8 @@ export function SkillsPage() {
                           Rename
                         </button>
                         <button
-                          class="btn btn-danger"
+                          class="btn"
+                          data-variant="danger"
                           disabled={busy()}
                           onClick={() => setEntryDeleteTarget(selected())}
                         >
@@ -1239,7 +1250,8 @@ export function SkillsPage() {
               Cancel
             </button>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               disabled={busy() || !newName().trim()}
               onClick={() =>
@@ -1415,7 +1427,7 @@ export function SkillsPage() {
                         >
                           <strong>{item.name}</strong>
                           <Show when={item.conflict}>
-                            <span class="badge badge-warning">
+                            <span class="badge" data-variant="warning">
                               Existing package conflict
                             </span>
                           </Show>
@@ -1457,7 +1469,8 @@ export function SkillsPage() {
                 </label>
                 <div>
                   <button
-                    class="btn btn-primary"
+                    class="btn"
+                    data-variant="primary"
                     disabled={
                       busy() ||
                       (result().skills.some((item) => item.conflict) &&
@@ -1498,7 +1511,7 @@ export function SkillsPage() {
           </p>
         }
         confirmLabel="Delete entry"
-        confirmVariant="danger"
+        variant="danger"
         onClose={() => setEntryDeleteTarget(null)}
         onConfirm={() =>
           void execute(async () => {
@@ -1521,7 +1534,7 @@ export function SkillsPage() {
           <p>Delete {deleteTarget()?.name} and all files in this package?</p>
         }
         confirmLabel="Delete package"
-        confirmVariant="danger"
+        variant="danger"
         onClose={() => setDeleteTarget(null)}
         onConfirm={() =>
           void execute(async () => {

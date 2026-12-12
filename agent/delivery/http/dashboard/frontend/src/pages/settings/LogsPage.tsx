@@ -30,14 +30,14 @@ export function LogsPage() {
                 label="About log retention"
               />
             </div>
-            <button class="btn btn-secondary btn-sm" type="button" onClick={logs.latest}>
+            <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={logs.latest}>
               <ArrowDownToLine size={14} /> Latest logs
             </button>
           </div>
           <Show when={logs.error()}>
             <div class="panel-body logs-error" role="alert">
               <span>{logs.error()}</span>
-              <button class="btn btn-secondary btn-sm" type="button" disabled={logs.loading()} onClick={logs.retry}>
+              <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={logs.loading()} onClick={logs.retry}>
                 <RefreshCw size={14} /> Retry
               </button>
             </div>
@@ -45,10 +45,10 @@ export function LogsPage() {
           <div class="logs-status hint" role="status" aria-live="polite">
             {logs.loading() ? "Loading logs…" : !logs.loaded() ? "" : logs.hasOlder() ? "Scroll up for older logs" : "Start of retained logs"}
             <Show when={logs.hasOlder()}>
-              <button class="btn btn-secondary btn-sm" type="button" disabled={logs.loading() || !!logs.error()} onClick={logs.older}>Load older logs</button>
+              <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={logs.loading() || !!logs.error()} onClick={logs.older}>Load older logs</button>
             </Show>
             <Show when={logs.newLogs()}>
-              <button class="btn btn-secondary btn-sm" type="button" onClick={logs.latest}>New logs available · Jump to latest</button>
+              <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={logs.latest}>New logs available · Jump to latest</button>
             </Show>
           </div>
           <div class="logs-viewport" ref={viewport} onScroll={logs.onScroll} tabIndex={0} aria-label="Log output">

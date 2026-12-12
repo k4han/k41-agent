@@ -203,7 +203,7 @@ export function CustomWebhooksPanel() {
         <section class="panel">
           <div class="panel-header row-wrap">
             <p class="hint">Send a POST request to deliver a notification to a connected chat or channel.</p>
-            <button type="button" class="btn btn-primary" disabled={busy()} onClick={() => openForm()}>
+            <button type="button" class="btn" data-variant="primary" disabled={busy()} onClick={() => openForm()}>
               <Plus size={14} /> New webhook
             </button>
           </div>
@@ -223,7 +223,7 @@ export function CustomWebhooksPanel() {
                   <button
                     type="button"
                     class="toggle-control"
-                    classList={{ active: webhook.enabled }}
+                    data-state={webhook.enabled ? "checked" : "unchecked"}
                     role="switch"
                     aria-label={"Enable " + webhook.name}
                     aria-checked={webhook.enabled}
@@ -236,14 +236,15 @@ export function CustomWebhooksPanel() {
                 </td>
                 <td>
                   <div class="row-wrap">
-                    <CopyButton class="btn btn-sm" value={() => webhookUrl(webhook)} ariaLabel="Copy URL" showIcon>
+                    <CopyButton size="sm" value={() => webhookUrl(webhook)} ariaLabel="Copy URL" showIcon>
                       Copy URL
                     </CopyButton>
-                    <button type="button" class="btn btn-sm" onClick={() => setSetup({ webhook })}>Example</button>
-                    <button type="button" class="btn btn-sm" disabled={busy()} onClick={() => openForm(webhook)}>Edit</button>
+                    <button type="button" class="btn" data-size="sm" onClick={() => setSetup({ webhook })}>Example</button>
+                    <button type="button" class="btn" data-size="sm" disabled={busy()} onClick={() => openForm(webhook)}>Edit</button>
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="btn"
+                      data-size="sm"
                       disabled={busy()}
                       onClick={() => setConfirmation({ action: "rotate", webhook })}
                     >
@@ -251,7 +252,9 @@ export function CustomWebhooksPanel() {
                     </button>
                     <button
                       type="button"
-                      class="btn btn-sm btn-danger"
+                      class="btn"
+                      data-variant="danger"
+                      data-size="sm"
                       disabled={busy()}
                       onClick={() => setConfirmation({ action: "delete", webhook })}
                     >
@@ -269,7 +272,7 @@ export function CustomWebhooksPanel() {
             icon={<Webhook size={16} />}
             onClose={() => { if (!busy()) setForm(undefined); }}
             footer={
-              <button type="submit" form={formId} class="btn btn-primary" disabled={!canSave()}>
+              <button type="submit" form={formId} class="btn" data-variant="primary" disabled={!canSave()}>
                 {busy() ? "Saving…" : "Save webhook"}
               </button>
             }
@@ -309,7 +312,7 @@ export function CustomWebhooksPanel() {
                       </For>
                     </select>
                     <div class="row-wrap">
-                      <button type="button" class="btn btn-sm" disabled={busy() || loadingDestinations()} onClick={() => void loadDestinations()}>
+                      <button type="button" class="btn" data-size="sm" disabled={busy() || loadingDestinations()} onClick={() => void loadDestinations()}>
                         <RefreshCw size={13} /> Refresh destinations
                       </button>
                       <Show when={destinationError()}><span role="alert">{destinationError()}</span></Show>
@@ -337,7 +340,7 @@ export function CustomWebhooksPanel() {
                     <span>Webhook URL</span>
                     <div class="channel-webhook-helper-value">
                       <code>{webhookUrl(item().webhook)}</code>
-                      <CopyButton class="btn btn-sm" value={() => webhookUrl(item().webhook)} ariaLabel="Copy URL" showIcon>Copy URL</CopyButton>
+                      <CopyButton size="sm" value={() => webhookUrl(item().webhook)} ariaLabel="Copy URL" showIcon>Copy URL</CopyButton>
                     </div>
                   </div>
                   <Show when={item().secret}>
@@ -346,7 +349,7 @@ export function CustomWebhooksPanel() {
                         <span>Secret</span>
                         <div class="channel-webhook-helper-value">
                           <code>{secret()}</code>
-                          <CopyButton class="btn btn-sm" value={secret} ariaLabel="Copy secret" showIcon>Copy secret</CopyButton>
+                          <CopyButton size="sm" value={secret} ariaLabel="Copy secret" showIcon>Copy secret</CopyButton>
                         </div>
                         <span class="hint">Copy the secret now. This is the only time it is shown.</span>
                       </div>
@@ -356,7 +359,7 @@ export function CustomWebhooksPanel() {
                     <span>Example POST request</span>
                     <pre class="webhook-request-example">{curlExample(item().webhook)}</pre>
                     <div class="row-wrap">
-                      <CopyButton class="btn btn-sm" value={() => curlExample(item().webhook)} ariaLabel="Copy example" showIcon>Copy example</CopyButton>
+                      <CopyButton size="sm" value={() => curlExample(item().webhook)} ariaLabel="Copy example" showIcon>Copy example</CopyButton>
                       <span class="hint">Replace YOUR_WEBHOOK_SECRET with your secret.</span>
                     </div>
                   </div>
@@ -374,7 +377,7 @@ export function CustomWebhooksPanel() {
                 : "Deleting " + (confirmation()?.webhook.name ?? "this webhook") + " disables its URL permanently."
             }
             confirmLabel={confirmation()?.action === "rotate" ? "Rotate secret" : "Delete webhook"}
-            confirmVariant={confirmation()?.action === "rotate" ? "warning" : "danger"}
+            variant={confirmation()?.action === "rotate" ? "warning" : "danger"}
             loading={busy()}
             onClose={() => { if (!busy()) setConfirmation(undefined); }}
             onConfirm={() => void confirm()}

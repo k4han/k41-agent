@@ -137,9 +137,9 @@ export function ProviderDeskPage() {
       actions={
         <Show when={isWeb()} fallback={
           <Show when={section() !== "defaults"}>
-            <Show when={section() === "catalog"} fallback={<button class="btn btn-primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</button>}>
+            <Show when={section() === "catalog"} fallback={<button class="btn" data-variant="primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</button>}>
               <button class="btn" type="button" disabled={syncing() || !sources().llm} onClick={() => void sync()}><RefreshCw size={14} class={syncing() ? "spin" : ""} />{syncing() ? "Syncing..." : "Sync Catalog"}</button>
-              <button class="btn btn-primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</button>
+              <button class="btn" data-variant="primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</button>
             </Show>
           </Show>
         }>
@@ -148,7 +148,7 @@ export function ProviderDeskPage() {
       }
     >
       <div class="stack provider-desk" data-provider-desk>
-        <For each={activeSources()}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><button class="btn btn-sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</button></div></Show>}</For>
+        <For each={activeSources()}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><button class="btn" data-size="sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</button></div></Show>}</For>
         <Show when={isLoading()}><p class="hint" role="status">Loading provider connections...</p></Show>
         <Show when={isWeb() && sources().web}>
           {(web) => (
@@ -192,12 +192,12 @@ export function ProviderDeskPage() {
                     <td><button class="provider-desk-name" type="button" onClick={() => edit(item)}><ProviderLogo label={item.label} url={item.logoUrl} /><span><strong>{item.name}</strong><small>{item.label} · {item.type}</small></span></button></td>
                     <td><div class="row-wrap"><For each={item.capabilities}>{(capability) => <span class="badge">{capability}</span>}</For></div></td>
                     <Show when={!isWeb()}><td class="mono provider-desk-model">{item.model || "—"}</td><td>{item.kind === "llm" ? item.models.length : "—"}</td></Show>
-                    <td><div class="stack provider-desk-status"><span class={`badge ${!item.enabled ? "" : item.configured ? "badge-success" : "badge-warning"}`}>{!item.enabled ? "Disabled" : item.configured ? "Configured" : "Incomplete"}</span><Show when={item.isDefault}><span class="provider-desk-default"><Star size={11} fill="currentColor" />Default</span></Show><Show when={tests()[item.id] && !tests()[item.id].loading}><span class={tests()[item.id].ok ? "hint" : "text-danger"} role="status" title={tests()[item.id].message}>{tests()[item.id].ok ? `⚡ ${tests()[item.id].latency_ms || 0}ms` : "Test failed"}</span></Show></div></td>
+                    <td><div class="stack provider-desk-status"><span class="badge" data-variant={!item.enabled ? "default" : item.configured ? "success" : "warning"}>{!item.enabled ? "Disabled" : item.configured ? "Configured" : "Incomplete"}</span><Show when={item.isDefault}><span class="provider-desk-default"><Star size={11} fill="currentColor" />Default</span></Show><Show when={tests()[item.id] && !tests()[item.id].loading}><span class={tests()[item.id].ok ? "hint" : "text-danger"} role="status" title={tests()[item.id].message}>{tests()[item.id].ok ? `⚡ ${tests()[item.id].latency_ms || 0}ms` : "Test failed"}</span></Show></div></td>
                     <td><div class="provider-desk-row-actions">
-                      <button class="btn btn-icon btn-sm" type="button" aria-label={`Test connection for ${item.name}`} title={tests()[item.id]?.message || "Test connection"} disabled={unavailable(item) || tests()[item.id]?.loading} onClick={() => void test(item)}><Show when={tests()[item.id]?.loading} fallback={<Sparkles size={14} />}><RefreshCw size={14} class="spin" /></Show></button>
-                      <button class="btn btn-icon btn-sm" type="button" aria-label={`Set ${item.name} as default`} aria-pressed={item.isDefault} title={item.defaultReason || "Set as default"} disabled={unavailable(item) || !item.canSetDefault} onClick={() => setDefault(item)}><Star size={14} fill={item.isDefault ? "currentColor" : "none"} /></button>
-                      <button class="btn btn-icon btn-sm btn-danger" type="button" aria-label={`Delete ${item.name}`} title={item.deleteReason || "Delete connection"} disabled={unavailable(item) || !item.canDelete} onClick={() => setDeleteTarget(item)}><Trash2 size={14} /></button>
-                      <button class="btn btn-sm" type="button" aria-label={`Edit ${item.name}`} onClick={() => edit(item)}>Configure<ArrowRight size={13} /></button>
+                      <button class="btn" data-size="sm" data-icon-only="true" type="button" aria-label={`Test connection for ${item.name}`} title={tests()[item.id]?.message || "Test connection"} disabled={unavailable(item) || tests()[item.id]?.loading} onClick={() => void test(item)}><Show when={tests()[item.id]?.loading} fallback={<Sparkles size={14} />}><RefreshCw size={14} class="spin" /></Show></button>
+                      <button class="btn" data-size="sm" data-icon-only="true" type="button" aria-label={`Set ${item.name} as default`} aria-pressed={item.isDefault} title={item.defaultReason || "Set as default"} disabled={unavailable(item) || !item.canSetDefault} onClick={() => setDefault(item)}><Star size={14} fill={item.isDefault ? "currentColor" : "none"} /></button>
+                      <button class="btn" data-variant="danger" data-size="sm" data-icon-only="true" type="button" aria-label={`Delete ${item.name}`} title={item.deleteReason || "Delete connection"} disabled={unavailable(item) || !item.canDelete} onClick={() => setDeleteTarget(item)}><Trash2 size={14} /></button>
+                      <button class="btn" data-size="sm" type="button" aria-label={`Edit ${item.name}`} onClick={() => edit(item)}>Configure<ArrowRight size={13} /></button>
                     </div></td>
                   </tr>}</For></tbody>
                 </table>
@@ -234,8 +234,8 @@ export function ProviderDeskPage() {
           <ProviderDefaults sources={sources()} connections={connections()} busy={Boolean(busy())} unavailable={errors()} onSave={saveDefault} onClear={(source, label, type) => setClearTarget({ kind: source, label, type })} />
         </Show>
       </div>
-      <ConfirmDialog open={Boolean(deleteTarget())} title="Delete Connection" message={<p>Delete <strong>{deleteTarget()?.name}</strong> ({deleteTarget() ? CONNECTION_KIND_LABELS[deleteTarget()!.kind] : ""})?</p>} confirmLabel="Delete" confirmVariant="danger" loading={Boolean(busy())} onClose={() => { if (!busy()) setDeleteTarget(null); }} onConfirm={() => void remove()} />
-      <ConfirmDialog open={Boolean(clearTarget())} title="Clear Default Connection" message={<p>Clear the {clearTarget()?.label} default and use environment or legacy fallback?</p>} confirmLabel="Clear Default" confirmVariant="warning" loading={Boolean(busy())} onClose={() => { if (!busy()) setClearTarget(null); }} onConfirm={async () => {
+      <ConfirmDialog open={Boolean(deleteTarget())} title="Delete Connection" message={<p>Delete <strong>{deleteTarget()?.name}</strong> ({deleteTarget() ? CONNECTION_KIND_LABELS[deleteTarget()!.kind] : ""})?</p>} confirmLabel="Delete" variant="danger" loading={Boolean(busy())} onClose={() => { if (!busy()) setDeleteTarget(null); }} onConfirm={() => void remove()} />
+      <ConfirmDialog open={Boolean(clearTarget())} title="Clear Default Connection" message={<p>Clear the {clearTarget()?.label} default and use environment or legacy fallback?</p>} confirmLabel="Clear Default" variant="warning" loading={Boolean(busy())} onClose={() => { if (!busy()) setClearTarget(null); }} onConfirm={async () => {
         const target = clearTarget();
         if (!target) return;
         const path = target.kind === "decision" ? `${SOURCE_PATHS.decision}/default` : `${SOURCE_PATHS.web}/defaults/${encodeURIComponent(target.type!)}`;

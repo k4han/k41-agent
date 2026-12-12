@@ -160,7 +160,8 @@ export function WebConnectionsPage() {
               actions={
                 <div class="row-wrap items-center">
                   <button
-                    class="btn btn-secondary"
+                    class="btn"
+                    data-variant="secondary"
                     type="button"
                     disabled={verifyingForm() || busy()}
                     onClick={testCurrentConnection}
@@ -175,12 +176,12 @@ export function WebConnectionsPage() {
                     <Show
                       when={formTestResult()!.ok}
                       fallback={
-                        <span class="badge badge-danger" title={formTestResult()!.message}>
+                        <span class="badge" data-variant="danger" title={formTestResult()!.message}>
                           {formTestResult()!.error_code || "Failed"}
                         </span>
                       }
                     >
-                      <span class="badge badge-success connection-latency-badge" title={formTestResult()!.message}>
+                      <span class="badge connection-latency-badge" data-variant="success" title={formTestResult()!.message}>
                         ⚡ {formTestResult()!.latency_ms}ms
                       </span>
                     </Show>
@@ -203,7 +204,7 @@ export function WebConnectionsPage() {
               <Show when={formTestResult() && !formTestResult()!.ok}>
                 <div class="connection-error-alert" role="alert">
                   <div class="row-wrap items-center gap-2">
-                    <span class="badge badge-danger">
+                    <span class="badge" data-variant="danger">
                       {formTestResult()!.error_code || "FAILED"}
                     </span>
                     <span class="connection-error-msg">{formTestResult()!.message}</span>

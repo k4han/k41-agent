@@ -27,13 +27,13 @@ export function TypedConfirmDialog(props: {
       open={props.open}
       size="sm"
       icon={<TriangleAlert size={17} />}
-      iconVariant="danger"
+      variant="danger"
       title={props.title}
       onClose={() => { if (!props.busy) props.onClose(); }}
       footer={
         <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "8px" }}>
           <button class="btn" type="button" disabled={props.busy} onClick={props.onClose}>Cancel</button>
-          <button class="btn btn-danger" type="button" disabled={props.busy || !matches()} onClick={props.onConfirm}>
+          <button class="btn" data-variant="danger" type="button" disabled={props.busy || !matches()} onClick={props.onConfirm}>
             {props.busy ? "Working…" : props.confirmLabel}
           </button>
         </div>

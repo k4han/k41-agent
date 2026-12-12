@@ -16,7 +16,7 @@ export function UpcomingJobsPanel(props: { jobs: UpcomingJob[]; timezone: string
             Next scheduled runs ({props.timezone || "local time"}).
           </div>
         </div>
-        <A class="btn btn-sm" href="/scheduler">
+        <A class="btn" data-size="sm" href="/scheduler">
           Open scheduler
         </A>
       </div>

@@ -48,7 +48,7 @@ export function DeleteThreadDialog(props: {
       icon={<Trash2 size={17} />}
       message={message()}
       confirmLabel={isBulkDelete() ? `Delete ${count()} Threads` : "Delete"}
-      confirmVariant="danger"
+      variant="danger"
       loading={props.deleting}
       onClose={props.onClose}
       onConfirm={props.onConfirm}

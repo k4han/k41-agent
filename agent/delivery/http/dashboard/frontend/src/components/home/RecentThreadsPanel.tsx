@@ -15,7 +15,7 @@ export function RecentThreadsPanel(props: { threads: ThreadSummary[] }) {
           <div class="panel-title">Recent chat threads</div>
           <div class="panel-subtitle">Jump back into an ongoing conversation.</div>
         </div>
-        <A class="btn btn-sm" href="/history">
+        <A class="btn" data-size="sm" href="/history">
           View all
         </A>
       </div>

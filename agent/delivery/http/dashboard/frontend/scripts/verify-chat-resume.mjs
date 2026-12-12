@@ -263,7 +263,7 @@ try {
   assert.equal(await js('document.querySelector(".message.error .message-text").textContent'), friendlyErrorText);
   assert.equal(await js('document.body.textContent.includes("BadRequestError")'), false, 'raw diagnostics must not appear in the transcript or toast');
   assert.equal(await js(`!!document.querySelector('.message.error[role="alert"] .message-error-icon')`), true);
-  assert.equal(await js(`document.querySelector('.message.error button') === null && document.querySelectorAll('.toast.error').length === 0`), true);
+  assert.equal(await js(`document.querySelector('.message.error button') === null && document.querySelectorAll('.toast[data-variant=danger]').length === 0`), true);
   await call('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
   for (const dark of [false, true]) {
     assert.equal(await js(`(() => {
@@ -487,7 +487,7 @@ try {
   pendingStop.statusCode = 409;
   pendingStop.end(JSON.stringify({ detail: 'The response is still stopping. Try again.' }));
   pendingStop = undefined;
-  await until(() => js(`!!${stopButton} && document.querySelector('.toast.error')?.textContent.includes('Try again.')`),
+  await until(() => js(`!!${stopButton} && document.querySelector('.toast[data-variant=danger]')?.textContent.includes('Try again.')`),
     'failed stop restores the current action and reports the reason');
   assert.equal(await js(`document.querySelector('.chat-prompt-input').value`), 'Keep this draft if the stop fails');
   completeControlledRun('Processed the attachment');

@@ -724,7 +724,7 @@ try {
     await until(() => js("document.activeElement.matches('.shortcut-recorder')"), 'shortcut recorder focus');
   };
   const saveShortcut = async () => {
-    await click('.shortcut-editor-actions .btn-primary');
+    await click('.shortcut-editor-actions [data-variant=primary]');
     await until(() => js(`!document.querySelector('${modal}')`), 'finish shortcut edit');
   };
   const copyBindings = () => js(`Array.from(document.querySelectorAll('[aria-label^="Edit Copy link:"]'), el => el.getAttribute('aria-label'))`);
@@ -794,11 +794,11 @@ try {
   await captureFor('Copy link');
   await chord('k', 'KeyK', mod, 75);
   assert.match(await js('document.querySelector(".shortcut-conflict").textContent'), /Command palette/);
-  assert.equal(await js('document.querySelector(".shortcut-editor-actions .btn-primary").disabled'), true);
+  assert.equal(await js('document.querySelector(".shortcut-editor-actions [data-variant=primary]").disabled'), true);
   await chord('7', 'Digit7', mod | alt, 55);
   rejectShortcutSave = true;
-  await click('.shortcut-editor-actions .btn-primary');
-  await until(() => js('Array.from(document.querySelectorAll(".toast.error")).some(el => el.textContent.includes("storage is unavailable"))'), 'shortcut save error');
+  await click('.shortcut-editor-actions [data-variant=primary]');
+  await until(() => js('Array.from(document.querySelectorAll(".toast[data-variant=danger]")).some(el => el.textContent.includes("storage is unavailable"))'), 'shortcut save error');
   assert.deepEqual(shortcutSettings.overrides, {}, 'a failed request keeps the saved shortcuts');
   assert.equal(await js('document.querySelector(".shortcut-recorder kbd:last-child").textContent'), '7');
   rejectShortcutSave = false;
@@ -839,6 +839,7 @@ try {
   await saveShortcut();
   assert.equal((await copyBindings()).length, 0, 'refresh after a concurrent save');
   await click('.settings-topbar-actions .btn');
+  await click('[role=dialog][data-state=open] button[data-variant=warning]');
   await until(async () => (await copyBindings()).length === 1, 'reset all shortcuts');
   assert.deepEqual(shortcutSettings.overrides, {});
   shortcutSettings = { ...shortcutSettings, revision: shortcutSettings.revision + 1, overrides: { 'copy-link': [] } };

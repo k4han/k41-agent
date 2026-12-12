@@ -194,11 +194,11 @@ export function ChatGPTConnectionPanel(props: {
       <Show when={session().email}><span>{session().email}</span></Show>
       <p role="status">{session().sharing ? "Using ChatGPT plan" : session().connected ? "Connected. ChatGPT plan usage is not enabled; enable access in ChatGPT Settings and sign in again." : "ChatGPT is not connected."}</p>
       <Dialog open={welcome()} title="You're using your ChatGPT plan" size="sm" onClose={dismissWelcome}
-        footer={<button class="btn btn-primary" type="button" onClick={dismissWelcome}>Got it</button>}>
+        footer={<button class="btn" data-variant="primary" type="button" onClick={dismissWelcome}>Got it</button>}>
         <p>Eligible requests in k41 use your plan allowance. Manage usage and limits in ChatGPT Settings.</p>
       </Dialog>
       <div class="row-wrap">
-        <button class="btn btn-primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with ChatGPT"}</button>
+        <button class="btn" data-variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with ChatGPT"}</button>
         <a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
         <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={signOut}>Sign out</button></Show>
         <Show when={session().sharing}><button class="btn" type="button" disabled={busy()} onClick={refreshModels}>Refresh ChatGPT models</button></Show>
@@ -213,7 +213,7 @@ export function ChatGPTConnectionPanel(props: {
               onInput={(event) => setCallbackUrl(event.currentTarget.value)} />
           </label>
           <div class="row-wrap">
-            <button class="btn btn-primary" type="button" disabled={completing() || !callbackUrl().trim()} onClick={completeRemoteSignIn}>{completing() ? "Please wait..." : "Complete sign-in"}</button>
+            <button class="btn" data-variant="primary" type="button" disabled={completing() || !callbackUrl().trim()} onClick={completeRemoteSignIn}>{completing() ? "Please wait..." : "Complete sign-in"}</button>
             <button class="btn" type="button" disabled={completing()} onClick={cancelSignIn}>Cancel sign-in</button>
           </div>
         </section>

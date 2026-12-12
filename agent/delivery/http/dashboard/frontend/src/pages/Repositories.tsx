@@ -339,7 +339,7 @@ function RepositoryListPage() {
                     onChange={setStatusFilter}
                     ariaLabel="Repository status filter"
                   />
-                  <button class="btn btn-primary" type="button" onClick={sync}>
+                  <button class="btn" data-variant="primary" type="button" onClick={sync}>
                     <GitPullRequest size={14} />
                     Sync GitHub
                   </button>
@@ -395,11 +395,11 @@ function RepositoryListPage() {
                           </div>
                         </div>
                         <div class="repository-row-meta">
-                          <span class={`badge ${repo.enabled ? "badge-success" : "badge-warning"}`}>
+                          <span class="badge" data-variant={repo.enabled ? "success" : "warning"}>
                             {repo.enabled ? "enabled" : "disabled"}
                           </span>
                           <span class="badge">trigger: {repo.trigger_label || payload().trigger_label}</span>
-                          <span class={activity().active_count ? "badge badge-info" : "badge"}>
+                          <span class="badge" data-variant={activity().active_count ? "info" : "default"}>
                             {activity().active_count
                               ? `${activity().active_count} active`
                               : `${activity().recent_count} recent`}
@@ -580,7 +580,7 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
             <Play size={14} />
             Run Task
           </button>
-          <button class="btn btn-primary" type="button" disabled={busy() === "save"} onClick={save}>
+          <button class="btn" data-variant="primary" type="button" disabled={busy() === "save"} onClick={save}>
             <Save size={14} />
             {busy() === "save" ? "Saving..." : "Save"}
           </button>
@@ -607,11 +607,11 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
                     </div>
                   </div>
                   <div class="row-wrap">
-                    <span class={`badge ${currentDraft().enabled ? "badge-success" : "badge-warning"}`}>
+                    <span class="badge" data-variant={currentDraft().enabled ? "success" : "warning"}>
                       {currentDraft().enabled ? "enabled" : "disabled"}
                     </span>
                     <span class="badge">agent: {currentDraft().agent_name}</span>
-                    <span class={payload().activity.active_count ? "badge badge-info" : "badge"}>
+                    <span class="badge" data-variant={payload().activity.active_count ? "info" : "default"}>
                       {payload().activity.active_count} active
                     </span>
                   </div>
@@ -628,7 +628,9 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
                   >
                     {(tab) => (
                       <button
-                        class={`btn btn-sm ${activeTab() === tab.key ? "btn-primary" : ""}`}
+                        class="btn"
+                        data-variant={activeTab() === tab.key ? "primary" : "default"}
+                        data-size="sm"
                         type="button"
                         onClick={() => setActiveTab(tab.key)}
                       >
@@ -682,7 +684,8 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
                         Close
                       </button>
                       <button
-                        class="btn btn-primary"
+                        class="btn"
+                        data-variant="primary"
                         type="button"
                         disabled={busy() === "task" || !taskRequest().trim()}
                         onClick={submitTask}
@@ -1046,14 +1049,18 @@ function RepositoryOptimization(props: {
             <label>Tool policy</label>
             <div class="repository-segmented">
               <button
-                class={`btn btn-sm ${props.draft.tool_policy_mode === "inherit" ? "btn-primary" : ""}`}
+                class="btn"
+                data-variant={props.draft.tool_policy_mode === "inherit" ? "primary" : "default"}
+                data-size="sm"
                 type="button"
                 onClick={() => props.onChange("tool_policy_mode", "inherit")}
               >
                 Inherit agent
               </button>
               <button
-                class={`btn btn-sm ${props.draft.tool_policy_mode === "custom" ? "btn-primary" : ""}`}
+                class="btn"
+                data-variant={props.draft.tool_policy_mode === "custom" ? "primary" : "default"}
+                data-size="sm"
                 type="button"
                 onClick={() => props.onChange("tool_policy_mode", "custom")}
               >
@@ -1112,7 +1119,7 @@ function RepositoryOptimization(props: {
                 Repository-local skills in <span class="mono">{props.payload.repository_skill_dir}</span> are always available and override global skills with the same name.
               </p>
             </div>
-            <span class="badge badge-info">{props.draft.allowed_skills.length} selected</span>
+            <span class="badge" data-variant="info">{props.draft.allowed_skills.length} selected</span>
           </div>
           <div class="agent-config-section-body">
             <Show
@@ -1180,7 +1187,7 @@ function RepositoryActivity(props: { tasks: BackgroundTask[] }) {
                 <StatusBadge status={task.status} />
                 <span class="badge">{task.elapsed_display}</span>
                 <Show when={task.thread_id && !task.thread_deleted}>
-                  <A class="btn btn-sm" href={`/c/${encodeURIComponent(task.thread_id)}`}>
+                  <A class="btn" data-size="sm" href={`/c/${encodeURIComponent(task.thread_id)}`}>
                     <MessageSquare size={13} />
                     Open Chat
                   </A>

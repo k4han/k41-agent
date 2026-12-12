@@ -70,7 +70,7 @@ export function ProjectSecrets(props: { projectId: number; compact?: boolean; on
       <h2>Secrets</h2>
       <div class="row-wrap">
         <button class="btn" disabled={loading() || saving()} onClick={() => void load()}>Reload secrets</button>
-        <button class="btn btn-primary" disabled={saving() || formOpen()} onClick={() => {
+        <button class="btn" data-variant="primary" disabled={saving() || formOpen()} onClick={() => {
           closeForm(); setError(""); setNotice(""); setFormOpen(true);
         }}>Add secret</button>
       </div>
@@ -98,7 +98,7 @@ export function ProjectSecrets(props: { projectId: number; compact?: boolean; on
         </label>
         <Show when={editing()}><p class="hint">Leave the value empty to keep the stored secret.</p></Show>
         <div class="row-wrap">
-          <button class="btn btn-primary" type="submit" disabled={saving()}>{saving() ? "Saving..." : "Save secret"}</button>
+          <button class="btn" data-variant="primary" type="submit" disabled={saving()}>{saving() ? "Saving..." : "Save secret"}</button>
           <button class="btn" type="button" disabled={saving()} onClick={closeForm}>Cancel</button>
         </div>
       </form>

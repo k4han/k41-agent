@@ -7,7 +7,7 @@ import type { ActiveSession, SchedulerRun } from "@/types";
 
 export function RunningPill(props: { label?: string }) {
   return (
-    <span class="badge badge-info scheduler-running-pill">
+    <span class="badge scheduler-running-pill" data-variant="info">
       <span class="live-dot" aria-hidden="true" />
       {props.label ?? "running"}
     </span>
@@ -74,12 +74,14 @@ export function RunningNowPanel(props: {
                   </div>
                 </div>
                 <div class="scheduler-live-actions">
-                  <A class="btn btn-sm" href={chatThreadHref(session.thread_id)}>
+                  <A class="btn" data-size="sm" href={chatThreadHref(session.thread_id)}>
                     <ExternalLink size={13} />
                     Open
                   </A>
                   <button
-                    class="btn btn-sm btn-danger"
+                    class="btn"
+                    data-variant="danger"
+                    data-size="sm"
                     type="button"
                     disabled={stopping()}
                     onClick={() => props.onStop(session)}

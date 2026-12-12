@@ -978,7 +978,7 @@ try {
   await js(`${openScheduled}.click()`);
   const scheduledTranscript = text => js(`document.querySelector('.transcript')?.textContent.includes(${JSON.stringify(text)})`);
   await until(() => responses.has('scheduled'), 'opening the scheduled conversation reconnects to its stream');
-  await until(() => js('document.querySelector(".chat-thread-badges .badge-warning")?.textContent === "running"'), 'scheduled run shows activity before the first token');
+  await until(() => js('document.querySelector(".chat-thread-badges [data-state=running]")?.textContent === "running"'), 'scheduled run shows activity before the first token');
   const scheduledResponse = responses.get('scheduled');
   scheduledResponse.write(JSON.stringify({ type: 'message', content: 'Scheduled result' }) + '\n');
   await until(() => scheduledTranscript('Scheduled result'), 'scheduled stream renders before execution finishes');
@@ -1006,7 +1006,7 @@ try {
   const githubTranscript = text => js(`document.querySelector('.transcript')?.textContent.includes(${JSON.stringify(text)})`);
   await until(() => responses.has('github-live'), 'opening an active GitHub background thread reconnects to its stream');
   assert.equal(backgroundSnapshots.includes('github-live'), false, 'active background stream uses chat reconnect instead of SSE snapshot');
-  await until(() => js('document.querySelector(".chat-thread-badges .badge-warning")?.textContent === "running"'), 'active background run shows running badge');
+  await until(() => js('document.querySelector(".chat-thread-badges [data-state=running]")?.textContent === "running"'), 'active background run shows running badge');
   const githubResponse = responses.get('github-live');
   githubResponse.write(JSON.stringify({ type: 'message', content: 'Inspecting repo' }) + '\n');
   await until(() => githubTranscript('Inspecting repo'), 'background stream replays buffered output immediately');

@@ -52,7 +52,7 @@ export function RenameChatDialog(props: {
       <Show when={error()}><div class="thread-banner thread-banner-error" role="alert">{error()}</div></Show>
       <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "10px" }}>
         <button class="btn" type="button" onClick={close} disabled={saving()}>Cancel</button>
-        <button class="btn btn-primary" type="submit" disabled={saving() || !title().trim()}>{saving() ? "Saving..." : "Save"}</button>
+        <button class="btn" data-variant="primary" type="submit" disabled={saving() || !title().trim()}>{saving() ? "Saving..." : "Save"}</button>
       </div>
     </form>
   </Dialog>;

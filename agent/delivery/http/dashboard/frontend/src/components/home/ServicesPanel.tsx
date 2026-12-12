@@ -52,7 +52,8 @@ export function ServicesPanel(props: {
         </div>
         <div class="row-wrap panel-header-actions">
           <button
-            class="btn btn-sm"
+            class="btn"
+            data-size="sm"
             type="button"
             disabled={allActionPending() || props.services.length === 0}
             onClick={() => void handleAllAction("start-all")}
@@ -61,7 +62,9 @@ export function ServicesPanel(props: {
             Start all
           </button>
           <button
-            class="btn btn-sm btn-warning"
+            class="btn"
+            data-variant="warning"
+            data-size="sm"
             type="button"
             disabled={allActionPending() || runningCount() === 0}
             onClick={() => setConfirmStopAll(true)}
@@ -93,7 +96,8 @@ export function ServicesPanel(props: {
                     when={service.status === "running"}
                     fallback={
                       <button
-                        class="btn btn-sm"
+                        class="btn"
+                        data-size="sm"
                         type="button"
                         disabled={pendingKey() !== ""}
                         onClick={() => void handleAction(service, "start")}
@@ -109,7 +113,9 @@ export function ServicesPanel(props: {
                     }
                   >
                     <button
-                      class="btn btn-sm btn-warning"
+                      class="btn"
+                      data-variant="warning"
+                      data-size="sm"
                       type="button"
                       disabled={pendingKey() !== ""}
                       onClick={() => void handleAction(service, "stop")}
@@ -135,7 +141,7 @@ export function ServicesPanel(props: {
         title="Stop all services?"
         message={`This will stop ${runningCount()} running service${runningCount() === 1 ? "" : "s"}. Channels and background workers will go offline until started again.`}
         confirmLabel="Stop all"
-        confirmVariant="warning"
+        variant="warning"
         loading={allActionPending()}
         onClose={() => setConfirmStopAll(false)}
         onConfirm={() => void handleAllAction("stop-all")}

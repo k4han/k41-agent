@@ -993,10 +993,10 @@
   isolation: isolate;
 }
 
-.settings-list:has(.form-select--open),
-.settings-table:has(.form-select--open),
-.settings-list:has(.select-control.open),
-.settings-table:has(.select-control.open) {
+.settings-list:has(.form-select:where([data-state=open])),
+.settings-table:has(.form-select:where([data-state=open])),
+.settings-list:has(.select-control[data-state=open]),
+.settings-table:has(.select-control[data-state=open]) {
   overflow: visible;
   z-index: 10;
   position: relative;
@@ -1014,10 +1014,10 @@
     border-color 120ms ease;
 }
 
-.setting-card:has(.form-select--open),
-.setting-row:has(.form-select--open),
-.setting-card:has(.select-control.open),
-.setting-row:has(.select-control.open) {
+.setting-card:has(.form-select:where([data-state=open])),
+.setting-row:has(.form-select:where([data-state=open])),
+.setting-card:has(.select-control[data-state=open]),
+.setting-row:has(.select-control[data-state=open]) {
   overflow: visible;
   z-index: 20;
 }
@@ -1909,7 +1909,7 @@
   white-space: nowrap;
 }
 
-.agent-list-actions .btn-icon {
+.agent-list-actions .btn:where([data-icon-only=true]) {
   width: 32px;
   padding: 0;
 }
@@ -1923,7 +1923,7 @@
     min-height: var(--touch-target);
   }
 
-  .agent-list-actions .btn-icon {
+  .agent-list-actions .btn:where([data-icon-only=true]) {
     width: var(--touch-target);
   }
 }

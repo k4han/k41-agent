@@ -2,7 +2,9 @@ import { ChevronDown } from "lucide-solid";
 import { createEffect, createMemo, createSelector, createSignal, For, JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import { computeFloatingPosition, fixedContainingBlockOrigin, type FloatingPlacement } from "@/lib/floating";
+import { classNames } from "@/lib/utils";
 
 export type SelectControlOption = {
   value: string;
@@ -12,6 +14,7 @@ export type SelectControlOption = {
   title?: string;
   icon?: JSX.Element;
   class?: string;
+  variant?: "default" | "warning";
 };
 
 export function SelectControl(props: {
@@ -22,6 +25,8 @@ export function SelectControl(props: {
   class?: string;
   disabled?: boolean;
   icon?: JSX.Element;
+  size?: ControlSize;
+  iconSize?: number;
   title?: string;
   style?: JSX.CSSProperties | string;
   align?: "left" | "right";
@@ -205,13 +210,18 @@ export function SelectControl(props: {
   return (
     <div
       ref={controlRef}
-      class={`select-control ${open() ? "open" : ""} ${props.class || ""}`}
+      class={classNames("select-control", props.class)}
+      data-state={open() ? "open" : props.disabled ? "disabled" : "closed"}
+      data-size={props.size ?? "md"}
+      data-icon-size={props.iconSize}
       title={props.title}
-      style={props.style}
+      style={iconSizeStyle(props.iconSize, props.style)}
     >
       <button
         ref={triggerRef}
-        class={`select-control-trigger ${props.icon || selectedOption()?.icon ? "select-control-with-icon" : ""} ${selectedOption()?.class || ""}`}
+        class={classNames("select-control-trigger", selectedOption()?.class)}
+        data-variant={selectedOption()?.variant ?? "default"}
+        data-has-icon={props.icon || selectedOption()?.icon ? "true" : undefined}
         data-value={props.value}
         type="button"
         disabled={props.disabled}
@@ -229,21 +239,23 @@ export function SelectControl(props: {
             {selectedOption()?.icon}
           </span>
         </Show>
-        <span class={`select-control-value ${selectedOption()?.shortLabel ? "select-control-value--full" : ""}`}>
+        <span class="select-control-value" data-variant={selectedOption()?.shortLabel ? "full" : undefined}>
           {selectedLabel()}
         </span>
         <Show when={selectedOption()?.shortLabel}>
-          <span class="select-control-value select-control-value--short">
+          <span class="select-control-value" data-variant="short">
             {selectedOption()?.shortLabel}
           </span>
         </Show>
-        <ChevronDown class="select-control-caret" size={14} />
+        <ChevronDown class="select-control-caret" size={props.iconSize ?? 14} />
       </button>
       <Show when={open()}>
         <Portal mount={props.portalMount}>
           <div
             ref={menuRef}
-            class="select-control-menu select-control-menu--portal"
+            class="select-control-menu"
+            data-state="open"
+            data-icon-size={props.iconSize}
             role="listbox"
             aria-label={props.ariaLabel}
             onKeyDown={(event) => {
@@ -276,12 +288,15 @@ export function SelectControl(props: {
               left: `${menuPos().left}px`,
               width: `${menuPos().width}px`,
               "max-height": `${menuPos().maxHeight}px`,
+              "--control-icon-size": props.iconSize === undefined ? undefined : `${props.iconSize}px`,
             }}
           >
             <For each={props.options}>
               {(option) => (
                 <button
-                  class={`select-control-option ${isSelected(option.value) ? "active" : ""} ${option.class || ""}`}
+                  class={classNames("select-control-option", option.class)}
+                  data-variant={option.variant ?? "default"}
+                  data-state={isSelected(option.value) ? "selected" : option.disabled ? "disabled" : "idle"}
                   data-value={option.value}
                   type="button"
                   disabled={option.disabled}

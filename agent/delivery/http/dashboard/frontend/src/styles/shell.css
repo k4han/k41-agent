@@ -868,7 +868,7 @@ body.sidebar-resizing * {
   border-color: var(--border-strong);
 }
 
-.nav-history-filter .select-control.open .select-control-trigger,
+.nav-history-filter .select-control[data-state=open] .select-control-trigger,
 .nav-history-filter .select-control-trigger:focus-visible {
   border-color: var(--muted);
 }

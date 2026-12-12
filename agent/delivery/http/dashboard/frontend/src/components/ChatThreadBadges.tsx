@@ -24,13 +24,13 @@ export function ChatThreadBadges(props: ChatThreadBadgesProps) {
     <Show when={visible()}>
       <span class="chat-thread-badges row-wrap">
         <Show when={props.isBackgroundThread}>
-          <span class="badge badge-info chat-thread-badge">background</span>
+          <span class="badge chat-thread-badge" data-variant="info">background</span>
         </Show>
         <Show when={props.backgroundTask}>
           {(task) => <span class="badge chat-thread-badge">{task().status}</span>}
         </Show>
         <Show when={props.backgroundLive}>
-          <span class="badge badge-info chat-thread-badge">live</span>
+          <span class="badge chat-thread-badge" data-variant="info">live</span>
         </Show>
         <Show when={props.backgroundSession}>
           {(session) => <span class="badge chat-thread-badge">{session().elapsed_display}</span>}
@@ -38,7 +38,7 @@ export function ChatThreadBadges(props: ChatThreadBadgesProps) {
         <Show when={props.activeSession}>
           {(session) => (
             <>
-              <span class="badge badge-warning chat-thread-badge">running</span>
+              <span class="badge chat-thread-badge" data-variant="warning" data-state="running">running</span>
               <span class="badge chat-thread-badge" title="Elapsed time">{session().elapsed_display}</span>
             </>
           )}

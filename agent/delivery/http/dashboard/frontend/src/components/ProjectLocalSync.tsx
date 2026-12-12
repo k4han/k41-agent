@@ -70,10 +70,10 @@ export function ProjectLocalSync(props: {
         <Show when={result().conflicts.length}><p role="alert">Local conflicts:</p>
           <ul><For each={result().conflicts.slice(0, 100)}>{(path) => <li><code>{path}</code></li>}</For></ul>
         </Show>
-        <Show when={!result().applied && !props.onContinue}><button class="btn btn-primary"
+        <Show when={!result().applied && !props.onContinue}><button class="btn" data-variant="primary"
           disabled={props.disabled || busy() || result().conflicts.length > 0}
           onClick={() => void synchronize(true)}>Apply previewed changes</button></Show>
-        <Show when={props.onContinue}><button class="btn btn-primary"
+        <Show when={props.onContinue}><button class="btn" data-variant="primary"
           disabled={props.disabled || busy() || result().conflicts.length > 0}
           onClick={() => void continueLocally()}>Apply and continue locally</button></Show>
       </>}</Show>

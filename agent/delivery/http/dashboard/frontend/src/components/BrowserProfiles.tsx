@@ -115,7 +115,7 @@ export function BrowserProfiles() {
   return <section id="login-profiles" class="panel" aria-label="Browser login profiles" aria-busy={busy()}>
     <div class="panel-header">
       <h2 class="panel-title">Login profiles</h2>
-      <button class="btn btn-secondary btn-sm" type="button" disabled={busy()} onClick={() => void load()}>Reload profiles</button>
+      <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy()} onClick={() => void load()}>Reload profiles</button>
     </div>
     <div class="panel-body stack">
       <Show when={error()}><div class="browser-setup-error" role="alert">{error()}</div></Show>
@@ -140,7 +140,7 @@ export function BrowserProfiles() {
           <input class="input" aria-label="New profile name" maxlength={100} value={newName()} disabled={busy()}
             onInput={(event) => setNewName(event.currentTarget.value)} />
         </label>
-        <button class="btn btn-primary" type="submit" disabled={busy() || !newName().trim()}>Create profile</button>
+        <button class="btn" data-variant="primary" type="submit" disabled={busy() || !newName().trim()}>Create profile</button>
       </form>
       <Show when={loaded() && !loading() && !profiles().length}><p class="empty compact">You have no login profiles.</p></Show>
       <Show when={profiles().length}>
@@ -150,15 +150,15 @@ export function BrowserProfiles() {
               <strong class="browser-profile-name">{profile.name}{profile.is_builtin ? " (built-in)" : ""}</strong>
               <div class="row-wrap">
                 <Show when={!profile.is_builtin}>
-                  <button class="btn btn-secondary btn-sm" type="button" disabled={busy()} aria-label={`Rename ${profile.name}`} onClick={() => {
+                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy()} aria-label={`Rename ${profile.name}`} onClick={() => {
                     setRenamed(profile.name); setRenaming(profile.profile_id); setError("");
                   }}>Rename</button>
                 </Show>
-                <button class="btn btn-secondary btn-sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Reset data for ${profile.name}`}
+                <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Reset data for ${profile.name}`}
                   title={isProfileInUse(profile) ? "Close every browser session using this profile before resetting its data." : undefined}
                   onClick={() => resetData(profile)}>Reset data</button>
                 <Show when={!profile.is_builtin}>
-                  <button class="btn btn-secondary btn-sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Delete ${profile.name}`}
+                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Delete ${profile.name}`}
                     title={isProfileInUse(profile) ? "Close every conversation using this profile before deleting it." : undefined}
                     onClick={() => remove(profile)}>Delete</button>
                 </Show>
@@ -167,7 +167,7 @@ export function BrowserProfiles() {
               <form class="row-wrap" autocomplete="off" onSubmit={(event) => void rename(event, profile)}>
                 <input class="input" aria-label={`New name for ${profile.name}`} maxlength={100} value={renamed()} disabled={saving()}
                   onInput={(event) => setRenamed(event.currentTarget.value)} />
-                <button class="btn btn-primary" type="submit" disabled={saving() || !renamed().trim()}>Save name</button>
+                <button class="btn" data-variant="primary" type="submit" disabled={saving() || !renamed().trim()}>Save name</button>
                 <button class="btn" type="button" disabled={saving()} onClick={() => setRenaming(null)}>Cancel</button>
               </form>
             </Show>
@@ -184,7 +184,7 @@ export function BrowserProfiles() {
           : `Delete ${confirmAction()?.profile.name}? Its saved logins are removed for every project and conversation that uses it.`
       }
       confirmLabel={confirmAction()?.kind === "reset" ? "Reset data" : "Delete"}
-      confirmVariant={confirmAction()?.kind === "reset" ? "warning" : "danger"}
+      variant={confirmAction()?.kind === "reset" ? "warning" : "danger"}
       loading={saving()}
       onClose={() => setConfirmAction(null)}
       onConfirm={() => void performConfirm()}

@@ -178,7 +178,7 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
   };
 
   const refreshButton = () => (
-    <button class="btn btn-sm workspace-git-refresh" type="button" title="Refresh Git status" aria-label="Refresh Git status"
+    <button class="btn workspace-git-refresh" data-size="sm" type="button" title="Refresh Git status" aria-label="Refresh Git status"
       disabled={props.git.loading() || props.git.writing() || props.git.blocked()}
       onClick={() => { props.git.clearError(); void props.git.refresh(); props.onChanged(); }}>
       <RefreshCw size={14} />
@@ -195,7 +195,7 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
               <Match when={props.git.canInit()}>
                 <strong>Start tracking your workspace</strong>
                 <p class="hint">Initialize a Git repository to review and commit changes.</p>
-                <button class="btn btn-sm btn-primary" type="button" disabled={disabled()} onClick={() => void apply({ action: "init" })}>
+                <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={() => void apply({ action: "init" })}>
                   <Plus size={14} /> Initialize Git
                 </button>
               </Match>
@@ -249,32 +249,32 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
           <Show when={!props.git.readOnlyReason()}>
             <div class="workspace-git-toolbar">
               <Show when={current().can_commit} fallback={
-                <button class="btn btn-sm btn-primary" type="button" disabled={disabled()} onClick={openBranch}>
+                <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={openBranch}>
                   <Plus size={14} /> Create branch
                 </button>
               }>
-                <button class="btn btn-sm" classList={{ "btn-primary": canCommit() }} type="button"
+                <button class="btn" data-variant={canCommit() ? "primary" : "default"} data-size="sm" type="button"
                   disabled={disabled() || !canCommit()} title="Commit staged files" onClick={() => openDialog("commit")}>
                   <GitCommitHorizontal size={14} /> Commit
                 </button>
               </Show>
               <Show when={current().remote_names.length} fallback={
                 <>
-                  <button class="btn btn-sm" classList={{ "btn-primary": !canCommit() && current().can_commit }} type="button"
+                  <button class="btn" data-variant={!canCommit() && current().can_commit ? "primary" : "default"} data-size="sm" type="button"
                     disabled={disabled()} onClick={() => openDialog("create_repo")}>
                     <Upload size={14} /> Create GitHub repository
                   </button>
-                  <button class="btn btn-sm" type="button" disabled={disabled()} onClick={() => connectRepository()}>
+                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => connectRepository()}>
                     <Link2 size={14} /> Connect repository
                   </button>
                 </>
               }>
-                <button class="btn btn-sm" type="button" disabled={disabled() || !current().can_fetch}
+                <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_fetch}
                   onClick={() => void apply({ action: "fetch" })}><ArrowDownToLine size={14} /> Fetch</button>
-                <button class="btn btn-sm" type="button" disabled={disabled() || !current().can_pull || !!(current().staged_count || current().unstaged_count)}
+                <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_pull || !!(current().staged_count || current().unstaged_count)}
                   title={current().can_pull ? "Pull with fast-forward only. Requires a clean working tree." : "Pull requires an upstream branch on this remote."}
                   onClick={() => void apply({ action: "pull" })}><ArrowDown size={14} /> Pull</button>
-                <button class="btn btn-sm" classList={{ "btn-primary": current().can_push && !canCommit() && !published() }} type="button"
+                <button class="btn" data-variant={current().can_push && !canCommit() && !published() ? "primary" : "default"} data-size="sm" type="button"
                   disabled={disabled() || !current().can_push} onClick={() => void apply({ action: "push" })}>
                   <ArrowUp size={14} /> Push
                 </button>
@@ -283,23 +283,23 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
             <Show when={current().repository}>
               <div class="workspace-git-links">
                 <Show when={current().pr_mode === "app" && !props.git.receipt()?.number && hasPullRequestBase()}>
-                  <button class="btn btn-sm" type="button" disabled={disabled() || !current().can_push} onClick={openPullRequest}>
+                  <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_push} onClick={openPullRequest}>
                     <GitPullRequest size={14} /> Create pull request
                   </button>
                 </Show>
                 <Show when={current().pr_mode === "browser" && current().can_push && !pullRequestLink()}>
-                  <button class="btn btn-sm" type="button" disabled={disabled()} onClick={() => void props.git.refresh(undefined, true)}>
+                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => void props.git.refresh(undefined, true)}>
                     Check remote
                   </button>
                 </Show>
                 <Show when={pullRequestLink()}>{url => (
-                  <a class="btn btn-sm" href={url()} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />
+                  <a class="btn" data-size="sm" href={url()} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />
                     {props.git.receipt()?.number ? "View pull request #" + props.git.receipt()?.number : "Open on GitHub"}
                   </a>
                 )}</Show>
                 <Show when={current().github_app_available && current().pr_mode === "browser"
                     && current().remote === "origin" && current().remote_names.length === 1}>
-                  <button class="btn btn-sm" type="button" disabled={disabled()} onClick={() => connectRepository(repoWebUrl() + ".git")}>
+                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => connectRepository(repoWebUrl() + ".git")}>
                     Connect GitHub App
                   </button>
                 </Show>
@@ -432,7 +432,7 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
               </button>
             </Show>
             <button type="button" class="btn" disabled={props.git.writing()} onClick={close}>Cancel</button>
-            <button type="submit" class="btn btn-primary" disabled={submitDisabled()}>{caption()}</button>
+            <button type="submit" class="btn" data-variant="primary" disabled={submitDisabled()}>{caption()}</button>
           </div>
         </form>
       </Dialog>

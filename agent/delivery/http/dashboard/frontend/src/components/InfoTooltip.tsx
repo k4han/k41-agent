@@ -12,7 +12,7 @@ export type InfoTooltipProps = {
   children?: JSX.Element;
   label?: string;
   class?: string;
-  size?: number;
+  iconSize?: number;
   icon?: LucideIcon;
 };
 
@@ -122,7 +122,9 @@ export function InfoTooltip(props: InfoTooltipProps) {
       <button
         ref={triggerRef}
         type="button"
-        class={classNames("info-tooltip-trigger", pinned() && "is-pinned", props.class)}
+        class={classNames("info-tooltip-trigger", props.class)}
+        data-icon-size={props.iconSize ?? 14}
+        data-state={pinned() ? "pinned" : open() ? "open" : "closed"}
         aria-label={props.label || "More information"}
         aria-expanded={open()}
         aria-controls={open() ? popoverId : undefined}
@@ -152,7 +154,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
           }
         }}
       >
-        <Dynamic component={props.icon ?? HelpCircle} size={props.size ?? 14} aria-hidden="true" />
+        <Dynamic component={props.icon ?? HelpCircle} size={props.iconSize ?? 14} aria-hidden="true" />
       </button>
       <Show when={open()}>
         <Portal>

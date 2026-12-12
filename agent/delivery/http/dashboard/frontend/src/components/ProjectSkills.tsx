@@ -107,7 +107,7 @@ export function ProjectSkills(props: { projectId: number; compact?: boolean; act
                 <Show when={!props.compact && item.shadowed}><span class="badge">Shadowed</span></Show>
               </div>
               <Show when={props.compact}>
-                <button class="toggle-control" classList={{ active: item.enabled }} type="button" role="switch"
+                <button class="toggle-control" data-state={item.enabled ? "checked" : "unchecked"} type="button" role="switch"
                   aria-checked={item.enabled} aria-label={availabilityLabel} disabled={busy() || invalid}
                   onClick={() => void save(item, item.enabled ? "disabled" : "enabled")}>
                   <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb" /></span>

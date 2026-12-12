@@ -679,7 +679,7 @@ try {
   await until(
     () =>
       js(
-        'document.querySelector(".toast.error")?.textContent.includes("Connection unavailable")',
+        'document.querySelector(".toast[data-variant=danger]")?.textContent.includes("Connection unavailable")',
       ),
     'MCP failure',
   );

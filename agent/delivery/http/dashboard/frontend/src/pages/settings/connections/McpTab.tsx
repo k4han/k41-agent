@@ -178,7 +178,7 @@ export function McpTab() {
   return (
     <div class="stack">
       <div class="row-wrap-end">
-        <button class="btn btn-primary" type="button" onClick={() => setShowCreate(true)}>
+        <button class="btn" data-variant="primary" type="button" onClick={() => setShowCreate(true)}>
           <Plus size={14} />
           Add custom server
         </button>
@@ -222,7 +222,8 @@ export function McpTab() {
                           role="switch"
                           aria-checked={server.enabled}
                           aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
-                          class={`toggle-control ${server.enabled ? "active" : ""}`}
+                          class="toggle-control"
+                          data-state={server.enabled ? "checked" : "unchecked"}
                           onClick={() => void toggleServer(server.name, !server.enabled)}
                           title={server.enabled ? "Disable server" : "Enable server"}
                         >
@@ -230,9 +231,9 @@ export function McpTab() {
                             <div class="toggle-thumb" />
                           </div>
                         </button>
-                        <Show when={server.enabled} fallback={<span class="badge badge-warning">disabled</span>}>
-                          <Show when={!server.error} fallback={<span class="badge badge-danger" title={server.error}>error</span>}>
-                            <span class={server.loaded ? "badge badge-success" : "badge"}>
+                        <Show when={server.enabled} fallback={<span class="badge" data-variant="warning">disabled</span>}>
+                          <Show when={!server.error} fallback={<span class="badge" data-variant="danger" title={server.error}>error</span>}>
+                            <span class="badge" data-variant={server.loaded ? "success" : "default"}>
                               {server.loaded ? "loaded" : "pending"}
                             </span>
                           </Show>
@@ -243,7 +244,8 @@ export function McpTab() {
                     <td>
                       <div class="row-wrap-end">
                         <button
-                          class="btn btn-sm"
+                          class="btn"
+                          data-size="sm"
                           type="button"
                           onClick={() => void reloadServer(server.name)}
                           aria-label={`Reload tools for ${server.name}`}
@@ -252,7 +254,9 @@ export function McpTab() {
                           <RefreshCw size={13} />
                         </button>
                         <button
-                          class="btn btn-sm btn-danger"
+                          class="btn"
+                          data-variant="danger"
+                          data-size="sm"
                           type="button"
                           aria-label={`Delete ${server.name}`}
                           onClick={() => setDeleteTargetName(server.name)}
@@ -306,14 +310,14 @@ export function McpTab() {
                           {server.description}
                         </div>
                         <div class="row-wrap">
-                          <span class={server.verified ? "badge badge-success" : "badge badge-warning"}>
+                          <span class="badge" data-variant={server.verified ? "success" : "warning"}>
                             {server.verified ? "verified" : "unverified"}
                           </span>
                           <span class="badge">{server.version || "latest"}</span>
                         </div>
                         <div class="mcp-popular-card-footer">
                           <span class="hint">{server.auth_summary}</span>
-                          <button class="btn btn-sm" type="button" onClick={() => setInstallTarget(server)}>
+                          <button class="btn" data-size="sm" type="button" onClick={() => setInstallTarget(server)}>
                             Install
                           </button>
                         </div>
@@ -361,7 +365,7 @@ export function McpTab() {
         title="Delete MCP Server"
         message={<p>Are you sure you want to delete MCP server <span class="mono">{deleteTargetName()}</span>?</p>}
         confirmLabel="Delete"
-        confirmVariant="danger"
+        variant="danger"
         onClose={() => setDeleteTargetName(null)}
         onConfirm={() => void confirmDeleteServer()}
       />

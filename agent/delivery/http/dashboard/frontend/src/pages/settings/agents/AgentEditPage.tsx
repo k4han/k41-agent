@@ -383,10 +383,11 @@ export function AgentEditPage(props: { agentName?: string }) {
         <Show when={!readOnly() && payload()}>
           <div class="row-wrap">
             <Show when={isDirty()}>
-              <span class="badge badge-warning">Unsaved changes</span>
+              <span class="badge" data-variant="warning">Unsaved changes</span>
             </Show>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               onClick={saveAgent}
               disabled={saving() || !isDirty()}
@@ -456,7 +457,7 @@ export function AgentEditPage(props: { agentName?: string }) {
         title="Discard unsaved changes?"
         message={<p>You have unsaved changes. Leaving this page will discard them.</p>}
         confirmLabel="Discard"
-        confirmVariant="danger"
+        variant="danger"
         onClose={() => {
           setConfirmDiscardOpen(false);
           pendingRetry = null;

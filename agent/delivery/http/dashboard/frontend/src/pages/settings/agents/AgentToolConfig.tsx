@@ -134,7 +134,8 @@ export function AgentToolConfig(props: Props) {
       </div>
       <Show when={isWebTool()}>
         <button
-          class="btn btn-sm"
+          class="btn"
+          data-size="sm"
           type="button"
           disabled={props.readOnly}
           onClick={() =>
@@ -246,7 +247,10 @@ export function AgentToolConfig(props: Props) {
                         </label>
                       </Show>
                       <button
-                        class="btn btn-sm btn-ghost btn-icon"
+                        class="btn"
+                        data-variant="ghost"
+                        data-size="sm"
+                        data-icon-only="true"
                         type="button"
                         title="Reset override"
                         aria-label={`Reset ${field.label.toLowerCase()} override`}
@@ -279,7 +283,10 @@ export function AgentToolConfig(props: Props) {
                       }}
                     />
                     <button
-                      class="btn btn-sm btn-ghost btn-icon"
+                      class="btn"
+                      data-variant="ghost"
+                      data-size="sm"
+                      data-icon-only="true"
                       type="button"
                       title="Reset model override"
                       aria-label="Reset image model override"
@@ -310,7 +317,9 @@ export function AgentToolConfig(props: Props) {
       </div>
       <Show when={isWebTool()}>
         <button
-          class="btn btn-sm btn-ghost agent-tool-advanced"
+          class="btn agent-tool-advanced"
+          data-variant="ghost"
+          data-size="sm"
           type="button"
           aria-expanded={advancedOpen()}
           disabled={props.readOnly}

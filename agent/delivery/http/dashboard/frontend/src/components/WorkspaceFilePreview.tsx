@@ -32,14 +32,15 @@ export function WorkspaceFilePreview(props: {
         <span>{kind() === "unsupported" ? "File" : kind().toUpperCase()}</span>
         <div class="workspace-preview-actions">
           <Show when={hasSource() && kind() !== "text"}>
-            <button class="btn btn-sm" type="button" aria-pressed={source()} onClick={() => setSource(!source())}>
+            <button class="btn" data-size="sm" type="button" aria-pressed={source()} onClick={() => setSource(!source())}>
               {source() ? "Preview" : "Source"}
             </button>
           </Show>
-          <a class="btn btn-sm" href={props.downloadUrl} download="" title="Download file"><Download size={14} />Download</a>
+          <a class="btn" data-size="sm" href={props.downloadUrl} download="" title="Download file"><Download size={14} />Download</a>
           <Show when={props.onToggleExpand}>
             <button
-              class="btn btn-sm"
+              class="btn"
+              data-size="sm"
               type="button"
               title={props.isExpanded ? "Restore split view" : "Expand file view (hide tree)"}
               aria-label={props.isExpanded ? "Restore split view" : "Expand file view"}

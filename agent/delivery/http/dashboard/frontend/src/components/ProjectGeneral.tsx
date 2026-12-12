@@ -33,7 +33,7 @@ export function ProjectGeneral(props: {
           maxlength={255} required disabled={props.busy} />
       </label>
       <Show when={error()}><div class="project-error" role="alert">{error()}</div></Show>
-      <button class="btn btn-primary" type="submit" disabled={!canSave()}>Save name</button>
+      <button class="btn" data-variant="primary" type="submit" disabled={!canSave()}>Save name</button>
     </form>
   </section>;
 }

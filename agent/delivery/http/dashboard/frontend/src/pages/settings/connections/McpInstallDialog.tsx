@@ -121,7 +121,7 @@ export function McpInstallDialog(props: {
   return (
     <Dialog
       open={props.open}
-      wide
+      size="xl"
       title={props.server ? `Install ${props.server.title}` : "Install MCP server"}
       onClose={props.onClose}
       footer={
@@ -130,7 +130,8 @@ export function McpInstallDialog(props: {
             Cancel
           </button>
           <button
-            class="btn btn-primary"
+            class="btn"
+            data-variant="primary"
             type="button"
             onClick={handleSubmit}
             disabled={submitting() || !props.server?.install_targets.length}
@@ -148,7 +149,7 @@ export function McpInstallDialog(props: {
               <div class="stack" style={{ gap: "6px" }}>
                 <div class="hint">{server().description}</div>
                 <div class="row-wrap">
-                  <span class={server().verified ? "badge badge-success" : "badge badge-warning"}>
+                  <span class="badge" data-variant={server().verified ? "success" : "warning"}>
                     {server().verified ? "verified" : "unverified"}
                   </span>
                   <span class="badge">{server().version || "latest"}</span>

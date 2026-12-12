@@ -179,7 +179,7 @@ export function PromptVariablesPage() {
                     <RefreshCw size={14} />
                     Reload
                   </button>
-                  <button class="btn btn-primary" type="button" onClick={openCreate}>
+                  <button class="btn" data-variant="primary" type="button" onClick={openCreate}>
                     <Plus size={14} />
                     New Variable
                   </button>
@@ -212,7 +212,7 @@ export function PromptVariablesPage() {
                     <td>
                       <CopyButton
                         value={variable.placeholder}
-                        class="btn btn-sm"
+                        size="sm"
                         title="Copy placeholder"
                         ariaLabel="Copy placeholder"
                         successMessage="Placeholder copied."
@@ -239,12 +239,14 @@ export function PromptVariablesPage() {
                             </span>
                           }
                         >
-                          <button class="btn btn-sm" type="button" onClick={() => openEdit(variable)}>
+                          <button class="btn" data-size="sm" type="button" onClick={() => openEdit(variable)}>
                             <Edit3 size={13} />
                             Edit
                           </button>
                           <button
-                            class="btn btn-sm btn-danger"
+                            class="btn"
+                            data-variant="danger"
+                            data-size="sm"
                             type="button"
                             onClick={() => setDeleteTargetName(variable.name)}
                           >
@@ -262,14 +264,14 @@ export function PromptVariablesPage() {
             <Dialog
               open={modalMode() !== null}
               title={modalMode() === "create" ? "New Prompt Variable" : `Edit ${currentName()}`}
-              wide
+              size="xl"
               onClose={closeModal}
               footer={
                 <>
                   <button class="btn" type="button" disabled={saving()} onClick={closeModal}>
                     Close
                   </button>
-                  <button class="btn btn-primary" type="button" disabled={saving()} onClick={saveVariable}>
+                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={saveVariable}>
                     {saving() ? "Saving…" : "Save"}
                   </button>
                 </>
@@ -311,7 +313,7 @@ export function PromptVariablesPage() {
               title="Delete Prompt Variable"
               message={<p>Are you sure you want to delete prompt variable <span class="mono">{deleteTargetName()}</span>?</p>}
               confirmLabel="Delete"
-              confirmVariant="danger"
+              variant="danger"
               onClose={() => setDeleteTargetName(null)}
               onConfirm={() => void confirmDeleteVariable()}
             />

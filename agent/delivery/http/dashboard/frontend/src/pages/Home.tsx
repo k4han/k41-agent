@@ -111,7 +111,7 @@ export function HomePage() {
       title="Home"
       subtitle="Command center for the Kai Agent runtime."
       actions={
-        <A class="btn btn-primary" href="/chat" data-shortcut-action="new-session">
+        <A class="btn" data-variant="primary" href="/chat" data-shortcut-action="new-session">
           <MessageSquarePlus size={14} />
           New chat
         </A>
@@ -121,7 +121,7 @@ export function HomePage() {
         <div class="home-error-banner" role="alert" style={{ "margin-bottom": "16px" }}>
           <AlertCircle size={16} />
           <span>{error()}</span>
-          <button class="btn btn-sm" type="button" onClick={() => void load()}>
+          <button class="btn" data-size="sm" type="button" onClick={() => void load()}>
             Retry
           </button>
         </div>
@@ -136,7 +136,7 @@ export function HomePage() {
               <div class="home-error-banner" role="alert">
                 <AlertCircle size={16} />
                 <span>{error()}</span>
-                <button class="btn btn-sm" type="button" onClick={() => void load()}>
+                <button class="btn" data-size="sm" type="button" onClick={() => void load()}>
                   Retry
                 </button>
               </div>

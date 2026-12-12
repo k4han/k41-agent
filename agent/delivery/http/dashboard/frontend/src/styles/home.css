@@ -559,7 +559,7 @@
     grid-column: 2;
   }
 
-  .onboarding-item .btn-sm {
+  .onboarding-item .btn:where([data-size=sm]) {
     grid-column: 2;
     justify-self: start;
     width: auto;

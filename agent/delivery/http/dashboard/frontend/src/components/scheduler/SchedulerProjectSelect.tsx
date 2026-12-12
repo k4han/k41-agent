@@ -70,7 +70,7 @@ export function SchedulerProjectSelect(props: {
     <p class="hint">Each run starts a separate conversation. No workspace uses a private session folder.</p>
     <Show when={error()}><p class="error-text" role="alert">{error()}</p></Show>
     <Show when={hasMore() || error()}>
-      <button class="btn btn-sm" type="button" disabled={loading()} onClick={() => void load()}>
+      <button class="btn" data-size="sm" type="button" disabled={loading()} onClick={() => void load()}>
         {loading() ? "Loading projects…" : error() ? "Retry loading projects" : "Load more projects"}
       </button>
     </Show>

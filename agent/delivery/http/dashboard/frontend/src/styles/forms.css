@@ -6,7 +6,7 @@
   margin-bottom: 16px;
 }
 
-.form-field--error {
+:is(.form-field, .form-field-inline):where([data-state=error]) {
   --input-border-color: var(--danger);
   --input-focus-border-color: var(--danger);
 }
@@ -120,8 +120,8 @@
   position: relative;
 }
 
-.form-field-error--inline,
-.form-field-helper--inline {
+.form-field-error:where([data-variant=inline]),
+.form-field-helper:where([data-variant=inline]) {
   margin-top: 2px;
 }
 
@@ -186,12 +186,12 @@
   border-radius: 50%;
 }
 
-.form-input-status--valid {
+.form-input-status-icon:where([data-state=valid]) {
   color: var(--success);
   background: color-mix(in srgb, var(--success) 10%, transparent);
 }
 
-.form-input-status--error {
+.form-input-status-icon:where([data-state=error]) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
@@ -225,6 +225,24 @@
   min-width: 0;
 }
 
+.form-input-wrapper .input:where([data-size=sm]) {
+  min-height: 30px;
+  padding-block: 4px;
+}
+
+.form-input-wrapper .input:where([data-size=lg]) {
+  min-height: 42px;
+  padding-block: 10px;
+}
+
+.form-textarea-wrapper .textarea:where([data-size=sm]) {
+  min-height: 72px;
+}
+
+.form-textarea-wrapper .textarea:where([data-size=lg]) {
+  min-height: 128px;
+}
+
 .form-textarea-status {
   position: absolute;
   right: 8px;
@@ -234,8 +252,8 @@
   gap: 4px;
 }
 
-.form-textarea-status--valid,
-.form-textarea-status--error {
+.form-textarea-status-icon:where([data-state=valid]),
+.form-textarea-status-icon:where([data-state=error]) {
   display: grid;
   place-items: center;
   width: 18px;
@@ -243,12 +261,12 @@
   border-radius: 50%;
 }
 
-.form-textarea-status--valid {
+.form-textarea-status-icon:where([data-state=valid]) {
   color: var(--success);
   background: color-mix(in srgb, var(--success) 10%, transparent);
 }
 
-.form-textarea-status--error {
+.form-textarea-status-icon:where([data-state=error]) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
@@ -266,57 +284,20 @@
 }
 
 /* Input Validation States */
-.input--valid {
+.input:where([data-state=valid]) {
   border-color: var(--success) !important;
 }
 
-.input--error {
+.input:where([data-state=error]) {
   border-color: var(--danger) !important;
 }
 
-.textarea--valid {
+.textarea:where([data-state=valid]) {
   border-color: var(--success) !important;
 }
 
-.textarea--error {
+.textarea:where([data-state=error]) {
   border-color: var(--danger) !important;
-}
-
-/* Form Loading States */
-.form-field--loading .form-field-input::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.1),
-    transparent
-  );
-  animation: loading-shimmer 1.5s infinite;
-}
-
-@keyframes loading-shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-/* Form Success States */
-.form-field--success .form-field-input {
-  border-color: var(--success);
-}
-
-/* Form Disabled States */
-.form-field--disabled {
-  opacity: 0.6;
-  pointer-events: none;
 }
 
 /* Form Select Wrapper */
@@ -348,6 +329,16 @@
   transition: all 120ms ease;
 }
 
+.form-select:where([data-size=sm]) {
+  --form-select-trigger-height: 28px;
+  min-height: 30px;
+}
+
+.form-select:where([data-size=lg]) {
+  --form-select-trigger-height: 40px;
+  min-height: 42px;
+}
+
 .form-select:hover {
   border-color: var(--input-focus-border);
 }
@@ -357,20 +348,20 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 8%, transparent);
 }
 
-.form-select--error {
+.form-select:where([data-validation=error]) {
   border-color: var(--danger);
 }
 
-.form-select--error:focus-within {
+.form-select:where([data-validation=error]):focus-within {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
-.form-select--valid {
+.form-select:where([data-validation=valid]) {
   border-color: var(--success);
 }
 
-.form-select--valid:focus-within {
+.form-select:where([data-validation=valid]):focus-within {
   border-color: var(--success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 8%, transparent);
 }
@@ -383,6 +374,7 @@
   gap: 8px;
   width: 100%;
   height: 100%;
+  min-height: var(--form-select-trigger-height, auto);
   padding: 8px 12px;
   border: none;
   border-radius: var(--radius-sm);
@@ -391,6 +383,10 @@
   font-size: 0.8125rem;
   cursor: pointer;
   text-align: left;
+}
+
+.form-select:where([data-size=sm]) .form-select-trigger {
+  padding-block: 4px;
 }
 
 .form-select-trigger:disabled {
@@ -416,16 +412,13 @@
   transition: transform 120ms ease;
 }
 
-.form-select--open .form-select-caret {
+.form-select:where([data-state=open]) .form-select-caret {
   transform: rotate(180deg);
 }
 
 .form-select-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: var(--z-form-select-menu);
+  position: fixed;
+  z-index: var(--z-floating-menu);
   max-height: 240px;
   overflow-y: auto;
   border: 1px solid var(--popover-border);
@@ -433,16 +426,6 @@
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.form-select-menu--portal {
-  position: fixed;
-  left: auto;
-  right: auto;
-  z-index: var(--z-floating-menu);
-  /* top/left/width/max-height set inline via JS */
-  max-height: 240px;
-  overflow-y: auto;
 }
 
 .form-select-search {
@@ -500,17 +483,17 @@
   transition: background-color 120ms ease;
 }
 
-.form-select-option:hover:not(.form-select-option--disabled) {
+.form-select-option:hover:not(:disabled) {
   background: var(--popover-accent);
 }
 
-.form-select-option--active {
+.form-select-option:where([data-state=selected]) {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   font-weight: 620;
 }
 
-.form-select-option--disabled {
+.form-select-option:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -536,8 +519,8 @@
   align-items: center;
 }
 
-.form-select-status--valid,
-.form-select-status--error {
+.form-select-status-icon:where([data-state=valid]),
+.form-select-status-icon:where([data-state=error]) {
   display: grid;
   place-items: center;
   width: 18px;
@@ -545,12 +528,12 @@
   border-radius: 50%;
 }
 
-.form-select-status--valid {
+.form-select-status-icon:where([data-state=valid]) {
   color: var(--success);
   background: color-mix(in srgb, var(--success) 10%, transparent);
 }
 
-.form-select-status--error {
+.form-select-status-icon:where([data-state=error]) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
@@ -568,12 +551,12 @@
 }
 
 /* Multi-select styles */
-.form-select--multi .form-select-trigger {
+.form-select:where([data-variant=multiple]) .form-select-trigger {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 6px 12px;
-  min-height: 36px;
+  min-height: var(--form-select-trigger-height, 36px);
 }
 
 .form-select-multi-values {
@@ -648,12 +631,12 @@
   font-size: 0.6875rem;
 }
 
-.form-validation-summary-count--error {
+.form-validation-summary-count:where([data-variant=danger]) {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 
-.form-validation-summary-count--warning {
+.form-validation-summary-count:where([data-variant=warning]) {
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
 }
@@ -674,22 +657,22 @@
   line-height: 1.4;
 }
 
-.form-validation-message--error {
+.form-validation-message:where([data-variant=danger]) {
   background: color-mix(in srgb, var(--danger) 5%, transparent);
   color: var(--danger);
 }
 
-.form-validation-message--warning {
+.form-validation-message:where([data-variant=warning]) {
   background: color-mix(in srgb, var(--warning) 5%, transparent);
   color: var(--warning);
 }
 
-.form-validation-message--info {
+.form-validation-message:where([data-variant=info]) {
   background: color-mix(in srgb, var(--info) 5%, transparent);
   color: var(--info);
 }
 
-.form-validation-message--success {
+.form-validation-message:where([data-variant=success]) {
   background: color-mix(in srgb, var(--success) 5%, transparent);
   color: var(--success);
 }
@@ -747,11 +730,11 @@
   margin-top: 2px;
 }
 
-.form-field-error-inline--error {
+.form-field-error-inline:where([data-variant=danger]) {
   color: var(--danger);
 }
 
-.form-field-error-inline--warning {
+.form-field-error-inline:where([data-variant=warning]) {
   color: var(--warning);
 }
 
@@ -846,8 +829,7 @@
   transition: opacity 120ms ease;
 }
 
-.form-progress-step--completed,
-.form-progress-step--current {
+.form-progress-step:where([data-state=completed], [data-state=current]) {
   opacity: 1;
 }
 
@@ -864,12 +846,12 @@
   transition: all 120ms ease;
 }
 
-.form-progress-step--completed .form-progress-step-indicator {
+.form-progress-step:where([data-state=completed]) .form-progress-step-indicator {
   background: var(--success);
   color: var(--success-foreground);
 }
 
-.form-progress-step--current .form-progress-step-indicator {
+.form-progress-step:where([data-state=current]) .form-progress-step-indicator {
   background: var(--accent);
   color: var(--accent-foreground);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -882,7 +864,7 @@
   text-align: center;
 }
 
-.form-progress-step--current .form-progress-step-label {
+.form-progress-step:where([data-state=current]) .form-progress-step-label {
   color: var(--fg);
 }
 
@@ -895,11 +877,11 @@
   padding: 16px;
 }
 
-.form-loading--sm {
+.form-loading:where([data-size=sm]) {
   padding: 8px;
 }
 
-.form-loading--lg {
+.form-loading:where([data-size=lg]) {
   padding: 24px;
 }
 
@@ -935,64 +917,93 @@
   cursor: not-allowed;
 }
 
-.form-button--primary {
+.form-button:where([data-variant=default]) {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--border);
+}
+
+.form-button:where([data-variant=default]):hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.form-button:where([data-variant=primary]) {
   background: var(--primary);
   color: var(--primary-foreground);
   border-color: var(--primary);
 }
 
-.form-button--primary:hover:not(:disabled) {
+.form-button:where([data-variant=primary]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary) 88%, transparent);
   border-color: color-mix(in srgb, var(--primary) 88%, transparent);
 }
 
-.form-button--secondary {
+.form-button:where([data-variant=secondary]) {
   background: var(--secondary);
   color: var(--secondary-foreground);
   border-color: var(--border);
 }
 
-.form-button--secondary:hover:not(:disabled) {
+.form-button:where([data-variant=secondary]):hover:not(:disabled) {
   background: var(--surface-3);
   border-color: var(--border-strong);
 }
 
-.form-button--danger {
+.form-button:where([data-variant=danger]) {
   background: var(--danger);
   color: var(--danger-foreground);
   border-color: var(--danger);
 }
 
-.dark .form-button--danger {
+.dark .form-button:where([data-variant=danger]) {
   font-weight: 650;
 }
 
-.form-button--danger:hover:not(:disabled) {
+.form-button:where([data-variant=danger]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 88%, transparent);
   border-color: color-mix(in srgb, var(--danger) 88%, transparent);
 }
 
-.form-button--ghost {
+.form-button:where([data-variant=warning]) {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
+}
+
+.form-button:where([data-variant=warning]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  border-color: var(--warning);
+}
+
+.form-button:where([data-variant=ghost]) {
   background: transparent;
   color: var(--fg);
   border-color: transparent;
 }
 
-.form-button--ghost:hover:not(:disabled) {
+.form-button:where([data-variant=ghost]):hover:not(:disabled) {
   background: var(--surface-2);
 }
 
-.form-button--sm {
+.form-button:where([data-size=sm]) {
   padding: 6px 12px;
   font-size: 0.75rem;
 }
 
-.form-button--lg {
+.form-button:where([data-size=lg]) {
   padding: 10px 20px;
   font-size: var(--font-size-base);
 }
 
-.form-button--loading {
+.form-button:where([data-icon-only=true]) {
+  aspect-ratio: 1;
+  padding-inline: 0;
+}
+
+.form-button:where([data-icon-only=true][data-state=loading]) .form-button-content {
+  display: none;
+}
+
+.form-button:where([data-state=loading]) {
   pointer-events: none;
 }
 
@@ -1017,18 +1028,18 @@
   font-weight: 620;
 }
 
-.form-state--loading {
+.form-state:where([data-state=loading]) {
   background: var(--surface-1);
   color: var(--muted);
 }
 
-.form-state--success {
+.form-state:where([data-state=success]) {
   background: color-mix(in srgb, var(--success) 5%, transparent);
   color: var(--success);
   border: 1px solid color-mix(in srgb, var(--success) 20%, transparent);
 }
 
-.form-state--error {
+.form-state:where([data-state=error]) {
   background: color-mix(in srgb, var(--danger) 5%, transparent);
   color: var(--danger);
   border: 1px solid color-mix(in srgb, var(--danger) 20%, transparent);
@@ -1038,16 +1049,8 @@
   flex-shrink: 0;
 }
 
-.form-state-icon--spinning {
+.form-state[data-state=loading] .form-state-icon {
   animation: spin 1s linear infinite;
-}
-
-.form-state-icon--success {
-  color: var(--success);
-}
-
-.form-state-icon--error {
-  color: var(--danger);
 }
 
 .form-state-text {
@@ -1081,10 +1084,6 @@
 .form-field-loading-content {
   opacity: 1;
   transition: opacity 120ms ease;
-}
-
-.form-field-loading-wrapper.form-field-loading-wrapper--loading .form-field-loading-content {
-  opacity: 0.3;
 }
 
 .form-field-loading-overlay {
@@ -1190,23 +1189,23 @@
   gap: 16px;
 }
 
-.form-grid--auto {
+.form-grid:where([data-columns=auto]) {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
-.form-grid--responsive {
+.form-grid:where([data-columns=responsive]) {
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
 }
 
-.form-grid--2 {
+.form-grid:where([data-columns="2"]) {
   grid-template-columns: repeat(2, 1fr);
 }
 
-.form-grid--3 {
+.form-grid:where([data-columns="3"]) {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.form-grid--4 {
+.form-grid:where([data-columns="4"]) {
   grid-template-columns: repeat(4, 1fr);
 }
 
@@ -1227,7 +1226,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.form-section-header--collapsible {
+.form-section-header:where([data-variant=collapsible]) {
   cursor: pointer;
   user-select: none;
   transition: background-color 120ms ease;
@@ -1236,7 +1235,7 @@
   margin: -8px;
 }
 
-.form-section-header--collapsible:hover {
+.form-section-header:where([data-variant=collapsible]):hover {
   background: var(--surface-2);
 }
 
@@ -1265,7 +1264,7 @@
   transition: transform 120ms ease;
 }
 
-.form-section-collapse-icon--collapsed {
+.form-section-collapse-icon:where([data-state=collapsed]) {
   transform: rotate(-90deg);
 }
 
@@ -1289,7 +1288,7 @@
   gap: 12px;
 }
 
-.form-column--flex {
+.form-column:where([data-variant=flex]) {
   flex: 1;
   min-width: 0;
 }
@@ -1331,19 +1330,19 @@
   margin-top: 8px;
 }
 
-.form-actions--left {
+.form-actions:where([data-align=left]) {
   justify-content: flex-start;
 }
 
-.form-actions--center {
+.form-actions:where([data-align=center]) {
   justify-content: center;
 }
 
-.form-actions--right {
+.form-actions:where([data-align=right]) {
   justify-content: flex-end;
 }
 
-.form-actions--sticky {
+.form-actions:where([data-variant=sticky]) {
   position: sticky;
   bottom: 0;
   background: var(--surface);
@@ -1364,16 +1363,19 @@
   margin-bottom: 20px;
 }
 
-.form-card--default {
+.form-card:where([data-size=md]) {
   padding: 16px;
 }
 
-.form-card--compact {
+.form-card:where([data-size=sm]) {
   padding: 12px;
 }
 
-.form-card--elevated {
+.form-card:where([data-variant=elevated]) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.form-card:where([data-size=lg]) {
   padding: 20px;
 }
 
@@ -1438,7 +1440,7 @@
     min-width: 60px;
   }
 
-  .form-button {
+  .form-button:where(:not([data-icon-only=true])) {
     width: 100%;
   }
 
@@ -1459,7 +1461,7 @@
     flex-direction: column;
   }
 
-  .form-actions--sticky {
+  .form-actions:where([data-variant=sticky]) {
     padding: 12px;
     margin: 0 -12px -12px -12px;
   }
@@ -1468,9 +1470,9 @@
     border-radius: var(--radius-sm);
   }
 
-  .form-card--default,
-  .form-card--compact,
-  .form-card--elevated {
+  .form-card:where([data-size=md]),
+  .form-card:where([data-size=sm]),
+  .form-card:where([data-size=lg]) {
     padding: 12px;
   }
 }

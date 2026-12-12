@@ -487,7 +487,8 @@ export function SandboxesPage() {
                   />
                 </div>
                 <button
-                  class="btn btn-sm"
+                  class="btn"
+                  data-size="sm"
                   type="button"
                   onClick={() => void refresh()}
                   disabled={busy()}
@@ -635,7 +636,7 @@ export function SandboxesPage() {
         open={deleteTarget() !== null && !typedDelete()}
         size="sm"
         icon={<Trash2 size={17} />}
-        iconVariant="danger"
+        variant="danger"
         title="Delete sandbox"
         onClose={cancelDelete}
         footer={
@@ -649,7 +650,8 @@ export function SandboxesPage() {
               Cancel
             </button>
             <button
-              class="btn btn-danger"
+              class="btn"
+              data-variant="danger"
               type="button"
               onClick={() => void performDelete()}
               disabled={deleting()}
@@ -727,7 +729,7 @@ function SandboxRowView(props: {
             </span>
           </Show>
           <Show when={!props.row.on_cloud}>
-            <span class="badge badge-muted" title="Sandbox no longer exists on the cloud provider">
+            <span class="badge" data-variant="muted" title="Sandbox no longer exists on the cloud provider">
               <PowerOff size={10} /> off-cloud
             </span>
           </Show>
@@ -752,7 +754,8 @@ function SandboxRowView(props: {
           <Show when={threadHref()}>
             {(href) => (
               <A
-                class="btn btn-sm sandbox-action"
+                class="btn sandbox-action"
+                data-size="sm"
                 href={href()}
                 title="Open the chat thread that uses this sandbox"
               >
@@ -763,7 +766,8 @@ function SandboxRowView(props: {
           </Show>
           <Show when={machineControls()}>
             <A
-              class="btn btn-sm sandbox-action"
+              class="btn sandbox-action"
+              data-size="sm"
               href={instaboxMachineHref(props.row.sandbox_id)}
               title="Ports, snapshots, desktop and operations"
             >
@@ -773,7 +777,8 @@ function SandboxRowView(props: {
           </Show>
           <Show when={machineControls() && (isPaused() || isStopped())}>
             <button
-              class="btn btn-sm sandbox-action"
+              class="btn sandbox-action"
+              data-size="sm"
               type="button"
               disabled={machineBusy()}
               onClick={() => props.onMachineAction(props.row, isPaused() ? "resume" : "start")}
@@ -784,7 +789,8 @@ function SandboxRowView(props: {
           </Show>
           <Show when={machineControls() && props.row.status === "started"}>
             <button
-              class="btn btn-sm sandbox-action"
+              class="btn sandbox-action"
+              data-size="sm"
               type="button"
               disabled={machineBusy()}
               onClick={() => props.onMachineAction(props.row, "fork")}
@@ -796,7 +802,8 @@ function SandboxRowView(props: {
           </Show>
           <Show when={canStop()}>
             <button
-              class="btn btn-sm sandbox-action"
+              class="btn sandbox-action"
+              data-size="sm"
               type="button"
               disabled={stopBusy()}
               onClick={() => props.onStop(props.row)}
@@ -808,7 +815,8 @@ function SandboxRowView(props: {
           </Show>
           <Show when={canArchive()}>
             <button
-              class="btn btn-sm sandbox-action"
+              class="btn sandbox-action"
+              data-size="sm"
               type="button"
               disabled={archiveBusy()}
               onClick={() => props.onArchive(props.row)}
@@ -819,7 +827,9 @@ function SandboxRowView(props: {
             </button>
           </Show>
           <button
-            class="btn btn-sm btn-danger sandbox-action"
+            class="btn sandbox-action"
+            data-variant="danger"
+            data-size="sm"
             type="button"
             onClick={() => props.onDelete(props.row)}
             title={

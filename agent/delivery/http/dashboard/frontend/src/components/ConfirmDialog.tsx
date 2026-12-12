@@ -1,6 +1,7 @@
 import { JSX, Show } from "solid-js";
-import { Info, Loader2, TriangleAlert } from "lucide-solid";
-import { Dialog, DialogSize } from "@/components/Dialog";
+import { Info, TriangleAlert } from "lucide-solid";
+import { Button } from "@/components/Button";
+import { Dialog, type DialogSize, type DialogVariant } from "@/components/Dialog";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -9,8 +10,9 @@ export interface ConfirmDialogProps {
   description?: string | JSX.Element;
   confirmLabel?: string;
   cancelLabel?: string;
-  confirmVariant?: "danger" | "warning" | "primary";
+  variant?: Extract<DialogVariant, "danger" | "warning" | "primary">;
   size?: DialogSize;
+  iconSize?: number;
   icon?: JSX.Element;
   loading?: boolean;
   onClose: () => void;
@@ -18,21 +20,9 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
-  const variant = () => props.confirmVariant || "danger";
+  const variant = () => props.variant ?? "danger";
   const label = () => props.confirmLabel || "Confirm";
   const cancel = () => props.cancelLabel || "Cancel";
-
-  const defaultIcon = () => {
-    switch (variant()) {
-      case "danger":
-        return <TriangleAlert size={17} />;
-      case "warning":
-        return <TriangleAlert size={17} />;
-      case "primary":
-      default:
-        return <Info size={17} />;
-    }
-  };
 
   return (
     <Dialog
@@ -40,37 +30,25 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
       title={props.title}
       subtitle={props.description}
       size={props.size || "sm"}
-      icon={props.icon || defaultIcon()}
-      iconVariant={variant()}
+      icon={props.icon ?? (variant() === "primary" ? <Info size={17} /> : <TriangleAlert size={17} />)}
+      iconSize={props.iconSize}
+      variant={variant()}
       onClose={props.onClose}
       footer={
         <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "10px", width: "100%" }}>
-          <button
-            class="btn"
-            type="button"
-            disabled={props.loading}
-            onClick={props.onClose}
-          >
+          <Button disabled={props.loading} onClick={props.onClose}>
             {cancel()}
-          </button>
-          <button
-            class={`btn btn-${variant()}`}
-            type="button"
-            disabled={props.loading}
+          </Button>
+          <Button
+            variant={variant()}
+            iconSize={props.iconSize ?? 14}
+            icon={variant() === "danger" ? <TriangleAlert size={14} /> : undefined}
+            loading={props.loading}
+            loadingText="Processing..."
             onClick={props.onConfirm}
           >
-            <Show
-              when={props.loading}
-              fallback={
-                <Show when={variant() === "danger"}>
-                  <TriangleAlert size={14} />
-                </Show>
-              }
-            >
-              <Loader2 size={14} class="spin-icon" />
-            </Show>
-            {props.loading ? "Processing..." : label()}
-          </button>
+            {label()}
+          </Button>
         </div>
       }
     >

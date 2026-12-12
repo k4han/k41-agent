@@ -74,7 +74,7 @@ export function ProjectInstructions(props: {
         </Show>
         <button class="btn" disabled={loading() || saving()} onClick={() => void load()}>Reload instructions</button>
         <Show when={document() && !editing()}>
-          <button class="btn btn-primary" disabled={loading()} onClick={() => { setEditing(true); setSaved(false); }}>
+          <button class="btn" data-variant="primary" disabled={loading()} onClick={() => { setEditing(true); setSaved(false); }}>
             {document()!.exists ? "Edit instructions" : "Create AGENTS.md"}
           </button>
         </Show>
@@ -118,7 +118,7 @@ export function ProjectInstructions(props: {
           value={draft()} disabled={saving() || loading()} onInput={(event) => setDraft(event.currentTarget.value)} />
       </label>
       <div class="row-wrap">
-        <button class="btn btn-primary" disabled={saving() || loading() || !dirty()} onClick={() => void save()}>{saving() ? "Saving..." : "Save instructions"}</button>
+        <button class="btn" data-variant="primary" disabled={saving() || loading() || !dirty()} onClick={() => void save()}>{saving() ? "Saving..." : "Save instructions"}</button>
         <button class="btn" disabled={saving() || loading()} onClick={() => { setDraft(current().content); setEditing(false); setError(""); }}>Cancel editing</button>
       </div>
     </Show>}</Show>

@@ -93,7 +93,7 @@
     background-color 120ms ease;
 }
 
-.setting-card:has(.select-control.open) {
+.setting-card:has(.select-control[data-state=open]) {
   overflow: visible;
 }
 
@@ -196,7 +196,7 @@
   background: transparent;
 }
 
-.toggle-control.active {
+.toggle-control[data-state=checked] {
   color: var(--info);
 }
 
@@ -210,7 +210,7 @@
   transition: background-color 120ms ease;
 }
 
-.toggle-control.active .toggle-track {
+.toggle-control[data-state=checked] .toggle-track {
   background: color-mix(in srgb, var(--info) 72%, var(--surface-3));
 }
 
@@ -226,7 +226,7 @@
   transition: transform 120ms ease;
 }
 
-.toggle-control.active .toggle-thumb {
+.toggle-control[data-state=checked] .toggle-thumb {
   transform: translateX(16px);
 }
 
@@ -252,7 +252,7 @@
   transition: color 120ms ease;
 }
 
-.toggle-control.active .toggle-text {
+.toggle-control[data-state=checked] .toggle-text {
   color: var(--info);
 }
 
@@ -466,76 +466,96 @@
   opacity: 0.55;
 }
 
-.btn.active {
+.btn:where([data-state=active]) {
   border-color: color-mix(in srgb, var(--info) 45%, var(--border));
   background: color-mix(in srgb, var(--info) 10%, var(--surface));
   color: var(--info);
 }
 
-.btn-primary {
+.btn:where([data-variant=primary]) {
   border-color: var(--primary);
   background: var(--primary);
   color: var(--primary-foreground);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn:where([data-variant=primary]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary) 88%, transparent);
 }
 
-.btn-secondary {
+.btn:where([data-variant=secondary]) {
   border-color: var(--border);
   background: var(--secondary);
   color: var(--secondary-foreground);
 }
 
-.btn-secondary:hover:not(:disabled) {
+.btn:where([data-variant=secondary]):hover:not(:disabled) {
   background: var(--surface-3);
   border-color: var(--border-strong);
 }
 
-.btn-ghost {
+.btn:where([data-variant=ghost]) {
   border-color: transparent;
   background: transparent;
   color: var(--fg);
 }
 
-.btn-ghost:hover:not(:disabled) {
+.btn:where([data-variant=ghost]):hover:not(:disabled) {
   background: var(--surface-2);
   border-color: transparent;
 }
 
-.btn-danger {
+.btn:where([data-variant=danger]) {
   border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
   color: var(--danger);
 }
 
-.btn-danger:hover:not(:disabled) {
+.btn:where([data-variant=danger]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 10%, var(--surface));
   border-color: var(--danger);
 }
 
-.btn-warning {
+.btn:where([data-variant=warning]) {
   border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
   color: var(--warning);
 }
 
-.btn-warning:hover:not(:disabled) {
+.btn:where([data-variant=warning]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--warning) 10%, var(--surface));
   border-color: var(--warning);
 }
 
-.btn-icon {
+.btn:where([data-icon-only=true]) {
   width: 34px;
   height: 34px;
   padding: 0;
   flex-shrink: 0;
 }
 
-.btn-sm {
+.btn:where([data-size=sm]) {
   min-height: 28px;
   border-radius: calc(var(--radius) * 0.875);
   padding: 0 8px;
   font-size: 0.75rem;
+}
+
+.btn:where([data-size=lg]) {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: var(--font-size-base);
+}
+
+.btn:where([data-size=lg][data-icon-only=true]) {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+:is(.btn, .copy-button, .form-button, .badge)[data-icon-size] > svg,
+.form-button[data-icon-size] .form-button-content > svg,
+.dialog[data-icon-size] .dialog-header-icon > svg,
+:is(.select-control, .select-control-menu)[data-icon-size] .select-control-icon > svg {
+  width: var(--control-icon-size);
+  height: var(--control-icon-size);
 }
 
 .input,
@@ -573,7 +593,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 7%, transparent);
 }
 
-.btn-primary:focus-visible {
+.btn:where([data-variant=primary]):focus-visible {
   box-shadow: var(--shadow-focus);
 }
 
@@ -585,6 +605,14 @@
   min-height: 36px;
   border-radius: var(--radius-md);
   color: var(--input-foreground);
+}
+
+.select-control:where([data-size=sm]) {
+  min-height: 30px;
+}
+
+.select-control:where([data-size=lg]) {
+  min-height: 42px;
 }
 
 .select-control-trigger {
@@ -612,13 +640,13 @@
   background: var(--input-subtle);
 }
 
-.select-control.open .select-control-trigger,
+.select-control[data-state=open] .select-control-trigger,
 .select-control-trigger:focus-visible {
   border-color: var(--input-focus-border);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 8%, transparent);
 }
 
-.select-control-with-icon {
+.select-control-trigger:where([data-has-icon=true]) {
   padding-left: 34px;
 }
 
@@ -629,7 +657,7 @@
   white-space: nowrap;
 }
 
-.select-control-value--short {
+.select-control-value:where([data-variant=short]) {
   display: none;
 }
 
@@ -670,12 +698,9 @@
 }
 
 .select-control-menu {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  z-index: var(--z-select-menu);
+  position: fixed;
+  z-index: var(--z-floating-menu);
   display: grid;
-  min-width: max(100%, 220px);
   max-height: 260px;
   overflow-y: auto;
   border: 1px solid var(--popover-border);
@@ -684,17 +709,6 @@
   color: var(--popover-foreground);
   box-shadow: var(--shadow);
   padding: 4px;
-}
-
-.select-control-menu--portal {
-  position: fixed;
-  left: auto;
-  right: auto;
-  /* Base rule uses min-width: max(100%, 220px); 100% would resolve
-     against the viewport for a fixed element and stretch the menu
-     full-screen. Inline width from JS already guarantees >= 220px. */
-  min-width: 0;
-  z-index: var(--z-floating-menu);
 }
 
 .chat-agent-picker .select-control-menu {
@@ -724,7 +738,7 @@
 
 .select-control-option:hover,
 .select-control-option:focus-visible,
-.select-control-option.active {
+.select-control-option[data-state=selected] {
   outline: none;
   background: var(--popover-accent);
   color: var(--popover-foreground);
@@ -735,29 +749,11 @@
   opacity: 0.7;
 }
 
-/* Permission Mode: Full access coloring */
-.permission-mode-picker.permission-mode--full-access .select-control-value,
-.permission-mode-picker.permission-mode--full-access .select-control-trigger .select-control-icon,
-.select-control-trigger[data-value="full_access"] .select-control-value,
-.select-control-trigger[data-value="full_access"] .select-control-icon,
-.select-control-trigger.select-control-option--full-access .select-control-value,
-.select-control-trigger.select-control-option--full-access .select-control-icon,
-.select-control-option.select-control-option--full-access,
-.select-control-option[data-value="full_access"] {
-  color: var(--warning);
-}
-
-.select-control-option.select-control-option--full-access .select-control-option-icon,
-.select-control-option[data-value="full_access"] .select-control-option-icon {
-  color: var(--warning);
-}
-
-.select-control-option.select-control-option--full-access:hover,
-.select-control-option.select-control-option--full-access:focus-visible,
-.select-control-option.select-control-option--full-access.active,
-.select-control-option[data-value="full_access"]:hover,
-.select-control-option[data-value="full_access"]:focus-visible,
-.select-control-option[data-value="full_access"].active {
+.select-control-trigger[data-variant=warning] .select-control-value,
+.select-control-trigger[data-variant=warning] .select-control-icon,
+.select-control-option[data-variant=warning],
+.select-control-option[data-variant=warning] .select-control-option-icon,
+.select-control-option[data-variant=warning]:is(:hover, :focus-visible, [data-state=selected]) {
   color: var(--warning);
 }
 
@@ -1005,7 +1001,7 @@
 }
 
 .info-tooltip-trigger:hover,
-.info-tooltip-trigger.is-pinned {
+.info-tooltip-trigger[data-state=pinned] {
   background: var(--surface-3);
   color: var(--fg);
 }
@@ -1110,22 +1106,34 @@
   line-height: 1;
 }
 
-.badge-success {
+.badge:where([data-size=sm]) {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 0.6875rem;
+}
+
+.badge:where([data-size=lg]) {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+}
+
+.badge:where([data-variant=success]) {
   border-color: color-mix(in srgb, var(--success) 35%, var(--border));
   color: var(--success);
 }
 
-.badge-danger {
+.badge:where([data-variant=danger]) {
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
   color: var(--danger);
 }
 
-.badge-warning {
+.badge:where([data-variant=warning]) {
   border-color: color-mix(in srgb, var(--warning) 35%, var(--border));
   color: var(--warning);
 }
 
-.badge-info {
+.badge:where([data-variant=info]) {
   border-color: color-mix(in srgb, var(--info) 35%, var(--border));
   color: var(--info);
 }
@@ -1203,24 +1211,23 @@
   box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-.dialog-sm {
+.dialog:where([data-size=sm]) {
   width: min(100%, 420px);
 }
 
-.dialog-md {
+.dialog:where([data-size=md]) {
   width: min(100%, 600px);
 }
 
-.dialog-lg {
+.dialog:where([data-size=lg]) {
   width: min(100%, 760px);
 }
 
-.dialog-xl,
-.dialog-wide {
+.dialog:where([data-size=xl]) {
   width: min(100%, 980px);
 }
 
-.dialog-full {
+.dialog:where([data-size=full]) {
   width: min(100%, 1240px);
   max-height: min(94vh, 980px);
 }
@@ -1257,22 +1264,22 @@
   margin-top: 1px;
 }
 
-.dialog-header-icon.variant-danger {
+.dialog:where([data-variant=danger]) .dialog-header-icon {
   background: rgba(220, 38, 38, 0.12);
   color: var(--danger);
 }
 
-.dialog-header-icon.variant-warning {
+.dialog:where([data-variant=warning]) .dialog-header-icon {
   background: rgba(245, 158, 11, 0.14);
   color: var(--warning);
 }
 
-.dialog-header-icon.variant-primary {
+.dialog:where([data-variant=primary]) .dialog-header-icon {
   background: rgba(37, 99, 235, 0.12);
   color: var(--info, #2563eb);
 }
 
-.dialog-header-icon.variant-success {
+.dialog:where([data-variant=success]) .dialog-header-icon {
   background: rgba(5, 150, 105, 0.12);
   color: var(--success);
 }
@@ -1438,15 +1445,15 @@
   padding: 10px 12px;
 }
 
-.toast.success {
+.toast[data-variant=success] {
   border-color: color-mix(in srgb, var(--success) 45%, var(--border));
 }
 
-.toast.error {
+.toast[data-variant=danger] {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-.toast.warning {
+.toast[data-variant=warning] {
   border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
 }
 

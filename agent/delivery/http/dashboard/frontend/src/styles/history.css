@@ -212,7 +212,7 @@
 
   .history-bulk-actions .btn,
   .history-pagination .btn,
-  .history-table .btn-sm {
+  .history-table .btn:where([data-size=sm]) {
     min-height: 40px;
   }
 

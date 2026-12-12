@@ -145,7 +145,7 @@
 }
 
 .chat-composer .permission-mode-picker .select-control-trigger:hover,
-.chat-composer .permission-mode-picker .select-control.open .select-control-trigger,
+.chat-composer .permission-mode-picker .select-control[data-state=open] .select-control-trigger,
 .chat-composer .permission-mode-picker .select-control-trigger:focus-visible {
   background: var(--surface-2);
   border: 0;
@@ -158,8 +158,7 @@
   color: var(--muted);
 }
 
-.chat-composer .permission-mode-picker.permission-mode--full-access .select-control-icon,
-.chat-composer .permission-mode-picker .select-control-trigger[data-value="full_access"] .select-control-icon {
+.chat-composer .permission-mode-picker .select-control-trigger[data-variant=warning] .select-control-icon {
   color: var(--warning);
 }
 
@@ -597,11 +596,11 @@
     left: 4px;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--full {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=full]) {
     display: none !important;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--short {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=short]) {
     display: inline-block !important;
     max-width: 42px;
     overflow: hidden;

@@ -704,7 +704,7 @@ try {
   assert.equal(await js('!!document.querySelector(".composer-workspace-popover")'), true, 'nested Escape must preserve project popover');
   await click('.workspace-browse-btn');
   await until(() => js('document.querySelector(".workspace-browser-path-val")?.textContent !== "(none)"'), 'folder browse result');
-  await click('.workspace-browser-actions .btn-primary');
+  await click('.workspace-browser-actions [data-variant=primary]');
   assert.equal(await js('!!document.querySelector(".composer-workspace-popover")'), true, 'choosing a folder must preserve the project popover');
   await escape();
   await send('Use the selected local project');
@@ -724,7 +724,7 @@ try {
   await click('.workspace-backend-control .select-control-trigger');
   assert.equal(await js('document.querySelectorAll(".workspace-selector [role=option]").length'), 2, 'disabled backend must not be selectable');
   const menuBounds = await js(`(() => {
-    const menu = document.querySelector('.workspace-selector .select-control-menu--portal');
+    const menu = document.querySelector('.workspace-selector .select-control-menu[data-state=open]');
     return menu ? menu.getBoundingClientRect().toJSON() : null;
   })()`);
   const triggerBounds = await js(`(() => {
@@ -1176,10 +1176,10 @@ try {
   await until(() => runtimeStatusRequests > beforeStoragePoll, 'idle storage status refresh');
   assert.equal(await js(`document.querySelector('.composer-runtime-picker button[aria-label="Execution backend"]').textContent.includes('Daytona')`), true,
     'storage polling keeps the selected destination backend');
-  await click('.composer-runtime-picker button.btn-primary');
+  await click('.composer-runtime-picker button[data-variant=primary]');
   await until(() => runtimeRequests.length === 1, 'switch API accepted');
   assert.deepEqual(runtimeRequests[0], { thread_id: 'workspace-chat', backend: 'daytona', project_workspace_id: 51, expected_generation: 1 });
-  await until(() => js('document.querySelector(".composer-runtime-picker button.btn-primary")?.disabled'), 'switch progress disables duplicate requests');
+  await until(() => js('document.querySelector(".composer-runtime-picker button[data-variant=primary]")?.disabled'), 'switch progress disables duplicate requests');
   assert.equal(await js('document.querySelector(".chat-prompt-input").disabled'), true, 'workspace switch blocks new messages');
   runtimePayload = { ...runtimePayload, workspace: { ...runtimePayload.workspace, runtime_generation: 2,
     execution: { backend: 'daytona', locator: 'switched-sandbox', label: 'Shared project', metadata: { root: '/workspace' } } },
@@ -1211,7 +1211,7 @@ try {
   await until(() => js('document.querySelector(".workspace-host-mirror")?.textContent.includes("Synchronized")'), 'resolved host status refreshes');
   await chooseBackend('Local');
   switchFailure = true;
-  await click('.composer-runtime-picker button.btn-primary');
+  await click('.composer-runtime-picker button[data-variant=primary]');
   await until(() => js('document.querySelector(".composer-runtime-picker [role=alert]")?.textContent.includes("Another conversation")'), 'busy workspace error shown');
   assert.equal(await js('document.querySelector(".composer-workspace-backend").textContent.includes("Daytona")'), true, 'failed switch retains current backend');
   runtimePayload.sync_policy = 'manual_apply';

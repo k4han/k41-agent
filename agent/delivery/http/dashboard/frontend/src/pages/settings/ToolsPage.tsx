@@ -196,7 +196,7 @@ export function ToolsPage() {
                   title="No tool settings match your search"
                   hint="Try a different term or clear the search."
                   action={
-                    <button class="btn btn-sm" type="button" onClick={() => setSearch("")}>
+                    <button class="btn" data-size="sm" type="button" onClick={() => setSearch("")}>
                       <RotateCcw size={13} /> Clear filters
                     </button>
                   }
@@ -226,7 +226,7 @@ export function ToolsPage() {
                         tooltip={sectionTooltip()}
                         actions={
                           <Show when={group.tool === "web_search" || group.tool === "web_fetch"}>
-                            <button class="btn btn-sm" type="button" onClick={() => createConnection(group.tool)}>
+                            <button class="btn" data-size="sm" type="button" onClick={() => createConnection(group.tool)}>
                               New connection
                             </button>
                           </Show>

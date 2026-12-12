@@ -167,7 +167,7 @@ const CHANNEL_DEFS: ChannelDefinition[] = [
                 <code>{url}</code>
                 <CopyButton
                   value={url}
-                  class="btn btn-sm"
+                  size="sm"
                   showIcon
                   iconSize={13}
                 >
@@ -271,7 +271,7 @@ function telegramWebhookHelper(
         <code>{url}</code>
         <CopyButton
           value={url}
-          class="btn btn-sm"
+          size="sm"
           showIcon
           iconSize={13}
         >
@@ -696,7 +696,8 @@ export function ChannelsPage() {
             actions={
               <div class="row-wrap" style={{ gap: "8px" }}>
                 <button
-                  class="btn btn-sm"
+                  class="btn"
+                  data-size="sm"
                   type="button"
                   onClick={() => navigate("/settings/channels")}
                 >
@@ -704,7 +705,8 @@ export function ChannelsPage() {
                   Back to Channels
                 </button>
                 <button
-                  class="btn btn-sm"
+                  class="btn"
+                  data-size="sm"
                   type="button"
                   disabled={busy()[name()] === "test"}
                   onClick={() => void testChannel(name())}
@@ -713,7 +715,9 @@ export function ChannelsPage() {
                   {busy()[name()] === "test" ? "Testing..." : "Test connection"}
                 </button>
                 <button
-                  class="btn btn-sm btn-primary"
+                  class="btn"
+                  data-variant="primary"
+                  data-size="sm"
                   type="button"
                   disabled={pending().length === 0 || busy()[name()] === "save"}
                   onClick={() => void saveChannel(name())}
@@ -757,7 +761,8 @@ export function ChannelsPage() {
                         <div class="row-wrap channel-config-header-actions">
                           <div class="channel-toggle-cell">
                             <button
-                              class={`toggle-control ${Boolean(draftValueFor(name(), ENABLED_FIELD)) ? "active" : ""}`}
+                              class="toggle-control"
+                              data-state={Boolean(draftValueFor(name(), ENABLED_FIELD)) ? "checked" : "unchecked"}
                               type="button"
                               role="switch"
                               aria-checked={Boolean(draftValueFor(name(), ENABLED_FIELD))}
@@ -785,7 +790,8 @@ export function ChannelsPage() {
                             when={isRunning()}
                             fallback={
                               <button
-                                class="btn btn-sm"
+                                class="btn"
+                                data-size="sm"
                                 type="button"
                                 disabled={busy()[name()] === "start" || !isChannelConfigured(name())}
                                 onClick={() => void startChannel(name())}
@@ -796,7 +802,9 @@ export function ChannelsPage() {
                             }
                           >
                             <button
-                              class="btn btn-sm btn-warning"
+                              class="btn"
+                              data-variant="warning"
+                              data-size="sm"
                               type="button"
                               disabled={busy()[name()] === "stop"}
                               onClick={() => setStopTarget(name())}
@@ -863,7 +871,7 @@ export function ChannelsPage() {
           </p>
         }
         confirmLabel="Stop"
-        confirmVariant="danger"
+        variant="danger"
         loading={busy()[stopTarget() || ""] === "stop"}
         onClose={() => setStopTarget(null)}
         onConfirm={() => {
@@ -889,7 +897,7 @@ export function ChannelsPage() {
           </p>
         }
         confirmLabel="Unpair"
-        confirmVariant="danger"
+        variant="danger"
         onClose={() => setUnpairTarget(null)}
         onConfirm={() => void confirmUnpair()}
       />
@@ -908,7 +916,8 @@ function PairingPanel(props: {
       <div class="panel-header pairing-panel-header">
         <div class="panel-title">Pairing</div>
         <button
-          class="btn btn-primary"
+          class="btn"
+          data-variant="primary"
           type="button"
           disabled={props.creating}
           onClick={props.onCreate}
@@ -938,7 +947,7 @@ function PairingPanel(props: {
               <div class="channel-card-meta-label">Pairing Code</div>
               <div class="pairing-code-value">
                 <span class="chip">{item().code}</span>
-                <button class="btn btn-sm" type="button" onClick={props.onCopy}>
+                <button class="btn" data-size="sm" type="button" onClick={props.onCopy}>
                   <Copy size={13} />
                   Copy
                 </button>
@@ -986,7 +995,9 @@ function PairedIdentitiesTable(props: {
             <td class="mono hint">{formatDate(identity.created_at)}</td>
             <td style={{ "text-align": "right", "padding-right": "16px" }}>
               <button
-                class="btn btn-sm btn-danger channel-unpair-btn"
+                class="btn channel-unpair-btn"
+                data-variant="danger"
+                data-size="sm"
                 type="button"
                 onClick={() => props.onUnpair(identity)}
               >
@@ -1079,7 +1090,8 @@ function ChannelCard(props: {
       <footer class="channel-card-footer">
         <div class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
           <button
-            class={`toggle-control ${props.enabled ? "active" : ""}`}
+            class="toggle-control"
+            data-state={props.enabled ? "checked" : "unchecked"}
             type="button"
             role="switch"
             aria-checked={props.enabled}
@@ -1099,7 +1111,8 @@ function ChannelCard(props: {
             when={isRunning()}
             fallback={
               <button
-                class="btn btn-sm"
+                class="btn"
+                data-size="sm"
                 type="button"
                 disabled={props.busy === "start" || !props.configured}
                 title={
@@ -1118,7 +1131,9 @@ function ChannelCard(props: {
             }
           >
             <button
-              class="btn btn-sm btn-warning"
+              class="btn"
+              data-variant="warning"
+              data-size="sm"
               type="button"
               disabled={props.busy === "stop"}
               onClick={(e) => {
@@ -1131,7 +1146,8 @@ function ChannelCard(props: {
             </button>
           </Show>
           <button
-            class="btn btn-sm"
+            class="btn"
+            data-size="sm"
             type="button"
             disabled={props.busy === "test" || !props.configured}
             onClick={(e) => {
@@ -1148,7 +1164,9 @@ function ChannelCard(props: {
             {props.busy === "test" ? "Testing..." : "Test"}
           </button>
           <button
-            class="btn btn-sm btn-primary"
+            class="btn"
+            data-variant="primary"
+            data-size="sm"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1222,7 +1240,9 @@ function ChannelSectionGroup(props: {
                 dirty={dirty()}
                 actions={entry.suffix === "context_trim_threshold" ? (
                   <button
-                    class="btn btn-ghost btn-sm"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="sm"
                     type="button"
                     title="Reset to default (50,000 tokens)"
                     onClick={() => props.onChange(entry.key, null)}

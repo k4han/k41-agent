@@ -715,7 +715,8 @@ export function ChatComposer(props: ChatComposerProps) {
           />
           <div class="chat-paste-dialog-actions">
             <button
-              class="btn btn-secondary"
+              class="btn"
+              data-variant="secondary"
               type="button"
               onClick={() => {
                 setShowPasteDialog(false);
@@ -725,7 +726,8 @@ export function ChatComposer(props: ChatComposerProps) {
               Cancel
             </button>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               disabled={!customPasteText().trim()}
               onClick={() => {

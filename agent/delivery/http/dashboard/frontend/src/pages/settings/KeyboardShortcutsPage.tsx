@@ -126,7 +126,8 @@ export function KeyboardShortcutsPage() {
                         {(binding) => (
                           <span class="shortcut-assignment">
                             <button
-                              class="btn btn-ghost shortcut-edit"
+                              class="btn shortcut-edit"
+                              data-variant="ghost"
                               type="button"
                               aria-label={`Edit ${SHORTCUT_LABELS[action]}: ${format(binding)}`}
                               aria-haspopup="dialog"
@@ -137,7 +138,9 @@ export function KeyboardShortcutsPage() {
                               <ShortcutKeys binding={binding} primary={shortcuts.primary} />
                             </button>
                             <button
-                              class="btn btn-ghost btn-icon shortcut-remove"
+                              class="btn shortcut-remove"
+                              data-variant="ghost"
+                              data-icon-only="true"
                               type="button"
                               aria-label={`Remove ${SHORTCUT_LABELS[action]}: ${format(binding)}`}
                               title="Remove shortcut"
@@ -152,7 +155,9 @@ export function KeyboardShortcutsPage() {
                     </div>
                     <div class="shortcut-row-actions">
                       <button
-                        class="btn btn-ghost btn-icon"
+                        class="btn"
+                        data-variant="ghost"
+                        data-icon-only="true"
                         type="button"
                         aria-label={`Add shortcut for ${SHORTCUT_LABELS[action]}`}
                         aria-haspopup="dialog"
@@ -164,7 +169,9 @@ export function KeyboardShortcutsPage() {
                       </button>
                       <Show when={settings().overrides[action] !== undefined}>
                         <button
-                          class="btn btn-ghost btn-icon"
+                          class="btn"
+                          data-variant="ghost"
+                          data-icon-only="true"
                           type="button"
                           aria-label={`Reset ${SHORTCUT_LABELS[action]} to default`}
                           title="Reset to default"
@@ -194,7 +201,8 @@ export function KeyboardShortcutsPage() {
           <div class="row-wrap shortcut-editor-actions">
             <button class="btn" type="button" disabled={shortcuts.saving()} onClick={closeEditor}>Cancel</button>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               disabled={!candidate() || candidate() === editor()?.original || Boolean(conflict()) || shortcuts.saving()}
               onClick={() => void saveEdit()}
@@ -230,7 +238,7 @@ export function KeyboardShortcutsPage() {
         title="Reset all shortcuts?"
         message="This removes all custom keyboard shortcut overrides and restores account defaults."
         confirmLabel="Reset all"
-        confirmVariant="warning"
+        variant="warning"
         loading={shortcuts.saving()}
         onClose={() => setConfirmResetAllOpen(false)}
         onConfirm={() => {

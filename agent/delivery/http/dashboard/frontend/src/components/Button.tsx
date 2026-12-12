@@ -1,14 +1,20 @@
-import { createMemo, JSX, Show, splitProps } from "solid-js";
+import { JSX, Show, splitProps } from "solid-js";
 import { Loader2 } from "lucide-solid";
+import { BUTTON_ICON_SIZE, iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "default";
-export type ButtonSize = "sm" | "md" | "lg";
+export type ButtonVariant = "default" | "primary" | "secondary" | "danger" | "warning" | "ghost";
+export type ButtonSize = ControlSize;
 
-export type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & {
-  loading?: boolean;
+export type ButtonAppearanceProps = {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  iconSize?: number;
+  iconOnly?: boolean;
+};
+
+export type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & ButtonAppearanceProps & {
+  loading?: boolean;
   loadingText?: string;
   icon?: JSX.Element;
 };
@@ -19,58 +25,32 @@ export function Button(props: ButtonProps) {
     "disabled",
     "variant",
     "size",
+    "iconSize",
+    "iconOnly",
     "loadingText",
     "icon",
     "children",
     "class",
-    "onClick",
+    "style",
     "type",
   ]);
-
-  const isDisabled = createMemo(() => local.disabled || local.loading);
-  const variantClass = createMemo(() => {
-    switch (local.variant) {
-      case "primary":
-        return "btn-primary";
-      case "danger":
-        return "btn-danger";
-      case "ghost":
-        return "btn-ghost";
-      case "secondary":
-        return "btn-secondary";
-      default:
-        return "";
-    }
-  });
-
-  const sizeClass = createMemo(() => {
-    switch (local.size) {
-      case "sm":
-        return "btn-sm";
-      case "lg":
-        return "btn-lg";
-      default:
-        return "";
-    }
-  });
 
   return (
     <button
       {...others}
       type={local.type || "button"}
-      disabled={isDisabled()}
-      aria-busy={local.loading ? "true" : undefined}
-      class={classNames(
-        "btn",
-        variantClass(),
-        sizeClass(),
-        local.loading && "is-loading",
-        local.class,
-      )}
-      onClick={local.onClick}
+      disabled={local.disabled || local.loading}
+      aria-busy={local.loading ? "true" : others["aria-busy"]}
+      class={classNames("btn", local.class)}
+      data-variant={local.variant ?? "default"}
+      data-size={local.size ?? "md"}
+      data-icon-size={local.iconSize}
+      data-icon-only={local.iconOnly ? "true" : undefined}
+      data-state={local.loading ? "loading" : local.disabled ? "disabled" : "idle"}
+      style={iconSizeStyle(local.iconSize, local.style)}
     >
       <Show when={local.loading} fallback={local.icon}>
-        <Loader2 class="spin-icon" size={local.size === "sm" ? 14 : 16} />
+        <Loader2 class="spin-icon" size={local.iconSize ?? BUTTON_ICON_SIZE[local.size ?? "md"]} />
       </Show>
       <Show when={local.loading && local.loadingText} fallback={local.children}>
         <span>{local.loadingText}</span>

@@ -7,10 +7,11 @@ import {
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import { X } from "lucide-solid";
+import { iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 
-export type DialogSize = "sm" | "md" | "lg" | "xl" | "full";
-export type DialogIconVariant = "danger" | "warning" | "primary" | "success" | "default";
+export type DialogSize = ControlSize | "xl" | "full";
+export type DialogVariant = "default" | "primary" | "danger" | "warning" | "success";
 
 export interface DialogProps {
   open: boolean;
@@ -19,9 +20,9 @@ export interface DialogProps {
   ariaLabel?: string;
   subtitle?: string | JSX.Element;
   icon?: JSX.Element;
-  iconVariant?: DialogIconVariant;
+  variant?: DialogVariant;
   size?: DialogSize;
-  wide?: boolean;
+  iconSize?: number;
   class?: string;
   bodyClass?: string;
   headerClass?: string;
@@ -116,12 +117,6 @@ export function Dialog(props: DialogProps) {
     }
   });
 
-  const resolvedSizeClass = () => {
-    if (props.size) return `dialog-${props.size}`;
-    if (props.wide) return "dialog-xl dialog-wide";
-    return "dialog-md";
-  };
-
   const handleBackdropMouseDown = (event: MouseEvent) => {
     isBackdropTarget = event.target === event.currentTarget;
   };
@@ -143,7 +138,11 @@ export function Dialog(props: DialogProps) {
         >
           <section
             ref={(el) => (dialogRef = el)}
-            class={`dialog ${resolvedSizeClass()} ${props.class || ""}`}
+            class={`dialog ${props.class || ""}`}
+            data-variant={props.variant ?? "default"}
+            data-size={props.size ?? "md"}
+            data-icon-size={props.iconSize}
+            data-state="open"
             role="dialog"
             aria-modal="true"
             aria-label={props.ariaLabel}
@@ -154,7 +153,7 @@ export function Dialog(props: DialogProps) {
             <header class={`dialog-header ${props.headerClass || ""}`}>
               <div class="dialog-header-leading">
                 <Show when={props.icon}>
-                  <div class={`dialog-header-icon ${props.iconVariant ? `variant-${props.iconVariant}` : ""}`}>
+                  <div class="dialog-header-icon" style={iconSizeStyle(props.iconSize)}>
                     {props.icon}
                   </div>
                 </Show>

@@ -163,7 +163,7 @@ export function CopilotConnectionPanel(props: {
           onInput={(event) => setEnterpriseUrl(event.currentTarget.value)} />
       </label>
       <div class="row-wrap">
-        <button class="btn btn-primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with Muse"}</button>
+        <button class="btn" data-variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with Muse"}</button>
         <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={signOut}>Sign out</button></Show>
         <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={refreshModels}>Refresh Muse models</button></Show>
       </div>
@@ -172,7 +172,7 @@ export function CopilotConnectionPanel(props: {
           <p class="hint">Open the link below and enter this code to authorize k41:</p>
           <p><code>{userCode()}</code></p>
           <div class="row-wrap">
-            <a class="btn btn-primary" href={verificationUrl()} target="_blank" rel="noopener noreferrer">Open GitHub device authorization</a>
+            <a class="btn" data-variant="primary" href={verificationUrl()} target="_blank" rel="noopener noreferrer">Open GitHub device authorization</a>
             <button class="btn" type="button" disabled={busy()} onClick={cancelSignIn}>Cancel sign-in</button>
           </div>
         </section>

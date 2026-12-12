@@ -2560,7 +2560,9 @@ export function ChatPage() {
                   <span class="async-task-count">
                     {asyncTasks.count()} background task(s)
                     <button
-                      class="btn btn-sm btn-danger async-task-stop-btn"
+                      class="btn async-task-stop-btn"
+                      data-variant="danger"
+                      data-size="sm"
                       type="button"
                       aria-label="Stop background tasks"
                       onClick={() => void stopChat()}
@@ -2640,7 +2642,7 @@ export function ChatPage() {
               <span>{runtimeRecoverMessage()}</span>
               <div class="thread-banner-actions">
                 <Show when={decisionBackendEnabled()}>
-                  <button class="btn btn-primary" type="button" disabled={workspaceRuntime.busy()}
+                  <button class="btn" data-variant="primary" type="button" disabled={workspaceRuntime.busy()}
                     onClick={() => void workspaceRuntime.confirmRecovery("restore")}>
                     {`Restore on ${decisionBackendLabel()}`}
                   </button>

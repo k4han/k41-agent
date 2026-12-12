@@ -43,7 +43,7 @@ export function PermissionModePicker(props: {
       shortLabel: "Full",
       title: FULL_ACCESS_NOTICE,
       icon: <ShieldAlert size={14} />,
-      class: "select-control-option--full-access",
+      variant: "warning",
     },
   ]);
 
@@ -61,7 +61,7 @@ export function PermissionModePicker(props: {
 
   return (
     <div
-      class={`permission-mode-picker ${isFullAccess() ? "permission-mode--full-access" : ""} ${props.class || ""}`}
+      class={`permission-mode-picker ${props.class || ""}`}
       data-mode={selectedValue() || (props.includeInherit ? "inherit" : "auto")}
       title={selectedTitle()}
       style={{ "min-width": "0", "max-width": "100%" }}

@@ -227,19 +227,19 @@ export function WorkspaceDesktop(props: { backend: string; locator: string; acti
             <Show
               when={controlling()}
               fallback={
-                <button class="btn btn-sm" type="button" disabled={working() || Boolean(otherController())} onClick={() => void takeControl()}
+                <button class="btn" data-size="sm" type="button" disabled={working() || Boolean(otherController())} onClick={() => void takeControl()}
                   title="Pause the agent's desktop tools and control the desktop yourself">
                   <Hand size={13} /> Take control
                 </button>
               }
             >
-              <button class="btn btn-sm btn-primary" type="button" disabled={working()} onClick={() => void releaseControl()}>
+              <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={working()} onClick={() => void releaseControl()}>
                 <MousePointer2 size={13} /> Hand back
               </button>
             </Show>
           </Show>
           <Show when={connection() === "closed" || connection() === "idle"}>
-            <button class="btn btn-sm" type="button" onClick={() => void connect()}>
+            <button class="btn" data-size="sm" type="button" onClick={() => void connect()}>
               <Show when={connection() === "idle"} fallback={<RefreshCw size={13} />}><Power size={13} /></Show>
               {connection() === "idle" ? "Open desktop" : "Reconnect"}
             </button>

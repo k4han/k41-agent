@@ -398,7 +398,8 @@ export function SettingControl(props: {
       }
     >
       <button
-        class={`toggle-control ${booleanValue(props.value) ? "active" : ""}`}
+        class="toggle-control"
+        data-state={booleanValue(props.value) ? "checked" : "unchecked"}
         type="button"
         role="switch"
         aria-checked={booleanValue(props.value)}
@@ -601,7 +602,9 @@ export function SettingRow(props: {
           </div>
           <Show when={props.dirty}>
             <button
-              class="btn btn-ghost btn-sm setting-undo-btn"
+              class="btn setting-undo-btn"
+              data-variant="ghost"
+              data-size="sm"
               type="button"
               title="Undo change"
               aria-label="Undo change"
@@ -670,7 +673,7 @@ export function SettingsConfirmDialog(props: {
       title="Confirm Changes"
       subtitle={`Review and apply ${props.changes.length} pending change${props.changes.length === 1 ? "" : "s"}`}
       icon={<Check size={17} />}
-      iconVariant="primary"
+      variant="primary"
       size="md"
       onClose={props.onClose}
       footer={
@@ -684,7 +687,8 @@ export function SettingsConfirmDialog(props: {
             Cancel
           </button>
           <button
-            class="btn btn-primary"
+            class="btn"
+            data-variant="primary"
             type="button"
             disabled={props.saving}
             onClick={props.onConfirm}
@@ -735,10 +739,10 @@ export function SettingsPendingBar(props: {
           </Show>
         </div>
         <div class="settings-pending-actions">
-          <button class="btn btn-sm" type="button" disabled={props.saving || props.disabled} onClick={props.onDiscard}>
+          <button class="btn" data-size="sm" type="button" disabled={props.saving || props.disabled} onClick={props.onDiscard}>
             Discard
           </button>
-          <button class="btn btn-primary btn-sm" type="button" disabled={props.saving || props.disabled} onClick={props.onSave}>
+          <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={props.saving || props.disabled} onClick={props.onSave}>
             <Check size={14} />
             {props.saving ? "Saving…" : "Save Changes"}
           </button>

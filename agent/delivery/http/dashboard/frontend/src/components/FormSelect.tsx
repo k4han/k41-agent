@@ -2,9 +2,15 @@ import { createEffect, createMemo, createSignal, For, JSX, onCleanup, onMount, S
 import { Portal } from "solid-js/web";
 import { ChevronDown, Check, AlertCircle, Search } from "lucide-solid";
 
+import type { ControlSize } from "@/components/controlAppearance";
 import { computeFloatingPosition } from "@/lib/floating";
 import { classNames } from "@/lib/utils";
 import type { SelectControlOption } from "./SelectControl";
+
+type FormSelectAppearanceProps = {
+  size?: ControlSize;
+  iconSize?: number;
+};
 
 export type FormSelectProps = {
   value: string;
@@ -22,7 +28,7 @@ export type FormSelectProps = {
   id?: string;
   ariaLabel?: string;
   ref?: HTMLDivElement | ((el: HTMLDivElement) => void);
-};
+} & FormSelectAppearanceProps;
 
 export function FormSelect(props: FormSelectProps) {
   const [local, others] = splitProps(props, [
@@ -36,12 +42,15 @@ export function FormSelect(props: FormSelectProps) {
     "helper",
     "label",
     "showValidationStatus",
+    "size",
+    "iconSize",
     "class",
     "name",
     "id",
     "ariaLabel",
     "ref",
   ]);
+  const iconSize = () => local.iconSize ?? 14;
 
   const [open, setOpen] = createSignal(false);
   const [touched, setTouched] = createSignal(false);
@@ -203,12 +212,12 @@ export function FormSelect(props: FormSelectProps) {
       </Show>
 
       <div
-        class={classNames(
-          "form-select",
-          open() && "form-select--open",
-          hasError() && "form-select--error",
-          isValid() && local.showValidationStatus && "form-select--valid",
-        )}
+        class="form-select"
+        data-variant="default"
+        data-size={local.size ?? "md"}
+        data-icon-size={iconSize()}
+        data-state={open() ? "open" : local.disabled ? "disabled" : "closed"}
+        data-validation={hasError() ? "error" : isValid() && local.showValidationStatus ? "valid" : undefined}
         ref={controlRef}
       >
         <button
@@ -227,14 +236,15 @@ export function FormSelect(props: FormSelectProps) {
               <span class="form-select-placeholder">{local.placeholder}</span>
             </Show>
           </span>
-          <ChevronDown class="form-select-caret" size={14} />
+          <ChevronDown class="form-select-caret" size={iconSize()} />
         </button>
 
         <Show when={open()}>
           <Portal>
             <div
               ref={menuRef}
-              class="form-select-menu form-select-menu--portal"
+              class="form-select-menu"
+              data-state="open"
               role="listbox"
               aria-label={local.ariaLabel || local.label}
               style={{
@@ -246,7 +256,7 @@ export function FormSelect(props: FormSelectProps) {
             >
               <Show when={isSearchable()}>
                 <div class="form-select-search">
-                  <Search size={13} class="form-select-search-icon" />
+                  <Search size={local.iconSize ?? 13} class="form-select-search-icon" />
                   <input
                     ref={filterInputRef}
                     class="form-select-search-input"
@@ -266,11 +276,8 @@ export function FormSelect(props: FormSelectProps) {
                 <For each={filteredOptions()}>
                   {(option) => (
                     <button
-                      class={classNames(
-                        "form-select-option",
-                        option.value === local.value && "form-select-option--active",
-                        option.disabled && "form-select-option--disabled",
-                      )}
+                      class="form-select-option"
+                      data-state={option.value === local.value ? "selected" : option.disabled ? "disabled" : "idle"}
                       type="button"
                       disabled={option.disabled}
                       role="option"
@@ -280,7 +287,7 @@ export function FormSelect(props: FormSelectProps) {
                     >
                       <span class="form-select-option-label">{option.label}</span>
                       <Show when={option.value === local.value}>
-                        <Check size={14} class="form-select-option-check" />
+                        <Check size={iconSize()} class="form-select-option-check" />
                       </Show>
                     </button>
                   )}
@@ -293,13 +300,13 @@ export function FormSelect(props: FormSelectProps) {
         <Show when={local.showValidationStatus && touched()}>
           <div class="form-select-status">
             <Show when={hasError()}>
-              <div class="form-select-status--error">
-                <AlertCircle size={14} />
+              <div class="form-select-status-icon" data-state="error">
+                <AlertCircle size={iconSize()} />
               </div>
             </Show>
             <Show when={isValid()}>
-              <div class="form-select-status--valid">
-                <Check size={14} />
+              <div class="form-select-status-icon" data-state="valid">
+                <Check size={iconSize()} />
               </div>
             </Show>
           </div>
@@ -340,7 +347,7 @@ export type FormMultiSelectProps = {
   name?: string;
   id?: string;
   ariaLabel?: string;
-};
+} & FormSelectAppearanceProps;
 
 export function FormMultiSelect(props: FormMultiSelectProps) {
   const [local, others] = splitProps(props, [
@@ -354,11 +361,14 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
     "helper",
     "label",
     "maxSelections",
+    "size",
+    "iconSize",
     "class",
     "name",
     "id",
     "ariaLabel",
   ]);
+  const iconSize = () => local.iconSize ?? 14;
 
   const [open, setOpen] = createSignal(false);
   const [touched, setTouched] = createSignal(false);
@@ -469,11 +479,12 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
 
       <div
         ref={triggerBoxRef}
-        class={classNames(
-          "form-select form-select--multi",
-          open() && "form-select--open",
-          hasError() && "form-select--error",
-        )}
+        class="form-select"
+        data-variant="multiple"
+        data-size={local.size ?? "md"}
+        data-icon-size={iconSize()}
+        data-state={open() ? "open" : local.disabled ? "disabled" : "closed"}
+        data-validation={hasError() ? "error" : undefined}
       >
         <button
           class="form-select-trigger"
@@ -509,14 +520,15 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
               </For>
             </Show>
           </div>
-          <ChevronDown class="form-select-caret" size={14} />
+          <ChevronDown class="form-select-caret" size={iconSize()} />
         </button>
 
         <Show when={open()}>
           <Portal>
           <div
             ref={menuRef}
-            class="form-select-menu form-select-menu--portal"
+            class="form-select-menu"
+            data-state="open"
             role="listbox"
             aria-label={local.ariaLabel || local.label}
             style={{
@@ -532,11 +544,8 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
                 const isDisabled = () => option.disabled || (!isSelected() && !canSelectMore());
                 return (
                   <button
-                    class={classNames(
-                      "form-select-option",
-                      isSelected() && "form-select-option--active",
-                      isDisabled() && "form-select-option--disabled",
-                    )}
+                    class="form-select-option"
+                    data-state={isSelected() ? "selected" : isDisabled() ? "disabled" : "idle"}
                     type="button"
                     disabled={isDisabled()}
                     role="option"
@@ -546,7 +555,7 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
                   >
                     <span class="form-select-option-label">{option.label}</span>
                     <Show when={isSelected()}>
-                      <Check size={14} class="form-select-option-check" />
+                      <Check size={iconSize()} class="form-select-option-check" />
                     </Show>
                   </button>
                 );

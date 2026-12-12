@@ -327,7 +327,7 @@ export function BrowserPanel(props: {
         </div>
         <div class="browser-actions">
           <Show when={status()?.open && status()?.mode === "agent"}>
-            <button class="btn btn-sm" type="button" aria-label="Follow agent" aria-pressed={followAgent()}
+            <button class="btn" data-size="sm" type="button" aria-label="Follow agent" aria-pressed={followAgent()}
               title="Follow the agent's active browser tab" disabled={!connected() || followAgent()}
               onClick={() => connection?.followAgent()}>{followAgent() ? "Following agent" : "Follow agent"}</button>
           </Show>
@@ -336,7 +336,7 @@ export function BrowserPanel(props: {
           </Show>
           <button class="workspace-icon-btn" type="button" title="Reconnect viewer" aria-label="Reconnect viewer" disabled={!status()?.open}
             onClick={() => { setError(""); setAttempt((value) => value + 1); }}><RefreshCw size={15} /></button>
-          <Show when={selection.isMain() || status()?.open}><button class="btn btn-sm" disabled={working() || !selection.threadId() || (props.busy && !status()?.open)}
+          <Show when={selection.isMain() || status()?.open}><button class="btn" data-size="sm" disabled={working() || !selection.threadId() || (props.busy && !status()?.open)}
             onClick={() => void action(() => apiFetch(selectedEndpoint(), { method: status()?.open ? "DELETE" : "POST" }))}>
             <Power size={14} />{status()?.open ? "Close browser" : "Open browser"}
           </button></Show>
@@ -350,10 +350,10 @@ export function BrowserPanel(props: {
           : status()?.handoff_expired ? "The browser session ended before control was returned. Continue to notify the agent, or cancel this task."
           : pending().reason}</p>
         <div class="browser-actions">
-          <button class="btn btn-sm btn-primary" disabled={resumeDisabled()} onClick={() => void resumeHandoff("return")}>
+          <button class="btn" data-variant="primary" data-size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("return")}>
             {pending().expired ? "Continue after timeout" : status()?.handoff_expired ? "Continue after session loss" : "Return control to agent"}
           </button>
-          <button class="btn btn-sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("cancel")}>Cancel browser task</button>
+          <button class="btn" data-size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("cancel")}>Cancel browser task</button>
         </div>
       </div>}</Show>
       <Show when={profilesOpen() && selection.isMain()}><section class="browser-profiles" id="browser-profiles" aria-label="Login profile settings">
@@ -368,7 +368,7 @@ export function BrowserPanel(props: {
           <option value="">Use project or temporary conversation setting</option>
           <For each={profiles()}>{(profile) => <option value={profile.profile_id}>{profile.name}</option>}</For>
         </select></label>
-        <A class="btn btn-sm" href="/settings/browser#login-profiles">Manage login profiles</A>
+        <A class="btn" data-size="sm" href="/settings/browser#login-profiles">Manage login profiles</A>
         </div>
         <p class="browser-profile-hint">Current profile: {profiles().find(profile => profile.profile_id === status()?.profile_id)?.name ?? "Default"}. Close the browser before changing this conversation's choice.</p>
       </section></Show>

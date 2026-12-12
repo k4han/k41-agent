@@ -156,7 +156,7 @@ export function AgentListPage() {
                     {reloading() ? "Reloading..." : "Reload"}
                   </button>
                   <Show when={category() === "chat"}>
-                    <button class="btn btn-primary" type="button" onClick={openCreate}>
+                    <button class="btn" data-variant="primary" type="button" onClick={openCreate}>
                       <Plus size={14} />
                       New Chat Agent
                     </button>
@@ -191,7 +191,7 @@ export function AgentListPage() {
                           >
                             {card.display_name || card.name}
                           </A>
-                          <span class="badge agent-list-source" classList={{ "badge-info": card.overrides_builtin }}>
+                          <span class="badge agent-list-source" data-variant={card.overrides_builtin ? "info" : "default"}>
                             {card.source === "builtin" ? "Built-in" : card.overrides_builtin ? "Cloned" : "Custom"}
                           </span>
                         </div>
@@ -222,7 +222,8 @@ export function AgentListPage() {
                     <td>
                       <div class="agent-list-actions">
                         <button
-                          class="btn btn-sm"
+                          class="btn"
+                          data-size="sm"
                           type="button"
                           aria-label={`${card.editable ? "Edit" : "View"} ${card.display_name || card.name}`}
                           onClick={() => openCard(card.name)}
@@ -234,7 +235,9 @@ export function AgentListPage() {
                         </button>
                         <Show when={card.source === "builtin" && !card.editable}>
                           <button
-                            class="btn btn-sm btn-icon"
+                            class="btn"
+                            data-size="sm"
+                            data-icon-only="true"
                             type="button"
                             aria-label={`Clone ${card.display_name || card.name}`}
                             title="Clone agent to customize"
@@ -248,7 +251,10 @@ export function AgentListPage() {
                         </Show>
                         <Show when={!card.internal && card.source === "user" && card.editable}>
                           <button
-                            class="btn btn-sm btn-icon btn-danger"
+                            class="btn"
+                            data-variant="danger"
+                            data-size="sm"
+                            data-icon-only="true"
                             type="button"
                             aria-label={`Delete ${card.display_name || card.name}`}
                             title={card.overrides_builtin ? "Delete clone and restore built-in agent" : "Delete agent"}
@@ -279,7 +285,7 @@ export function AgentListPage() {
                 </div>
               }
               confirmLabel="Delete"
-              confirmVariant="danger"
+              variant="danger"
               loading={deleting()}
               onClose={() => {
                 if (!deleting()) {

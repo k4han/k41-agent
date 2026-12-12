@@ -20,7 +20,7 @@ export function EmptyState(props: {
   );
 
   return (
-    <div class="empty-state">
+    <div class="empty-state" data-state="empty">
       <Show when={props.icon}>
         <div class="empty-state-icon" aria-hidden="true">{props.icon}</div>
       </Show>
@@ -30,14 +30,16 @@ export function EmptyState(props: {
       </Show>
       <Show when={cta()}>
         {(ctaValue) => (
-          <A class="btn btn-sm empty-state-action" href={ctaValue().href} data-shortcut-action={props.shortcutAction}>
+          <A class="btn empty-state-action" data-size="sm" href={ctaValue().href} data-shortcut-action={props.shortcutAction}>
             {ctaValue().label}
           </A>
         )}
       </Show>
       <Show when={!props.href && props.action && props.onAction}>
         <button
-          class="btn btn-sm btn-primary empty-state-action"
+          class="btn empty-state-action"
+          data-variant="primary"
+          data-size="sm"
           type="button"
           onClick={props.onAction}
           data-shortcut-action={props.shortcutAction}

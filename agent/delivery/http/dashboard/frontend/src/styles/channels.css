@@ -278,7 +278,7 @@
   background: var(--surface);
 }
 
-.channel-section-group:has(.select-control.open) {
+.channel-section-group:has(.select-control[data-state=open]) {
   overflow: visible;
 }
 
@@ -336,7 +336,7 @@
   background: var(--surface);
 }
 
-.channel-drawer-section:has(.select-control.open) {
+.channel-drawer-section:has(.select-control[data-state=open]) {
   overflow: visible;
 }
 

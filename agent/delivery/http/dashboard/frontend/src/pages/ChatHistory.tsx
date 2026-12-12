@@ -320,7 +320,8 @@ export function ChatHistoryListPage() {
                   <span class="muted">{selectedCount()} selected</span>
                   <div class="row-wrap">
                     <button
-                      class="btn btn-sm"
+                      class="btn"
+                      data-size="sm"
                       type="button"
                       disabled={deleting()}
                       onClick={() => setSelectedThreadIds(new Set())}
@@ -328,7 +329,9 @@ export function ChatHistoryListPage() {
                       Clear
                     </button>
                     <button
-                      class="btn btn-sm btn-danger"
+                      class="btn"
+                      data-variant="danger"
+                      data-size="sm"
                       type="button"
                       disabled={deleting()}
                       onClick={requestDeleteSelected}
@@ -457,9 +460,9 @@ export function ChatHistoryListPage() {
                     Page {pagination.pageIndex() + 1} of {pagination.pageCount()} · {pagination.total()} threads
                   </span>
                   <div class="row-wrap">
-                    <button class="btn btn-sm" type="button" disabled={pagination.pageIndex() === 0}
+                    <button class="btn" data-size="sm" type="button" disabled={pagination.pageIndex() === 0}
                       onClick={pagination.previous}>Previous</button>
-                    <button class="btn btn-sm" type="button" disabled={pagination.pageIndex() + 1 >= pagination.pageCount()}
+                    <button class="btn" data-size="sm" type="button" disabled={pagination.pageIndex() + 1 >= pagination.pageCount()}
                       onClick={pagination.next}>Next</button>
                   </div>
                 </nav>
@@ -534,12 +537,14 @@ function ThreadRowActions(props: {
 
   return (
     <div class="thread-row-actions">
-      <A href={chatThreadHref(props.thread.thread_id)} class="btn btn-sm">
+      <A href={chatThreadHref(props.thread.thread_id)} class="btn" data-size="sm">
         Chat
       </A>
       <button
         ref={triggerRef}
-        class="btn btn-sm btn-icon"
+        class="btn"
+        data-size="sm"
+        data-icon-only="true"
         type="button"
         title="More actions"
         aria-label="More actions"

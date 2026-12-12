@@ -32,7 +32,7 @@ export function ToastProvider(props: { children: JSX.Element }) {
       {props.children}
       <div class="toast-region" aria-live="polite">
         <For each={items()}>
-          {(item) => <div class={`toast ${item.type}`}>{item.message}</div>}
+          {(item) => <div class="toast" data-variant={item.type === "error" ? "danger" : item.type}>{item.message}</div>}
         </For>
       </div>
     </ToastContext.Provider>

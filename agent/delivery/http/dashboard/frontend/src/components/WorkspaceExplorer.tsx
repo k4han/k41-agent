@@ -1943,7 +1943,9 @@ export function WorkspaceExplorer(props: {
             </div>
             <div class="workspace-empty-actions">
               <button
-                class="btn btn-sm btn-primary"
+                class="btn"
+                data-variant="primary"
+                data-size="sm"
                 type="button"
                 onClick={() => openTab("files")}
               >
@@ -1951,7 +1953,8 @@ export function WorkspaceExplorer(props: {
                 <span>Files Explorer</span>
               </button>
               <button
-                class="btn btn-sm"
+                class="btn"
+                data-size="sm"
                 type="button"
                 onClick={() => openTab("git")}
               >
@@ -1962,7 +1965,7 @@ export function WorkspaceExplorer(props: {
                 </Show>
               </button>
               <Show when={props.onBrowserResume}>
-                <button class="btn btn-sm" type="button" onClick={openBrowser}><Globe size={14} /><span>Browser</span></button>
+                <button class="btn" data-size="sm" type="button" onClick={openBrowser}><Globe size={14} /><span>Browser</span></button>
               </Show>
             </div>
           </div>
@@ -2028,7 +2031,7 @@ export function WorkspaceExplorer(props: {
                         onChange={event => setSelectedChanges(event.currentTarget.checked ? new Set(changePaths()) : new Set<string>())} />
                       Select all
                     </label>
-                    <button type="button" class="btn btn-sm" disabled={props.git?.disabled() || !selectionReady() || !selectedPaths().length || tooManyPaths()}
+                    <button type="button" class="btn" data-size="sm" disabled={props.git?.disabled() || !selectionReady() || !selectedPaths().length || tooManyPaths()}
                       onClick={() => void stageSelected()}>{selectionLabel()}</button>
                   </div>
                   <Show when={tooManyPaths()}>
@@ -2239,7 +2242,9 @@ export function WorkspaceExplorer(props: {
                       <span>No files in workspace.</span>
                       <div class="workspace-empty-tree-actions">
                         <button
-                          class="btn btn-sm btn-primary"
+                          class="btn"
+                          data-variant="primary"
+                          data-size="sm"
                           type="button"
                           onClick={(event) => requestCreate("file", "", event)}
                         >
@@ -2247,7 +2252,8 @@ export function WorkspaceExplorer(props: {
                           <span>New file</span>
                         </button>
                         <button
-                          class="btn btn-sm"
+                          class="btn"
+                          data-size="sm"
                           type="button"
                           onClick={(event) => requestCreate("directory", "", event)}
                         >
@@ -2366,7 +2372,8 @@ export function WorkspaceExplorer(props: {
               Cancel
             </button>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               onClick={() => void confirmRename()}
               disabled={renaming() || !renameDraft().trim()}
@@ -2402,7 +2409,7 @@ export function WorkspaceExplorer(props: {
         open={deleteTarget() !== null}
         size="sm"
         icon={<Trash2 size={17} />}
-        iconVariant="danger"
+        variant="danger"
         title={deleteTarget()?.kind === "directory" ? "Delete folder" : "Delete file"}
         onClose={() => {
           if (!deleting()) {
@@ -2420,7 +2427,8 @@ export function WorkspaceExplorer(props: {
               Cancel
             </button>
             <button
-              class="btn btn-danger"
+              class="btn"
+              data-variant="danger"
               type="button"
               onClick={() => void confirmDelete()}
               disabled={deleting()}
@@ -2463,7 +2471,8 @@ export function WorkspaceExplorer(props: {
               Cancel
             </button>
             <button
-              class="btn btn-primary"
+              class="btn"
+              data-variant="primary"
               type="button"
               onClick={() => void confirmCreate()}
               disabled={creating() || !createName().trim()}

@@ -484,7 +484,9 @@ export function AppShell(props: {
     const updateTitle = () => projectsVisible() ? undefined : availableUpdateTitle();
     return (
       <button
-        class="btn btn-icon btn-ghost app-shell-sidebar-pin"
+        class="btn app-shell-sidebar-pin"
+        data-variant="ghost"
+        data-icon-only="true"
         type="button"
         onClick={toggleSidebar}
         aria-controls={`${navigationRailId} ${projectsPanelId}`}
@@ -1235,7 +1237,7 @@ export function AppShell(props: {
             <Show when={!isMobileViewport()}>
               {renderSidebarPin()}
             </Show>
-            <A href="/settings" class="btn btn-icon btn-ghost" title="Settings" aria-label="Settings">
+            <A href="/settings" class="btn" data-variant="ghost" data-icon-only="true" title="Settings" aria-label="Settings">
               <Settings size={15} />
             </A>
           </div>

@@ -52,7 +52,9 @@ export function OnboardingChecklist(props: { state: OnboardingState }) {
             </div>
           </div>
           <button
-            class="btn btn-icon btn-sm onboarding-collapse-btn"
+            class="btn onboarding-collapse-btn"
+            data-size="sm"
+            data-icon-only="true"
             type="button"
             title={collapsed() ? "Expand checklist" : "Collapse checklist"}
             aria-label={collapsed() ? "Expand checklist" : "Collapse checklist"}
@@ -121,7 +123,7 @@ function OnboardingItem(props: {
         <div class="onboarding-title">{props.title}</div>
         <div class="onboarding-desc">{props.description}</div>
       </div>
-      <A class="btn btn-sm" href={props.href}>
+      <A class="btn" data-size="sm" href={props.href}>
         {props.done ? "Review" : props.cta}
       </A>
     </li>

@@ -179,11 +179,13 @@ export function RunHistoryPanel(props: {
             ariaLabel="Filter run history by job"
             align="right"
           />
-          <button class="btn btn-secondary btn-sm" type="button" disabled={loading()} onClick={() => void load("refresh")}>
+          <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={loading()} onClick={() => void load("refresh")}>
             <RefreshCw size={13} class={loading() ? "spinner-animate" : ""} /> Refresh
           </button>
           <button
-            class="btn btn-sm btn-danger"
+            class="btn"
+            data-variant="danger"
+            data-size="sm"
             type="button"
             disabled={deleting() || runs().length === 0}
             onClick={() => setConfirmClear(true)}
@@ -237,12 +239,14 @@ export function RunHistoryPanel(props: {
               <td>{run.status === "running" ? <span class="hint">running…</span> : formatDuration(run.duration_ms)}</td>
               <td>
                 <div class="row-wrap">
-                  <button class="btn btn-sm" type="button" onClick={() => setSelected(run)}>
+                  <button class="btn" data-size="sm" type="button" onClick={() => setSelected(run)}>
                     <Eye size={13} /> View
                   </button>
-                  <Show when={activeRun(run)}><button class="btn btn-sm" type="button" onClick={() => void cancelRun(run)}>Cancel task</button></Show>
+                  <Show when={activeRun(run)}><button class="btn" data-size="sm" type="button" onClick={() => void cancelRun(run)}>Cancel task</button></Show>
                   <button
-                    class="btn btn-sm btn-danger"
+                    class="btn"
+                    data-variant="danger"
+                    data-size="sm"
                     type="button"
                     title={activeRun(run) ? "Active executions cannot be deleted" : "Delete run"}
                     aria-label="Delete run"
@@ -259,7 +263,7 @@ export function RunHistoryPanel(props: {
       </DashboardTable>
       <Show when={runs().length < total()}>
         <div class="panel-body row-wrap">
-          <button class="btn btn-sm" type="button" disabled={loading()} onClick={() => void load("more")}>
+          <button class="btn" data-size="sm" type="button" disabled={loading()} onClick={() => void load("more")}>
             Load more ({total() - runs().length} remaining)
           </button>
         </div>
@@ -355,7 +359,7 @@ export function RunHistoryPanel(props: {
           </p>
         }
         confirmLabel="Delete"
-        confirmVariant="danger"
+        variant="danger"
         loading={deleting()}
         onClose={() => { if (!deleting()) setDeleteTarget(null); }}
         onConfirm={() => void deleteRun()}
@@ -372,7 +376,7 @@ export function RunHistoryPanel(props: {
           </p>
         }
         confirmLabel="Clear"
-        confirmVariant="danger"
+        variant="danger"
         loading={deleting()}
         onClose={() => { if (!deleting()) setConfirmClear(false); }}
         onConfirm={() => void clearHistory()}

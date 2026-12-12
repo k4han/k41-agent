@@ -252,7 +252,7 @@ try {
       return false;
     }, 'export dialog');
   };
-  const download = () => js('document.querySelector(".dialog-footer .btn-primary").click()');
+  const download = () => js('document.querySelector(".dialog-footer [data-variant=primary]").click()');
   const exportedFiles = () => fs.readdirSync(downloads).filter(name => /\.(md|txt|json)$/.test(name));
   const exportFile = async (format) => {
     const before = new Set(exportedFiles());
@@ -369,7 +369,7 @@ try {
   historyError = historyUnavailable;
   await download();
   await until(() => js('document.querySelector(".dialog [role=alert]")?.textContent.includes("temporarily unavailable")'), 'show export error');
-  assert.equal(await js('document.querySelector(".dialog-footer .btn-primary").disabled'), false);
+  assert.equal(await js('document.querySelector(".dialog-footer [data-variant=primary]").disabled'), false);
   historyError = undefined;
   const beforeRetry = exportedFiles().length;
   await download();
@@ -380,7 +380,7 @@ try {
   holdHistory = true;
   await download();
   await until(() => !!heldHistory, 'delayed export request');
-  assert.equal(await js('document.querySelector(".dialog-footer .btn-primary").disabled'), true);
+  assert.equal(await js('document.querySelector(".dialog-footer [data-variant=primary]").disabled'), true);
   const beforeCancel = exportedFiles().length;
   await js('document.querySelector(".dialog-close-btn").click()');
   holdHistory = false;

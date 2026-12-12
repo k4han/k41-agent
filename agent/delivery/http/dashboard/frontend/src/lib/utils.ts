@@ -100,30 +100,6 @@ export function uniqueSorted(values: Array<string | null | undefined>): string[]
   return Array.from(new Set(values.filter(Boolean) as string[])).sort();
 }
 
-export const STATUS_CLASSES = {
-  RUNNING: "badge badge-info",
-  SUCCESS: "badge badge-success",
-  DANGER: "badge badge-danger",
-  WARNING: "badge badge-warning",
-  DEFAULT: "badge",
-} as const;
-
-export function statusBadgeClass(status: string): string {
-  if (["running", "in_progress"].includes(status)) {
-    return STATUS_CLASSES.RUNNING;
-  }
-  if (["completed", "success", "valid", "active"].includes(status)) {
-    return STATUS_CLASSES.SUCCESS;
-  }
-  if (["failed", "error", "invalid"].includes(status)) {
-    return STATUS_CLASSES.DANGER;
-  }
-  if (["pending", "starting", "stopping", "paused", "cancelled"].includes(status)) {
-    return STATUS_CLASSES.WARNING;
-  }
-  return STATUS_CLASSES.DEFAULT;
-}
-
 export function truncateText(value: string, maxLength: number): string {
   if (value.length <= maxLength) {
     return value;

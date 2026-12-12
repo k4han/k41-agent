@@ -227,7 +227,7 @@
   background: var(--surface);
 }
 
-.backend-section-group:has(.select-control.open) {
+.backend-section-group:has(.select-control[data-state=open]) {
   overflow: visible;
 }
 
@@ -274,7 +274,7 @@
   background: var(--surface);
 }
 
-.backend-drawer-section:has(.select-control.open) {
+.backend-drawer-section:has(.select-control[data-state=open]) {
   overflow: visible;
 }
 

@@ -143,7 +143,7 @@
   border-radius: var(--radius-sm);
 }
 
-.workspace-backend-control .select-control-trigger.select-control-with-icon {
+.workspace-backend-control .select-control-trigger[data-has-icon=true] {
   padding-left: 32px;
 }
 

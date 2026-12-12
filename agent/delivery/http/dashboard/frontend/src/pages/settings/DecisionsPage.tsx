@@ -132,7 +132,7 @@ export function DecisionsPage() {
                     searchPlaceholder="Search decision settings…"
                     onSearchInput={setSearch}
                     actions={
-                      <A class="btn btn-sm" href="/settings/providers?tab=decision">
+                      <A class="btn" data-size="sm" href="/settings/providers?tab=decision">
                         Decision Providers <ArrowRight size={13} />
                       </A>
                     }
@@ -150,7 +150,7 @@ export function DecisionsPage() {
                     title="No decision settings match your search"
                     hint="Try a different term or clear the search."
                     action={
-                      <button class="btn btn-sm" type="button" onClick={() => setSearch("")}>
+                      <button class="btn" data-size="sm" type="button" onClick={() => setSearch("")}>
                         <RotateCcw size={13} /> Clear search
                       </button>
                     }

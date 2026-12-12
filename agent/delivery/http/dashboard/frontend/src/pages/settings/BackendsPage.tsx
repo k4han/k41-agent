@@ -460,7 +460,8 @@ export function BackendsPage() {
             actions={
               <div class="row-wrap" style={{ gap: "8px" }}>
                 <button
-                  class="btn btn-sm"
+                  class="btn"
+                  data-size="sm"
                   type="button"
                   onClick={() => navigate("/settings/providers?tab=workspace")}
                 >
@@ -468,7 +469,9 @@ export function BackendsPage() {
                   Back to Environments
                 </button>
                 <button
-                  class="btn btn-sm btn-primary"
+                  class="btn"
+                  data-variant="primary"
+                  data-size="sm"
                   type="button"
                   disabled={pending().length === 0 || busy()[name()] === "save"}
                   onClick={() => void saveBackend(name())}
@@ -522,7 +525,8 @@ export function BackendsPage() {
                           >
                             <div class="backend-toggle-cell">
                               <button
-                                class={`toggle-control ${isEnabled(def()!) ? "active" : ""}`}
+                                class="toggle-control"
+                                data-state={isEnabled(def()!) ? "checked" : "unchecked"}
                                 type="button"
                                 role="switch"
                                 aria-checked={isEnabled(def()!)}
@@ -636,7 +640,8 @@ function BackendCard(props: {
         <Show when={props.backend.toggleable}>
           <div class="backend-toggle-cell" onClick={(e) => e.stopPropagation()}>
             <button
-              class={`toggle-control ${props.status === "enabled" ? "active" : ""}`}
+              class="toggle-control"
+              data-state={props.status === "enabled" ? "checked" : "unchecked"}
               type="button"
               role="switch"
               aria-checked={props.status === "enabled"}
@@ -654,7 +659,9 @@ function BackendCard(props: {
 
         <div class="backend-card-actions">
           <button
-            class="btn btn-sm btn-primary"
+            class="btn"
+            data-variant="primary"
+            data-size="sm"
             type="button"
             onClick={(e) => {
               e.stopPropagation();

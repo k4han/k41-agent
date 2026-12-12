@@ -734,7 +734,7 @@ export function TranscriptMessageView(props: {
                   <InfoTooltip
                     class="message-action-btn"
                     icon={Info}
-                    size={15}
+                    iconSize={15}
                     label={`Response model: ${name()}`}
                     text={name()}
                   />
@@ -950,7 +950,8 @@ export function PlanReviewView(props: {
               ariaLabel="Target agent"
             />
             <button
-              class="btn btn-primary plan-review-approve-btn"
+              class="btn plan-review-approve-btn"
+              data-variant="primary"
               type="button"
               onClick={approve}
               disabled={!canAct() || !targetAgent().trim()}
@@ -1652,7 +1653,9 @@ function HtmlPreviewBlock(props: {
                 isDialog={true}
               />
               <button
-                class="btn btn-icon btn-sm"
+                class="btn"
+                data-size="sm"
+                data-icon-only="true"
                 type="button"
                 onClick={() => setExpanded(false)}
                 title="Close"

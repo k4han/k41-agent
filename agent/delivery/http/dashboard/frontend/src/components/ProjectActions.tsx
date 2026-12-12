@@ -69,7 +69,7 @@ export function ProjectActions(props: {
   });
 
   return <>
-    <button ref={trigger} class="btn btn-icon project-actions-trigger" type="button"
+    <button ref={trigger} class="btn project-actions-trigger" data-icon-only="true" type="button"
       aria-label={`Manage ${props.project.label}`} title={`Manage ${props.project.label}`}
       aria-haspopup="menu" aria-expanded={open()} disabled={busy()}
       aria-controls={open() ? menuId : undefined}
@@ -115,7 +115,7 @@ export function ProjectActions(props: {
       <form class="project-form" onSubmit={(event) => { event.preventDefault(); if (name().trim() && !busy()) void run({ label: name().trim() }); }}>
         <label class="field">Project name<input class="input" value={name()} maxLength={255} required
           disabled={busy()} onInput={(event) => setName(event.currentTarget.value)} /></label>
-        <button class="btn btn-primary" type="submit" disabled={busy() || !name().trim()}>{busy() ? "Saving..." : "Save"}</button>
+        <button class="btn" data-variant="primary" type="submit" disabled={busy() || !name().trim()}>{busy() ? "Saving..." : "Save"}</button>
       </form>
     </Dialog>
     <ConfirmDialog open={removing()} title="Remove project?" confirmLabel="Remove project" loading={busy()}

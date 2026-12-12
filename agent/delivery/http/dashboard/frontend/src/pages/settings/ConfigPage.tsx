@@ -123,7 +123,9 @@ export function ConfigPage() {
                 <div class="row-wrap">
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="btn"
+                    data-variant="secondary"
+                    data-size="sm"
                     onClick={() => void checkForUpdates(true)}
                     disabled={versionLoading()}
                   >
@@ -132,7 +134,9 @@ export function ConfigPage() {
                   </button>
                   <button
                     type="button"
-                    class={`btn btn-sm ${versionInfo()?.has_update ? "btn-primary" : "btn-secondary"}`}
+                    class="btn"
+                    data-variant={versionInfo()?.has_update ? "primary" : "secondary"}
+                    data-size="sm"
                     onClick={openUpdateDialog}
                   >
                     <Sparkles size={13} />
@@ -204,7 +208,9 @@ export function ConfigPage() {
                 actions={
                   <button
                     type="button"
-                    class={`btn btn-sm ${showKeys() ? "btn-secondary" : "btn-ghost"} settings-toolbar-action-btn`}
+                    class="btn settings-toolbar-action-btn"
+                    data-variant={showKeys() ? "secondary" : "ghost"}
+                    data-size="sm"
                     onClick={() => setShowKeys(!showKeys())}
                     title={showKeys() ? "Hide technical keys" : "Show technical keys"}
                   >
@@ -243,7 +249,7 @@ export function ConfigPage() {
                   title="No settings match your search"
                   hint="Try a different term or clear the search."
                   action={
-                    <button class="btn btn-sm" type="button" onClick={() => { setSearch(""); setSelectedCategory("all"); }}>
+                    <button class="btn" data-size="sm" type="button" onClick={() => { setSearch(""); setSelectedCategory("all"); }}>
                       <RotateCcw size={13} /> Clear filters
                     </button>
                   }

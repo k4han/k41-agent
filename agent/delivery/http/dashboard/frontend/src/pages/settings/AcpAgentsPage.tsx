@@ -164,7 +164,7 @@ export function AcpAgentsPage() {
                 title="No ACP agents available"
                 hint="No external ACP agent CLIs are configured for this installation."
                 action={
-                  <button class="btn btn-secondary btn-sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
+                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
                     <RefreshCw size={13} class={refreshing() ? "spin" : ""} /> Refresh
                   </button>
                 }
@@ -229,7 +229,7 @@ function AcpAgentPanel(props: {
         <div class="panel-title">
           <Bot size={17} /> {props.agent.display_name}
         </div>
-        <button class="btn btn-secondary btn-sm" type="button" disabled={disabled()} onClick={() => void props.onRefresh()}>
+        <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={disabled()} onClick={() => void props.onRefresh()}>
           <RefreshCw size={13} class={props.refreshing ? "spinner-animate" : ""} /> Refresh
         </button>
       </div>
@@ -256,17 +256,17 @@ function AcpAgentPanel(props: {
         <Show when={props.agent.executable_path}><p class="hint">Executable: <code>{props.agent.executable_path}</code></p></Show>
         <div class="row-wrap">
           <Show when={props.agent.actions.install}>
-            <button class="btn btn-primary btn-sm" type="button" disabled={disabled()} onClick={() => props.onManage("install")}>
+            <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("install")}>
               <Download size={14} /> Download and install
             </button>
           </Show>
           <Show when={props.agent.actions.update}>
-            <button class="btn btn-secondary btn-sm" type="button" disabled={disabled()} onClick={() => props.onManage("update")}>
+            <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("update")}>
               <Download size={14} /> Update
             </button>
           </Show>
           <Show when={props.agent.actions.uninstall}>
-            <button class="btn btn-danger btn-sm" type="button" disabled={disabled()} onClick={() => props.onManage("uninstall")}>
+            <button class="btn" data-variant="danger" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("uninstall")}>
               <Trash2 size={14} /> Uninstall
             </button>
           </Show>

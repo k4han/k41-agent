@@ -69,8 +69,8 @@ export function ChangePasswordPage() {
               <input id="confirm-password" class="input" type="password" autocomplete="new-password" required minLength={8}
                 value={confirmation()} onInput={(event) => setConfirmation(event.currentTarget.value)} />
             </div>
-            {error() ? <div class="badge badge-danger" role="alert">{error()}</div> : null}
-            <button class="btn btn-primary" type="submit" disabled={loading()}>
+            {error() ? <div class="badge" data-variant="danger" role="alert">{error()}</div> : null}
+            <button class="btn" data-variant="primary" type="submit" disabled={loading()}>
               <KeyRound size={14} />
               {loading() ? "Saving..." : "Save new password"}
             </button>

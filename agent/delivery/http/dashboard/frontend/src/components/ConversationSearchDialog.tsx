@@ -104,7 +104,7 @@ function ConversationSearch(props: { onSelect: () => void }) {
           {(error) => (
             <div class="stack">
               <p role="alert">{error()}</p>
-              <button class="btn btn-sm" type="button" onClick={() => void history.load()}>Retry</button>
+              <button class="btn" data-size="sm" type="button" onClick={() => void history.load()}>Retry</button>
             </div>
           )}
         </Match>

@@ -91,10 +91,10 @@ export function WorkspaceRunEvidence(props: { evidence: Evidence; threadId: stri
             </div>
           </div>
           <div class="workspace-run-actions">
-            <button type="button" class="btn btn-ghost btn-sm" disabled title="Undo is unavailable for workspace results">
+            <button type="button" class="btn" data-variant="ghost" data-size="sm" disabled title="Undo is unavailable for workspace results">
               Undo <Undo2 size={14} aria-hidden="true" />
             </button>
-            <button type="button" class="btn btn-sm" onClick={(event) => {
+            <button type="button" class="btn" data-size="sm" onClick={(event) => {
               pauseTranscriptFollowing(event.currentTarget);
               setSelectedPath(files()[0].path);
             }}>

@@ -30,7 +30,7 @@ export function FormField(props: FormFieldProps) {
   const hasHelper = createMemo(() => Boolean(local.helper));
 
   return (
-    <div class={classNames("form-field", local.class, hasError() && "form-field--error")}>
+    <div class={classNames("form-field", local.class)} data-state={hasError() ? "error" : "idle"}>
       <Show when={local.label}>
         <label class={classNames("form-field-label", local.labelClass)} for={local.id}>
           {local.label}
@@ -106,7 +106,7 @@ export function FormFieldInline(props: FormFieldInlineProps) {
   const hasHelper = createMemo(() => Boolean(local.helper));
 
   return (
-    <div class={classNames("form-field-inline", local.class, hasError() && "form-field--error")}>
+    <div class={classNames("form-field-inline", local.class)} data-state={hasError() ? "error" : "idle"}>
       <label class="form-field-inline-label" for={local.id}>
         {local.label}
         <Show when={local.required}>
@@ -118,13 +118,13 @@ export function FormFieldInline(props: FormFieldInlineProps) {
       <div class="form-field-inline-content">
         <div class="form-field-inline-input">{local.children}</div>
         <Show when={hasError()}>
-          <div class="form-field-error form-field-error--inline" role="alert">
+          <div class="form-field-error" data-variant="inline" role="alert">
             <CircleAlert size={12} />
             <span>{local.error}</span>
           </div>
         </Show>
         <Show when={hasHelper() && !hasError()}>
-          <div class="form-field-helper form-field-helper--inline">
+          <div class="form-field-helper" data-variant="inline">
             <HelpCircle size={12} />
             <span>{local.helper}</span>
           </div>

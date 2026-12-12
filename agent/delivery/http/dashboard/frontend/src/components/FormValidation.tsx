@@ -13,6 +13,7 @@ export type FormValidationProps = {
   messages: ValidationMessage[];
   class?: string;
   showSummary?: boolean;
+  iconSize?: number;
   onDismiss?: (index: number) => void;
 };
 
@@ -26,47 +27,33 @@ export function FormValidation(props: FormValidationProps) {
   );
 
   const getIcon = (type: ValidationMessage["type"]) => {
+    const size = props.iconSize ?? 14;
     switch (type) {
       case "error":
-        return <CircleAlert size={14} />;
+        return <CircleAlert size={size} />;
       case "warning":
-        return <TriangleAlert size={14} />;
+        return <TriangleAlert size={size} />;
       case "info":
-        return <Info size={14} />;
+        return <Info size={size} />;
       case "success":
-        return <CheckCircle size={14} />;
+        return <CheckCircle size={size} />;
       default:
         return null;
     }
   };
 
-  const getTypeClass = (type: ValidationMessage["type"]) => {
-    switch (type) {
-      case "error":
-        return "form-validation-message--error";
-      case "warning":
-        return "form-validation-message--warning";
-      case "info":
-        return "form-validation-message--info";
-      case "success":
-        return "form-validation-message--success";
-      default:
-        return "";
-    }
-  };
-
   return (
     <Show when={hasMessages()}>
-      <div class={classNames("form-validation", props.class)}>
+      <div class={classNames("form-validation", props.class)} data-icon-size={props.iconSize ?? 14}>
         <Show when={props.showSummary}>
           <div class="form-validation-summary">
             <Show when={errorCount() > 0}>
-              <span class="form-validation-summary-count form-validation-summary-count--error">
+              <span class="form-validation-summary-count" data-variant="danger">
                 {errorCount()} error{errorCount() !== 1 ? "s" : ""}
               </span>
             </Show>
             <Show when={warningCount() > 0}>
-              <span class="form-validation-summary-count form-validation-summary-count--warning">
+              <span class="form-validation-summary-count" data-variant="warning">
                 {warningCount()} warning{warningCount() !== 1 ? "s" : ""}
               </span>
             </Show>
@@ -76,7 +63,7 @@ export function FormValidation(props: FormValidationProps) {
         <div class="form-validation-messages">
           <For each={props.messages}>
             {(message, index) => (
-              <div class={classNames("form-validation-message", getTypeClass(message.type))}>
+              <div class="form-validation-message" data-variant={message.type === "error" ? "danger" : message.type}>
                 <div class="form-validation-message-icon">
                   {getIcon(message.type)}
                 </div>
@@ -108,23 +95,23 @@ export function FormValidation(props: FormValidationProps) {
 export type FormFieldErrorProps = {
   error?: string;
   warning?: string;
+  iconSize?: number;
   class?: string;
 };
 
 export function FormFieldError(props: FormFieldErrorProps) {
   return (
     <Show when={props.error || props.warning}>
-      <div class={classNames(
-        "form-field-error-inline",
-        props.error && "form-field-error-inline--error",
-        props.warning && "form-field-error-inline--warning",
-        props.class
-      )}>
+      <div
+        class={classNames("form-field-error-inline", props.class)}
+        data-variant={props.error ? "danger" : "warning"}
+        data-icon-size={props.iconSize ?? 12}
+      >
         <Show when={props.error}>
-          <CircleAlert size={12} class="form-field-error-icon" />
+          <CircleAlert size={props.iconSize ?? 12} class="form-field-error-icon" />
         </Show>
         <Show when={props.warning && !props.error}>
-          <TriangleAlert size={12} class="form-field-error-icon" />
+          <TriangleAlert size={props.iconSize ?? 12} class="form-field-error-icon" />
         </Show>
         <span class="form-field-error-text">
           {props.error || props.warning}
@@ -137,6 +124,7 @@ export function FormFieldError(props: FormFieldErrorProps) {
 export type FormSuccessProps = {
   message: string;
   show?: boolean;
+  iconSize?: number;
   class?: string;
   onDismiss?: () => void;
 };
@@ -144,8 +132,8 @@ export type FormSuccessProps = {
 export function FormSuccess(props: FormSuccessProps) {
   return (
     <Show when={props.show}>
-      <div class={classNames("form-success", props.class)}>
-        <CheckCircle size={14} class="form-success-icon" />
+      <div class={classNames("form-success", props.class)} data-state="success" data-icon-size={props.iconSize ?? 14}>
+        <CheckCircle size={props.iconSize ?? 14} class="form-success-icon" />
         <span class="form-success-message">{props.message}</span>
         <Show when={props.onDismiss}>
           <button
@@ -168,9 +156,6 @@ export type FormProgressProps = {
 };
 
 export function FormProgress(props: FormProgressProps) {
-  const currentStep = createMemo(() =>
-    props.steps.findIndex((step) => step.current),
-  );
   const completedSteps = createMemo(() =>
     props.steps.filter((step) => step.completed).length,
   );
@@ -190,11 +175,8 @@ export function FormProgress(props: FormProgressProps) {
         <For each={props.steps}>
           {(step, index) => (
             <div
-              class={classNames(
-                "form-progress-step",
-                step.completed && "form-progress-step--completed",
-                step.current && "form-progress-step--current",
-              )}
+              class="form-progress-step"
+              data-state={step.current ? "current" : step.completed ? "completed" : "pending"}
             >
               <div class="form-progress-step-indicator">
                 <Show when={step.completed}>

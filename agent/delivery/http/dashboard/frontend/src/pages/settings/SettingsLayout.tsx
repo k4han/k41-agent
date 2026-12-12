@@ -481,7 +481,7 @@ export function SettingsLayout(props: {
                 <div class="settings-page-title-row">
                   <h1 class="page-title">{props.title}</h1>
                   <Show when={props.description}>
-                    <InfoTooltip text={props.description} label={`About ${props.title}`} size={16} />
+                    <InfoTooltip text={props.description} label={`About ${props.title}`} iconSize={16} />
                   </Show>
                 </div>
               </div>

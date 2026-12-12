@@ -68,8 +68,8 @@ export function LoginPage() {
                 autofocus
               />
             </div>
-            {error() ? <div class="badge badge-danger">{error()}</div> : null}
-            <button class="btn btn-primary" type="submit" disabled={loading()}>
+            {error() ? <div class="badge" data-variant="danger">{error()}</div> : null}
+            <button class="btn" data-variant="primary" type="submit" disabled={loading()}>
               <LogIn size={14} />
               {loading() ? "Signing in..." : "Sign In"}
             </button>

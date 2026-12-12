@@ -1218,11 +1218,11 @@
     left: 4px;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--full {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=full]) {
     display: none !important;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--short {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=short]) {
     display: inline-block !important;
     font-size: 11px;
     max-width: 42px;
@@ -1373,11 +1373,11 @@
     left: 4px;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--full {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=full]) {
     display: none !important;
   }
 
-  .chat-composer .permission-mode-picker .select-control-value--short {
+  .chat-composer .permission-mode-picker .select-control-value:where([data-variant=short]) {
     display: inline-block !important;
     font-size: 11px;
     max-width: 42px;

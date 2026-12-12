@@ -230,13 +230,13 @@
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.model-spec-card.is-default {
+.model-spec-card[data-state=default] {
   border-color: var(--primary);
   background: var(--primary-subtle);
   box-shadow: 0 0 0 1px var(--primary);
 }
 
-.model-spec-card.is-configured:not(.is-default) {
+.model-spec-card[data-state=configured] {
   border-color: var(--border-strong, var(--border));
 }
 
@@ -1026,7 +1026,7 @@
   flex-wrap: wrap;
 }
 
-.model-pool-actions-secondary .btn-danger {
+.model-pool-actions-secondary .btn:where([data-variant=danger]) {
   margin-left: 12px;
 }
 

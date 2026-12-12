@@ -370,7 +370,7 @@
     padding: 0 12px;
   }
 
-  .task-history-list .btn-sm {
+  .task-history-list .btn:where([data-size=sm]) {
     min-height: 40px;
     padding: 0 12px;
     display: inline-flex;

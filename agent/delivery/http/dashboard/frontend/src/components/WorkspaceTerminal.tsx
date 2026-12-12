@@ -212,7 +212,7 @@ function TerminalViewer(props: {
       </Show>
       <Show when={connection() === "closed" && (props.session.status === "running" || error())}>
         <div class="workspace-terminal-reconnect">
-          <button type="button" class="btn btn-sm" onClick={() => { retries = 0; setAttempt((value) => value + 1); }}>Reconnect</button>
+          <button type="button" class="btn" data-size="sm" onClick={() => { retries = 0; setAttempt((value) => value + 1); }}>Reconnect</button>
         </div>
       </Show>
       <div class="workspace-terminal-screen" aria-label="Terminal output" ref={screen} />
@@ -225,7 +225,7 @@ function TerminalViewer(props: {
         }}>
           <input type="text" aria-label="Standard input" placeholder="Send standard input" autocomplete="off"
             spellcheck={false} value={input()} onInput={(event) => setInput(event.currentTarget.value)} />
-          <button class="btn btn-sm" type="submit">Send</button>
+          <button class="btn" data-size="sm" type="submit">Send</button>
         </form>
       </Show>
     </div>
@@ -315,7 +315,7 @@ export default function WorkspaceTerminal(props: {
       <Show when={error() || props.terminals.error()}><p class="workspace-terminal-error" role="alert">{error() || props.terminals.error()}</p></Show>
       <Show when={props.terminals.error()}>
         <div class="workspace-terminal-reconnect">
-          <button type="button" class="btn btn-sm" onClick={() => void props.terminals.refresh()}>Retry</button>
+          <button type="button" class="btn" data-size="sm" onClick={() => void props.terminals.refresh()}>Retry</button>
         </div>
       </Show>
       <Show when={supported() === undefined && !props.terminals.error()}>

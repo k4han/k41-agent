@@ -1,109 +1,65 @@
-import { createMemo, For, JSX, Show, splitProps } from "solid-js";
+import { For, JSX, Show, splitProps } from "solid-js";
 import { Loader2, Check, CircleAlert, RefreshCw } from "lucide-solid";
 
+import type { ButtonAppearanceProps } from "@/components/Button";
+import { BUTTON_ICON_SIZE, iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
+
+const LOADING_ICON_SIZE = { sm: 16, md: 20, lg: 24 };
 
 export type FormLoadingProps = {
   loading?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: ControlSize;
+  iconSize?: number;
   text?: string;
   class?: string;
 };
 
 export function FormLoading(props: FormLoadingProps) {
-  const [local] = splitProps(props, ["loading", "size", "text", "class"]);
-
-  const sizeClass = createMemo(() => {
-    switch (local.size) {
-      case "sm":
-        return "form-loading--sm";
-      case "lg":
-        return "form-loading--lg";
-      default:
-        return "form-loading--md";
-    }
-  });
+  const size = () => props.size ?? "md";
+  const iconSize = () => props.iconSize ?? LOADING_ICON_SIZE[size()];
 
   return (
-    <Show when={local.loading}>
-      <div class={classNames("form-loading", sizeClass(), local.class)}>
-        <Loader2 class="form-loading-spinner" size={local.size === "sm" ? 16 : local.size === "lg" ? 24 : 20} />
-        <Show when={local.text}>
-          <span class="form-loading-text">{local.text}</span>
+    <Show when={props.loading}>
+      <div class={classNames("form-loading", props.class)} data-state="loading" data-size={size()} data-icon-size={iconSize()}>
+        <Loader2 class="form-loading-spinner" size={iconSize()} />
+        <Show when={props.text}>
+          <span class="form-loading-text">{props.text}</span>
         </Show>
       </div>
     </Show>
   );
 }
 
-export type FormButtonProps = {
+export type FormButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & ButtonAppearanceProps & {
   loading?: boolean;
-  disabled?: boolean;
-  variant?: "primary" | "secondary" | "danger" | "ghost";
-  size?: "sm" | "md" | "lg";
   loadingText?: string;
   children: JSX.Element;
-  class?: string;
-  onClick?: () => void;
-  type?: "button" | "submit" | "reset";
 };
 
 export function FormButton(props: FormButtonProps) {
   const [local, others] = splitProps(props, [
-    "loading",
-    "disabled",
-    "variant",
-    "size",
-    "loadingText",
-    "children",
-    "class",
-    "onClick",
-    "type",
+    "loading", "disabled", "variant", "size", "iconSize", "iconOnly", "loadingText", "children", "class", "style", "type",
   ]);
-
-  const isDisabled = createMemo(() => local.disabled || local.loading);
-  const variantClass = createMemo(() => {
-    switch (local.variant) {
-      case "primary":
-        return "form-button--primary";
-      case "secondary":
-        return "form-button--secondary";
-      case "danger":
-        return "form-button--danger";
-      case "ghost":
-        return "form-button--ghost";
-      default:
-        return "form-button--primary";
-    }
-  });
-
-  const sizeClass = createMemo(() => {
-    switch (local.size) {
-      case "sm":
-        return "form-button--sm";
-      case "lg":
-        return "form-button--lg";
-      default:
-        return "form-button--md";
-    }
-  });
+  const size = () => local.size ?? "md";
+  const spinnerSize = () => local.iconSize ?? BUTTON_ICON_SIZE[size()];
 
   return (
     <button
       {...others}
       type={local.type || "button"}
-      disabled={isDisabled()}
-      class={classNames(
-        "form-button",
-        variantClass(),
-        sizeClass(),
-        local.loading && "form-button--loading",
-        local.class,
-      )}
-      onClick={local.onClick}
+      disabled={local.disabled || local.loading}
+      aria-busy={local.loading ? "true" : others["aria-busy"]}
+      class={classNames("form-button", local.class)}
+      data-variant={local.variant ?? "primary"}
+      data-size={size()}
+      data-icon-size={local.iconSize}
+      data-icon-only={local.iconOnly ? "true" : undefined}
+      data-state={local.loading ? "loading" : local.disabled ? "disabled" : "idle"}
+      style={iconSizeStyle(local.iconSize, local.style)}
     >
       <Show when={local.loading}>
-        <Loader2 class="form-button-spinner" size={local.size === "sm" ? 14 : local.size === "lg" ? 18 : 16} />
+        <Loader2 class="form-button-spinner" size={spinnerSize()} />
       </Show>
       <span class="form-button-content">
         {local.loading && local.loadingText ? local.loadingText : local.children}
@@ -114,6 +70,7 @@ export function FormButton(props: FormButtonProps) {
 
 export type FormStateProps = {
   state: "idle" | "loading" | "success" | "error";
+  iconSize?: number;
   loadingText?: string;
   successText?: string;
   errorText?: string;
@@ -122,14 +79,15 @@ export type FormStateProps = {
 };
 
 export function FormState(props: FormStateProps) {
+  const iconSize = () => props.iconSize ?? 20;
   const getIcon = () => {
     switch (props.state) {
       case "loading":
-        return <Loader2 size={20} class="form-state-icon form-state-icon--spinning" />;
+        return <Loader2 size={iconSize()} class="form-state-icon" />;
       case "success":
-        return <Check size={20} class="form-state-icon form-state-icon--success" />;
+        return <Check size={iconSize()} class="form-state-icon" />;
       case "error":
-        return <CircleAlert size={20} class="form-state-icon form-state-icon--error" />;
+        return <CircleAlert size={iconSize()} class="form-state-icon" />;
       default:
         return null;
     }
@@ -148,22 +106,9 @@ export function FormState(props: FormStateProps) {
     }
   };
 
-  const getStateClass = () => {
-    switch (props.state) {
-      case "loading":
-        return "form-state--loading";
-      case "success":
-        return "form-state--success";
-      case "error":
-        return "form-state--error";
-      default:
-        return "form-state--idle";
-    }
-  };
-
   return (
     <Show when={props.state !== "idle"}>
-      <div class={classNames("form-state", getStateClass(), props.class)}>
+      <div class={classNames("form-state", props.class)} data-state={props.state} data-icon-size={iconSize()}>
         {getIcon()}
         <span class="form-state-text">{getText()}</span>
         <Show when={props.state === "error" && props.onRetry}>
@@ -184,20 +129,25 @@ export function FormState(props: FormStateProps) {
 
 export type FormFieldLoadingProps = {
   loading?: boolean;
+  iconSize?: number;
   class?: string;
   children: JSX.Element;
 };
 
 export function FormFieldLoading(props: FormFieldLoadingProps) {
   return (
-    <div class={classNames("form-field-loading-wrapper", props.class)}>
+    <div
+      class={classNames("form-field-loading-wrapper", props.class)}
+      data-state={props.loading ? "loading" : "idle"}
+      data-icon-size={props.iconSize ?? 16}
+    >
       <div class="form-field-loading-content">
         {props.children}
       </div>
       <Show when={props.loading}>
         <div class="form-field-loading-overlay">
           <div class="form-field-loading-spinner">
-            <Loader2 size={16} class="form-field-loading-icon" />
+            <Loader2 size={props.iconSize ?? 16} class="form-field-loading-icon" />
           </div>
         </div>
       </Show>

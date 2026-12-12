@@ -16,7 +16,7 @@ export function ProvidersHealthPanel(props: { providers: ProviderHealth[] }) {
             Configured providers and their default model.
           </div>
         </div>
-        <A class="btn btn-sm" href="/settings/providers">
+        <A class="btn" data-size="sm" href="/settings/providers">
           Manage
         </A>
       </div>
@@ -61,13 +61,13 @@ export function ProvidersHealthPanel(props: { providers: ProviderHealth[] }) {
 
 function ProviderStatus(props: { provider: ProviderHealth }) {
   if (props.provider.ready) {
-    return <span class="badge badge-success">Ready</span>;
+    return <span class="badge" data-variant="success">Ready</span>;
   }
   if (!props.provider.enabled) {
     return <span class="badge">Disabled</span>;
   }
   if (!props.provider.has_api_key) {
-    return <span class="badge badge-warning">No API key</span>;
+    return <span class="badge" data-variant="warning">No API key</span>;
   }
-  return <span class="badge badge-warning">Setup incomplete</span>;
+  return <span class="badge" data-variant="warning">Setup incomplete</span>;
 }

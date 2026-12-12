@@ -81,7 +81,9 @@ export function ActiveSessionsPanel(props: { initial: ActiveSession[] }) {
                     </div>
                   </A>
                   <button
-                    class="btn btn-sm btn-warning"
+                    class="btn"
+                    data-variant="warning"
+                    data-size="sm"
                     type="button"
                     title="Stop session"
                     disabled={stoppingId() !== ""}
@@ -107,7 +109,7 @@ export function ActiveSessionsPanel(props: { initial: ActiveSession[] }) {
         title="Stop this session?"
         message={`Agent "${confirmTarget()?.agent_name ?? ""}" will be interrupted. Progress in the current step may be lost.`}
         confirmLabel="Stop session"
-        confirmVariant="warning"
+        variant="warning"
         loading={stoppingId() !== ""}
         onClose={() => setConfirmTarget(null)}
         onConfirm={() => {

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, createEffect, For, Show } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
-import { ArrowLeft, Check, Copy, Plus, RefreshCw, Save, Search, Star, Trash2, Sparkles } from "lucide-solid";
+import { ArrowLeft, Check, Plus, RefreshCw, Save, Search, Star, Trash2, Sparkles } from "lucide-solid";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
@@ -392,7 +392,7 @@ export function ProvidersPage() {
               title="Delete Provider"
               message={<p>Are you sure you want to delete provider <span class="mono">{deleteTarget()?.name}</span>?</p>}
               confirmLabel="Delete"
-              confirmVariant="danger"
+              variant="danger"
               onClose={() => setDeleteTarget(null)}
               onConfirm={deleteProvider}
             />
@@ -427,9 +427,11 @@ function ProviderDetailPage(props: {
   const [editorTab, setEditorTab] = createSignal<EditorTab>("models");
   const [decisionOpened, setDecisionOpened] = createSignal(false);
   const editorIdentity = createMemo(() => `${props.provider.name}:${props.provider.providerType}`);
+  const isCopilotConnection = createMemo(() =>
+    props.provider.catalogId.toLowerCase().replaceAll("-", "_") === "github_copilot",
+  );
   createEffect(() => {
-    const isCopilot = (props.provider.catalogId || "").toLowerCase().replaceAll("-", "_") === "github_copilot";
-    setEditorTab(editorIdentity().endsWith(":chatgpt") || isCopilot ? "connection" : "models");
+    setEditorTab(editorIdentity().endsWith(":chatgpt") || isCopilotConnection() ? "connection" : "models");
     setDecisionOpened(false);
   });
   createEffect(() => { if (editorTab() === "decision") setDecisionOpened(true); });
@@ -605,7 +607,8 @@ function ProviderDetailPage(props: {
               when={testResult()!.ok}
               fallback={
                 <span
-                  class="badge badge-danger test-result-badge"
+                  class="badge test-result-badge"
+                  data-variant="danger"
                   title={testResult()!.message}
                 >
                   {testResult()!.error_code || "Failed"}
@@ -613,7 +616,8 @@ function ProviderDetailPage(props: {
               }
             >
               <span
-                class="badge badge-success test-result-badge"
+                class="badge test-result-badge"
+                data-variant="success"
                 title={testResult()!.message}
               >
                 ⚡ {testResult()!.latency_ms ?? 0}ms
@@ -621,7 +625,7 @@ function ProviderDetailPage(props: {
             </Show>
           </Show>
           <Show when={props.provider.canDelete}>
-            <button class="btn btn-danger" type="button" onClick={props.onDelete}>
+            <button class="btn" data-variant="danger" type="button" onClick={props.onDelete}>
               <Trash2 size={13} />
               Delete Provider
             </button>
@@ -670,9 +674,9 @@ function ProviderDetailPage(props: {
             </div>
             <div class="row-wrap provider-badge-row">
               <Show when={props.provider.isDefault}>
-                <span class="badge badge-info">Default Provider</span>
+                <span class="badge" data-variant="info">Default Provider</span>
               </Show>
-              <span class={props.provider.enabled ? "badge badge-success" : "badge badge-warning"}>
+              <span class="badge" data-variant={props.provider.enabled ? "success" : "warning"}>
                 {props.provider.enabled ? "Enabled" : "Disabled"}
               </span>
             </div>
@@ -712,7 +716,7 @@ function ProviderDetailPage(props: {
                   configuredModels={parseModelList(textValue(draftValue(props.drafts, props.provider.fieldMap.models)))}
                   defaultModel={props.provider.defaultModel} onReload={props.onReload} />
               </Show>
-              <Show when={(props.provider.catalogId || "").toLowerCase().replaceAll("-", "_") === "github_copilot"}>
+              <Show when={isCopilotConnection()}>
                 <CopilotConnectionPanel name={props.provider.name} session={props.provider.copilotSession}
                   defaultModel={props.provider.defaultModel} onReload={props.onReload} />
               </Show>
@@ -730,7 +734,7 @@ function ProviderDetailPage(props: {
                       trimProviderPrefix
                       actions={
                         entry.key.endsWith(".models") ? (
-                          <button class="btn btn-sm" type="button" onClick={props.onLoadModels}>
+                          <button class="btn" data-size="sm" type="button" onClick={props.onLoadModels}>
                             <RefreshCw size={13} />
                             Fetch Active Models
                           </button>
@@ -802,10 +806,7 @@ function ProviderDetailPage(props: {
                         return (
                           <div
                             class="model-spec-card"
-                            classList={{
-                              "is-default": isDefault(),
-                              "is-configured": isConfigured(),
-                            }}
+                            data-state={isDefault() ? "default" : isConfigured() ? "configured" : "available"}
                           >
                             <div class="model-spec-header">
                               <div class="model-spec-title-wrap">
@@ -814,17 +815,14 @@ function ProviderDetailPage(props: {
                               </div>
                               <CopyButton
                                 value={String(model.id || model.name || "")}
-                                class="btn btn-icon btn-sm model-spec-copy-btn"
+                                class="model-spec-copy-btn"
+                                size="sm"
+                                iconOnly
+                                iconSize={13}
                                 ariaLabel={`Copy model ID ${model.id || model.name}`}
                                 title={`Copy ${model.id || model.name}`}
                                 successMessage="Model ID copied."
-                              >
-                                {(state) => (
-                                  <Show when={state.copied()} fallback={<Copy size={13} aria-hidden="true" />}>
-                                    <Check size={13} aria-hidden="true" />
-                                  </Show>
-                                )}
-                              </CopyButton>
+                              />
                             </div>
 
                             <Show when={capabilities()}>
@@ -841,8 +839,9 @@ function ProviderDetailPage(props: {
 
                             <div class="model-spec-actions">
                               <button
-                                class="btn btn-sm"
-                                classList={{ "btn-primary": !isDefault() }}
+                                class="btn"
+                                data-variant={!isDefault() ? "primary" : "default"}
+                                data-size="sm"
                                 type="button"
                                 disabled={isDefault()}
                                 title={isDefault() ? "Current default model" : "Set as provider default model"}
@@ -853,7 +852,8 @@ function ProviderDetailPage(props: {
                               </button>
 
                               <button
-                                class="btn btn-sm"
+                                class="btn"
+                                data-size="sm"
                                 type="button"
                                 disabled={isConfigured()}
                                 title={isConfigured() ? "Model already in configured list" : "Add model to configured list"}
@@ -876,7 +876,7 @@ function ProviderDetailPage(props: {
           </div>
         )}</For>
         <Show when={props.provider.dirtyCount > 0}>
-          <div class="provider-save-bar"><span class="hint">{invalidProfiles() ? "Fix invalid model context limits before saving." : `${props.provider.dirtyCount} unsaved change(s)`}</span><button class="btn" type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</button><button class="btn btn-primary" type="button" disabled={props.savingProvider || invalidProfiles()} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</button></div>
+          <div class="provider-save-bar"><span class="hint">{invalidProfiles() ? "Fix invalid model context limits before saving." : `${props.provider.dirtyCount} unsaved change(s)`}</span><button class="btn" type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</button><button class="btn" data-variant="primary" type="button" disabled={props.savingProvider || invalidProfiles()} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</button></div>
         </Show>
       </div>
     </SettingsLayout>
@@ -1028,7 +1028,8 @@ function AIProviderCreatePage(props: {
           </Show>
           <div class="connection-verify-bar">
             <button
-              class="btn btn-secondary"
+              class="btn"
+              data-variant="secondary"
               type="button"
               disabled={verifying() || !form().api_key.trim()}
               onClick={verifyConnection}
@@ -1039,7 +1040,7 @@ function AIProviderCreatePage(props: {
               {verifying() ? "Testing & Discovering..." : "Test Connection & Discover Models"}
             </button>
             <Show when={verificationResult()?.ok}>
-              <span class="badge badge-success connection-latency-badge">
+              <span class="badge connection-latency-badge" data-variant="success">
                 ⚡ {verificationResult()?.latency_ms ?? 0}ms
               </span>
             </Show>
@@ -1047,7 +1048,7 @@ function AIProviderCreatePage(props: {
           <Show when={verificationResult() && !verificationResult()!.ok}>
             <div class="connection-error-alert" role="alert">
               <div class="row-wrap items-center gap-2">
-                <span class="badge badge-danger">
+                <span class="badge" data-variant="danger">
                   {verificationResult()!.error_code || "FAILED"}
                 </span>
                 <span class="connection-error-msg">{verificationResult()!.message}</span>
@@ -1057,7 +1058,7 @@ function AIProviderCreatePage(props: {
           <Show when={verificationResult()?.ok}>
             <div class="connection-success-panel">
               <div class="row-wrap items-center gap-2">
-                <span class="badge badge-success">Connection Established</span>
+                <span class="badge" data-variant="success">Connection Established</span>
                 <span class="hint">Discovered {discoveredModels().length} model{discoveredModels().length === 1 ? "" : "s"}</span>
               </div>
               <Show when={discoveredModels().length > 0}>

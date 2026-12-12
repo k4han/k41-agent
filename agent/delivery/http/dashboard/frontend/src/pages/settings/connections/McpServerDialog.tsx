@@ -150,7 +150,7 @@ export function McpServerDialog(props: {
   return (
     <Dialog
       open={props.open}
-      wide
+      size="xl"
       title={props.mode === "create" ? "Add MCP server" : `${props.initial?.name} Details`}
       onClose={props.onClose}
       footer={
@@ -178,7 +178,8 @@ export function McpServerDialog(props: {
                 Cancel
               </button>
               <button
-                class="btn btn-primary"
+                class="btn"
+                data-variant="primary"
                 type="button"
                 onClick={handleSubmit}
                 disabled={submitting() || getMcpTransports().length === 0}
@@ -194,14 +195,18 @@ export function McpServerDialog(props: {
         <Show when={props.mode === "edit"}>
           <div class="row-wrap" style={{ "margin-bottom": "20px", "border-bottom": "1px solid var(--border-color, #e2e8f0)", "padding-bottom": "8px", gap: "8px" }}>
             <button
-              class={`btn btn-sm ${activeTab() === "tools" ? "btn-primary" : ""}`}
+              class="btn"
+              data-variant={activeTab() === "tools" ? "primary" : "default"}
+              data-size="sm"
               type="button"
               onClick={() => setActiveTab("tools")}
             >
               Tools ({props.initial?.tools?.length ?? 0})
             </button>
             <button
-              class={`btn btn-sm ${activeTab() === "config" ? "btn-primary" : ""}`}
+              class="btn"
+              data-variant={activeTab() === "config" ? "primary" : "default"}
+              data-size="sm"
               type="button"
               onClick={() => setActiveTab("config")}
             >
@@ -260,7 +265,8 @@ export function McpServerDialog(props: {
               </Show>
               <div style={{ "margin-top": "16px", display: "flex", "justify-content": "flex-end" }}>
                 <button
-                  class="btn btn-primary"
+                  class="btn"
+                  data-variant="primary"
                   type="button"
                   onClick={() => setActiveTab("config")}
                 >
@@ -368,7 +374,8 @@ export function McpServerDialog(props: {
                   <div class="panel-header">
                     <div class="panel-title">Test result</div>
                     <span
-                      class={result.ok ? "badge badge-success" : "badge badge-danger"}
+                      class="badge"
+                      data-variant={result.ok ? "success" : "danger"}
                     >
                       {result.ok ? "ok" : "error"}
                     </span>

@@ -58,7 +58,7 @@ export function ExportChatDialog(props: { target: ChatExportTarget | null; onClo
       footer={
         <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "10px", width: "100%" }}>
           <button class="btn" type="button" onClick={close}>Cancel</button>
-          <button class="btn btn-primary" type="button" onClick={() => void download()} disabled={exporting()}>
+          <button class="btn" data-variant="primary" type="button" onClick={() => void download()} disabled={exporting()}>
             <Show when={exporting()} fallback={<Download size={14} />}>
               <Loader2 size={14} class="spin-icon" />
             </Show>

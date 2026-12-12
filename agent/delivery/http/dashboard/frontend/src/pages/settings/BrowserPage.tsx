@@ -181,13 +181,13 @@ export function BrowserPage() {
                     label="About Browser setup"
                   />
                 </h2>
-                <button class="btn btn-secondary btn-sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
+                <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
                   <RefreshCw size={13} class={refreshing() ? "spinner-animate" : ""} /> Refresh
                 </button>
               </div>
               <div class="panel-body stack">
                 <div class="browser-setup-status" role="status" aria-live="polite">
-                  <span class={`badge ${currentJobFailed() ? "badge-danger" : ""}`}>{statusLabel()}</span>
+                  <span class="badge" data-variant={currentJobFailed() ? "danger" : "default"}>{statusLabel()}</span>
                   <Show when={setup()?.executable_path}>
                     {path => <code class="browser-setup-path">{path()}</code>}
                   </Show>
@@ -197,15 +197,15 @@ export function BrowserPage() {
                 </Show>
                 <Show when={setup()}>{(value) => <>
                   <div class="row-wrap browser-setup-actions">
-                    <button class="btn btn-secondary btn-sm" type="button" disabled={actionsDisabled()} onClick={() => void start("check")}>
+                    <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={actionsDisabled()} onClick={() => void start("check")}>
                       <ShieldCheck size={14} /> Check browser
                     </button>
                     <Show when={!value().installed} fallback={
-                      <button class="btn btn-secondary btn-sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("repair")}>
+                      <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("repair")}>
                         <RotateCcw size={14} /> Reinstall browser
                       </button>
                     }>
-                      <button class="btn btn-primary btn-sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("install")}>
+                      <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("install")}>
                         <Download size={14} /> Install browser
                       </button>
                     </Show>
@@ -264,7 +264,7 @@ export function BrowserPage() {
               <section class="panel browser-viewer-card">
                 <div class="panel-header">
                   <h2 class="panel-title">Live viewer</h2>
-                  <button class="btn btn-ghost btn-sm" type="button" disabled={busy() || saving()}
+                  <button class="btn" data-variant="ghost" data-size="sm" type="button" disabled={busy() || saving()}
                     onClick={() => batch(() => { setDraft(STREAM_QUALITY, 50); selectStreamSize(2); })}>
                     <RotateCcw size={13} /> Reset viewer defaults
                   </button>

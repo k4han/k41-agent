@@ -161,12 +161,12 @@ export function GoogleCalendarTab() {
           <div class="row-wrap" style={{ gap: "6px" }}>
             <Show
               when={payload()?.connected}
-              fallback={<span class="badge badge-warning">not connected</span>}
+              fallback={<span class="badge" data-variant="warning">not connected</span>}
             >
-              <span class="badge badge-success">connected</span>
+              <span class="badge" data-variant="success">connected</span>
             </Show>
             <Show when={payload()?.connected}>
-              <span class={payload()?.enabled ? "badge badge-success" : "badge badge-warning"}>
+              <span class="badge" data-variant={payload()?.enabled ? "success" : "warning"}>
                 {payload()?.enabled ? "enabled" : "disabled"}
               </span>
             </Show>
@@ -221,7 +221,8 @@ export function GoogleCalendarTab() {
 
                     <div class="gcal-account-actions">
                       <button
-                        class="btn btn-sm"
+                        class="btn"
+                        data-size="sm"
                         type="button"
                         disabled={busy() === "connect"}
                         onClick={() => void connect()}
@@ -231,7 +232,9 @@ export function GoogleCalendarTab() {
                         {busy() === "connect" ? "Opening..." : "Switch Account"}
                       </button>
                       <button
-                        class="btn btn-sm btn-danger"
+                        class="btn"
+                        data-variant="danger"
+                        data-size="sm"
                         type="button"
                         disabled={busy() === "disconnect"}
                         onClick={() => setConfirmDisconnect(true)}
@@ -256,7 +259,8 @@ export function GoogleCalendarTab() {
                     </div>
                     <button
                       id="gcal-enabled"
-                      class={`toggle-control ${data().enabled ? "active" : ""}`}
+                      class="toggle-control"
+                      data-state={data().enabled ? "checked" : "unchecked"}
                       type="button"
                       role="switch"
                       aria-checked={data().enabled}
@@ -280,7 +284,8 @@ export function GoogleCalendarTab() {
                       find free slots, and manage meetings.
                     </p>
                     <button
-                      class="btn btn-primary"
+                      class="btn"
+                      data-variant="primary"
                       type="button"
                       disabled={!data().configured || busy() === "connect"}
                       onClick={() => void connect()}
@@ -305,7 +310,8 @@ export function GoogleCalendarTab() {
                           {data().redirect_uri || "—"}
                         </code>
                         <button
-                          class="btn btn-sm"
+                          class="btn"
+                          data-size="sm"
                           type="button"
                           onClick={() => void copyRedirectUri()}
                         >
@@ -385,7 +391,8 @@ export function GoogleCalendarTab() {
         <footer class="channel-card-footer">
           <div class="channel-card-actions">
             <button
-              class="btn btn-sm"
+              class="btn"
+              data-size="sm"
               type="button"
               disabled={busy() === "load"}
               onClick={() => void load()}
@@ -408,7 +415,7 @@ export function GoogleCalendarTab() {
         title="Disconnect Google Calendar?"
         message="This will revoke access and delete stored credentials. Agents will no longer be able to read or manage your events until reconnected."
         confirmLabel="Disconnect"
-        confirmVariant="danger"
+        variant="danger"
         loading={busy() === "disconnect"}
         onClose={() => setConfirmDisconnect(false)}
         onConfirm={() => void disconnect()}

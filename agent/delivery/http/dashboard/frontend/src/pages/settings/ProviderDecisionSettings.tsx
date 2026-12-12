@@ -71,7 +71,7 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
         <section class="panel panel-body stack">
           <h3>Decision</h3>
           <p class="hint">Decision is available through Google and Cloudflare. This provider can supply Models.</p>
-          <A class="btn btn-sm" href="/settings/providers?tab=catalog&kind=decision">Browse Decision providers<ArrowRight size={13} /></A>
+          <A class="btn" data-size="sm" href="/settings/providers?tab=catalog&kind=decision">Browse Decision providers<ArrowRight size={13} /></A>
         </section>
       }>
         <section class="panel panel-body stack">
@@ -88,10 +88,10 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
                 </p>
               </InfoTooltip>
             </div>
-            <button class="btn btn-sm" type="button" disabled={unavailable() || !data() || creating()} onClick={() => changeEditor(() => setCreating(true))}><Plus size={14} />Add Decision connection</button>
+            <button class="btn" data-size="sm" type="button" disabled={unavailable() || !data() || creating()} onClick={() => changeEditor(() => setCreating(true))}><Plus size={14} />Add Decision connection</button>
           </div>
           <Show when={loading()}><p class="hint" role="status">Loading Decision connections...</p></Show>
-          <Show when={error()}><div class="provider-source-error" role="alert"><span>{error()}</span><button class="btn btn-sm" type="button" disabled={unavailable()} onClick={() => void load(selectedName())}>Retry Decision</button></div></Show>
+          <Show when={error()}><div class="provider-source-error" role="alert"><span>{error()}</span><button class="btn" data-size="sm" type="button" disabled={unavailable()} onClick={() => void load(selectedName())}>Retry Decision</button></div></Show>
           <label class="stack">Decision connection
             <DecisionConnectionSelect providers={providers()} value={creating() ? "" : selectedName()} label="Provider Decision connection"
               disabled={unavailable() || !data() || Boolean(error())} placeholder={creating() ? "New Decision connection" : "Select a Decision connection"}
@@ -100,9 +100,9 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
           <Show when={data() && !providers().length && !creating()}><p class="hint">No Decision connections saved for this provider. Add a connection to configure Decision access.</p></Show>
           <Show when={selected() && !creating()}>
             <div class="row-wrap items-center">
-              <span class={`badge ${selected()!.configured ? "badge-success" : "badge-warning"}`}>{selected()!.configured ? "Configured" : "Incomplete"}</span>
+              <span class="badge" data-variant={selected()!.configured ? "success" : "warning"}>{selected()!.configured ? "Configured" : "Incomplete"}</span>
               <Show when={selected()!.is_default} fallback={
-                <button class="btn btn-sm" type="button" disabled={unavailable() || dirty() || !selected()?.configured || Boolean(error())} onClick={() => void setDefault()}><Star size={13} />Use as Decision default</button>
+                <button class="btn" data-size="sm" type="button" disabled={unavailable() || dirty() || !selected()?.configured || Boolean(error())} onClick={() => void setDefault()}><Star size={13} />Use as Decision default</button>
               }><span class="provider-desk-default"><Star size={12} fill="currentColor" />Default Decision connection</span></Show>
             </div>
           </Show>
@@ -115,7 +115,7 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
             onCancel={() => changeEditor(() => setCreating(false))} />
         )}</Show>
       </Show>
-      <ConfirmDialog open={Boolean(pendingChange())} title="Discard Decision Changes" confirmLabel="Discard changes" confirmVariant="warning"
+      <ConfirmDialog open={Boolean(pendingChange())} title="Discard Decision Changes" confirmLabel="Discard changes" variant="warning"
         message={<p>Discard unsaved Decision changes and open another configuration?</p>}
         onClose={() => setPendingChange(null)} onConfirm={() => { const next = pendingChange(); setPendingChange(null); next?.(); }} />
     </div>

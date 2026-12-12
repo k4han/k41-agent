@@ -139,7 +139,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await until(() => js('!document.querySelector(".dialog-footer") && !document.querySelector(".provider-save-bar")'), 'discovered and manual models saved');
   await js('document.getElementById("provider-editor-tab-connection").click()');
   await js(`(() => { const input = Array.from(document.querySelectorAll('.setting-row')).find(row => row.textContent.includes('API Key')).querySelector('input'); input.value = 'draft-key'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  assert.equal(await js('document.getElementById("provider-editor-tab-connection").getAttribute("aria-selected")'), 'true');
+  assert.equal(await js('document.getElementById("provider-editor-tab-connection").dataset.state'), 'selected');
   await js('document.getElementById("provider-editor-tab-models").click(); document.getElementById("provider-editor-tab-connection").click()');
   assert.equal(await js('Array.from(document.querySelectorAll(".setting-row")).find(row => row.textContent.includes("API Key")).querySelector("input").value'), 'draft-key');
   await click('Discard draft');

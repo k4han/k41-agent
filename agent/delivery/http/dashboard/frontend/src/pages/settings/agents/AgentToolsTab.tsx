@@ -530,7 +530,8 @@ export function AgentToolsTab(props: {
                       when={query() || selectedOnly() || category() !== "all"}
                     >
                       <button
-                        class="btn btn-sm"
+                        class="btn"
+                        data-size="sm"
                         type="button"
                         onClick={() => {
                           setQuery("");
@@ -630,7 +631,9 @@ export function AgentToolsTab(props: {
                                 </span>
                               </button>
                               <button
-                                class="btn btn-ghost btn-icon agent-tools-configure"
+                                class="btn agent-tools-configure"
+                                data-variant="ghost"
+                                data-icon-only="true"
                                 type="button"
                                 aria-label={`Configure ${tool}`}
                                 title="View details and configuration"
@@ -686,7 +689,7 @@ export function AgentToolsTab(props: {
                       Add a server in Connections to make its tools available
                       here.
                     </p>
-                    <A class="btn btn-sm" href="/settings/connections?tab=mcp">
+                    <A class="btn" data-size="sm" href="/settings/connections?tab=mcp">
                       Manage MCP servers
                     </A>
                   </div>
@@ -922,7 +925,10 @@ export function AgentToolsTab(props: {
                           </select>
                         </label>
                         <button
-                          class="btn btn-sm btn-ghost btn-icon"
+                          class="btn"
+                          data-variant="ghost"
+                          data-size="sm"
+                          data-icon-only="true"
                           type="button"
                           aria-label={`Remove permission rule ${index + 1}`}
                           onClick={() =>
@@ -948,7 +954,8 @@ export function AgentToolsTab(props: {
                     </p>
                   </Show>
                   <button
-                    class="btn btn-sm"
+                    class="btn"
+                    data-size="sm"
                     type="button"
                     onClick={() =>
                       props.onUpdate("tool_permissions", [
