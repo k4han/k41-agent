@@ -191,15 +191,29 @@ def _build_provider_config(
         default_model = _resolve_default_model(provider_values)
         models = _resolve_model_options(provider_values)
 
+    is_github_copilot = (
+        catalog_entry is not None
+        and catalog_entry.id.strip().lower().replace("-", "_") == "github_copilot"
+    )
+    if provider_type == ProviderType.CHATGPT:
+        resolved_api_key = ""
+    elif is_github_copilot:
+        # OAuth device-flow sign-in (or COPILOT_GITHUB_TOKEN) supplies the token
+        # at factory time, so a stored api_key is optional like ChatGPT.
+        raw_key = str(provider_values.get("api_key", "") or "").strip()
+        resolved_api_key = "" if is_placeholder_value(raw_key) else raw_key
+    else:
+        resolved_api_key = _resolve_api_key(
+            provider_name,
+            provider_values,
+            enabled=enabled,
+        )
+
     return ProviderConfig(
         name=provider_name,
         provider_type=provider_type,
         base_url=base_url,
-        api_key="" if provider_type == ProviderType.CHATGPT else _resolve_api_key(
-            provider_name,
-            provider_values,
-            enabled=enabled,
-        ),
+        api_key=resolved_api_key,
         default_model=default_model,
         models=models,
         enabled=enabled,

@@ -12,8 +12,9 @@ import { getProviderTypes } from "@/lib/catalogStore";
 import { hasInvalidContextWindow, isContextWindow, isModelProfilesKey, readModelProfiles } from "@/lib/modelProfiles";
 import { useCatalogAndLoad } from "@/lib/useCatalogAndLoad";
 import { parseModelList } from "@/lib/utils";
-import type { ChatGPTSession, ModelOption, ProviderRow, ProviderTypeOption, SettingInfo } from "@/types";
+import type { ChatGPTSession, CopilotSession, ModelOption, ProviderRow, ProviderTypeOption, SettingInfo } from "@/types";
 import { ChatGPTConnectionPanel } from "./ChatGPTConnectionPanel";
+import { CopilotConnectionPanel } from "./CopilotConnectionPanel";
 import { ProviderDecisionSettings } from "./ProviderDecisionSettings";
 import { ProviderModelSettings } from "./ProviderModelSettings";
 
@@ -38,6 +39,7 @@ type ProviderFieldEntry = {
 
 type ProviderView = {
   chatgptSession?: ChatGPTSession;
+  copilotSession?: CopilotSession;
   name: string;
   catalogId: string;
   fields: ProviderFieldEntry[];
@@ -150,6 +152,7 @@ function buildProviderView(
         return false;
       }
       if (provider.type === "chatgpt" && (name === "api_key" || name === "extra_body" || name === "temperature")) return false;
+      if ((provider.catalog_id || "").toLowerCase().replaceAll("-", "_") === "github_copilot" && name === "api_key") return false;
       return name !== "base_url" || provider.requires_base_url;
     });
   const providerTypeField = fieldMap.type || fieldMap.provider;
@@ -159,6 +162,7 @@ function buildProviderView(
 
   return {
     chatgptSession: provider.chatgpt_session,
+    copilotSession: provider.copilot_session,
     name: provider.name,
     catalogId: provider.catalog_id || "",
     fields: orderedFields,
@@ -423,7 +427,11 @@ function ProviderDetailPage(props: {
   const [editorTab, setEditorTab] = createSignal<EditorTab>("models");
   const [decisionOpened, setDecisionOpened] = createSignal(false);
   const editorIdentity = createMemo(() => `${props.provider.name}:${props.provider.providerType}`);
-  createEffect(() => { setEditorTab(editorIdentity().endsWith(":chatgpt") ? "connection" : "models"); setDecisionOpened(false); });
+  createEffect(() => {
+    const isCopilot = (props.provider.catalogId || "").toLowerCase().replaceAll("-", "_") === "github_copilot";
+    setEditorTab(editorIdentity().endsWith(":chatgpt") || isCopilot ? "connection" : "models");
+    setDecisionOpened(false);
+  });
   createEffect(() => { if (editorTab() === "decision") setDecisionOpened(true); });
   const fieldTab = (entry: ProviderFieldEntry): EditorTab => {
     const name = fieldName(entry);
@@ -704,6 +712,10 @@ function ProviderDetailPage(props: {
                   configuredModels={parseModelList(textValue(draftValue(props.drafts, props.provider.fieldMap.models)))}
                   defaultModel={props.provider.defaultModel} onReload={props.onReload} />
               </Show>
+              <Show when={(props.provider.catalogId || "").toLowerCase().replaceAll("-", "_") === "github_copilot"}>
+                <CopilotConnectionPanel name={props.provider.name} session={props.provider.copilotSession}
+                  defaultModel={props.provider.defaultModel} onReload={props.onReload} />
+              </Show>
             </Show>
             <Show when={tab.value !== "decision"}><div class="panel provider-detail-panel">
               <h3 class="provider-section-heading">{tab.label}</h3>
@@ -879,6 +891,7 @@ function AIProviderCreatePage(props: {
   const { showToast } = useToast();
   const entry = () => Object.values(props.catalog).find((item: any) => item.id === props.providerId);
   const isCustom = () => props.providerId === "custom";
+  const isCopilotCreate = () => (props.providerId || "").toLowerCase().replaceAll("-", "_") === "github_copilot";
   const [form, setForm] = createSignal<ProviderCreateForm>({ name: "", type: "google", api_key: "", base_url: "" });
   const [initial, setInitial] = createSignal(form());
   const [busy, setBusy] = createSignal(false);
@@ -1005,8 +1018,11 @@ function AIProviderCreatePage(props: {
           <Show when={form().type === "chatgpt"}>
             <p class="hint">Save this configuration, then Continue with ChatGPT to connect your plan and discover models.</p>
           </Show>
+          <Show when={isCopilotCreate()}>
+            <p class="hint">Paste a GitHub token (COPILOT_GITHUB_TOKEN) here, or save now and sign in with Muse in the Connection tab afterwards.</p>
+          </Show>
           <Show when={form().type !== "chatgpt"}>
-          <label class="stack">API key<input class="input" type="password" required autocomplete="new-password" value={form().api_key} onInput={(event) => patch({ api_key: event.currentTarget.value })} /></label>
+          <label class="stack">API key<input class="input" type="password" required={!isCopilotCreate()} autocomplete="new-password" value={form().api_key} placeholder={isCopilotCreate() ? "Optional when signing in with GitHub" : undefined} onInput={(event) => patch({ api_key: event.currentTarget.value })} /></label>
           <Show when={form().type === "openai_compatible" || form().base_url}>
             <label class="stack">Base URL<input class="input" type="url" required={form().type === "openai_compatible"} value={form().base_url} onInput={(event) => patch({ base_url: event.currentTarget.value })} /></label>
           </Show>

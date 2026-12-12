@@ -570,10 +570,18 @@ export type ChatGPTSession = {
   usage_url?: string;
 };
 
+export type CopilotSession = {
+  connected: boolean;
+  enterprise_url: string;
+  api_endpoint: string;
+  login: string;
+};
+
 export type ProviderRow = {
   name: string;
   catalog_id?: string;
   chatgpt_session?: ChatGPTSession;
+  copilot_session?: CopilotSession;
   fields: Record<string, { key: string; info: SettingInfo }>;
   type: string;
   type_label: string;

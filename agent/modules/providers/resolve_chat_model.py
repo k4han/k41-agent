@@ -108,7 +108,12 @@ def _resolve_chat_model_info_impl(
     )
 
     resolved_api_key = api_key or provider_config.api_key
-    if not resolved_api_key and provider_config.provider_type != ProviderType.CHATGPT:
+    copilot_catalog = (provider_config.catalog_id or "").strip().lower().replace("-", "_")
+    if (
+        not resolved_api_key
+        and provider_config.provider_type != ProviderType.CHATGPT
+        and copilot_catalog != "github_copilot"
+    ):
         raise RuntimeError(
             "API key not configured. "
             f"Set 'llm.providers.{provider_config.name}.api_key' "
@@ -133,6 +138,19 @@ def _resolve_chat_model_info_impl(
         provider_name=provider_config.name,
         catalog_id=provider_config.catalog_id,
     )
+
+    model_profiles_for = getattr(factory, "model_profiles_for", None)
+    if callable(model_profiles_for):
+        try:
+            factory_profiles = model_profiles_for(provider_config, resolved_api_key) or {}
+        except Exception:
+            factory_profiles = {}
+        extra_profile = factory_profiles.get(resolved_model) if isinstance(factory_profiles, dict) else None
+        if isinstance(extra_profile, dict) and extra_profile:
+            model_config = replace(
+                model_config,
+                profile={**extra_profile, **(model_config.profile or {})},
+            )
 
     chat_model = _get_cached_model(
         factory=factory,

@@ -102,8 +102,9 @@ async def verify_provider_connection(
             latency_ms=0,
         )
 
+    is_github_copilot = catalog_id.strip().lower().replace("-", "_") == "github_copilot"
     clean_key = str(api_key or "").strip()
-    if not clean_key and norm_type_str != "chatgpt":
+    if not clean_key and norm_type_str != "chatgpt" and not is_github_copilot:
         return ProviderVerificationResult(
             ok=False,
             message="API key is required.",
@@ -112,7 +113,7 @@ async def verify_provider_connection(
         )
 
     clean_base_url = str(base_url or "").strip()
-    if norm_type_str == "openai_compatible" and not clean_base_url:
+    if norm_type_str == "openai_compatible" and not clean_base_url and not is_github_copilot:
         return ProviderVerificationResult(
             ok=False,
             message="Base URL is required for OpenAI-compatible providers.",

@@ -220,6 +220,7 @@ class AppContainer:
     _provider_service: Any = field(default=None, repr=False)
     _model_pool_service: Any = field(default=None, repr=False)
     _chatgpt_auth_manager: Any = field(default=None, repr=False)
+    _github_copilot_auth_manager: Any = field(default=None, repr=False)
     _decision_service: Any = field(default=None, repr=False)
     _persistence_ready: bool = field(default=False, repr=False)
     _conversation_thread_aliases: dict[str, str] = field(default_factory=dict, repr=False)
@@ -618,6 +619,16 @@ class AppContainer:
 
     @property
     @_locked_lazy
+    def github_copilot_auth_manager(self) -> Any:
+        """Own Muse OAuth device-flow registrations and sign-in attempts."""
+        if self._github_copilot_auth_manager is None:
+            from agent.internal.providers.github_copilot import GitHubCopilotAuthManager
+
+            self._github_copilot_auth_manager = GitHubCopilotAuthManager()
+        return self._github_copilot_auth_manager
+
+    @property
+    @_locked_lazy
     def provider_service(self) -> Any:
         """Lazily owned ProviderService scoped to this container."""
         if self._provider_service is None:
@@ -763,6 +774,8 @@ class AppContainer:
 
         if self._chatgpt_auth_manager is not None:
             await asyncio.to_thread(self._chatgpt_auth_manager.close)
+        if self._github_copilot_auth_manager is not None:
+            await asyncio.to_thread(self._github_copilot_auth_manager.close)
         if self._acp_install_manager is not None:
             await self._acp_install_manager.close()
         if self._acp_service is not None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -131,15 +132,34 @@ class ProviderService:
             except Exception as exc:
                 error = str(exc)
 
-        account_catalog = provider.provider_type == ProviderType.CHATGPT and include_remote and error is None
+        # Account-discovered catalogs (ChatGPT, Muse) replace configured
+        # models with the live list: static catalog entries may not exist on
+        # the connected account and would only fail at request time.
+        catalog_key = (provider.catalog_id or provider.name or "").strip().lower().replace("-", "_")
+        account_catalog = (
+            (provider.provider_type == ProviderType.CHATGPT or catalog_key == "github_copilot")
+            and include_remote
+            and error is None
+        )
+        factory_profiles: dict = {}
+        model_profiles_for = getattr(factory, "model_profiles_for", None)
+        if callable(model_profiles_for):
+            try:
+                factory_profiles = await asyncio.to_thread(
+                    model_profiles_for, provider, provider.api_key
+                ) or {}
+            except Exception as exc:
+                error = error or str(exc)
+                factory_profiles = {}
+        merged_profiles = {**factory_profiles, **provider.model_profiles}
         options = _merge_model_options(
             provider_name=provider.catalog_id or provider.name,
             remote_models=remote_models,
             configured_models=[] if account_catalog else list(provider.models),
             default_model=provider.default_model if not account_catalog or provider.default_model in remote_models else "",
             provider_type=str(provider.provider_type),
-            model_profiles=({name: profile for name, profile in provider.model_profiles.items() if name in remote_models}
-                            if account_catalog else provider.model_profiles),
+            model_profiles=({name: profile for name, profile in merged_profiles.items() if name in remote_models}
+                            if account_catalog else merged_profiles),
         )
         if provider.provider_type == ProviderType.CHATGPT:
             labels = getattr(factory, "model_labels", {}).get(provider.name, {})
@@ -191,6 +211,11 @@ class ProviderService:
             norm_type = "openai_compatible"
             if not str(base_url or "").strip():
                 base_url = "https://api.openai.com/v1"
+        if (
+            str(catalog_id or "").strip().lower().replace("-", "_") == "github_copilot"
+            and not str(base_url or "").strip()
+        ):
+            base_url = "https://api.githubcopilot.com"
         try:
             provider_enum = ProviderType(norm_type)
         except ValueError:

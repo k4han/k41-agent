@@ -262,6 +262,21 @@ async def build_provider_rows_with_sessions(
 
     rows = build_provider_rows(settings, expected_fields, default_provider)
     for row in rows:
+        catalog_id = str(row.get("catalog_id") or "").strip().lower().replace("-", "_")
+        if catalog_id == "github_copilot":
+            session = await asyncio.to_thread(
+                get_app_container(request).github_copilot_auth_manager.session, row["name"]
+            )
+            row["copilot_session"] = session
+            default_model = row["fields"]["default_model"]["info"]["value"]
+            api_key_configured = bool(row["fields"].get("api_key", {}).get("info", {}).get("value"))
+            row["ready"] = row["enabled"] and (session["connected"] or api_key_configured) and bool(default_model)
+            row["can_set_default"] = row["ready"] and not row["is_default"]
+            if not session["connected"] and not api_key_configured:
+                row["default_block_reason"] = "Sign in with Muse or set COPILOT_GITHUB_TOKEN first."
+            elif row["ready"] and not row["is_default"]:
+                row["default_block_reason"] = ""
+            continue
         if row["type"] != "chatgpt":
             continue
         session = await asyncio.to_thread(get_app_container(request).chatgpt_auth_manager.session, row["name"])

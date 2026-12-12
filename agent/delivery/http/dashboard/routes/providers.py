@@ -181,7 +181,8 @@ async def verify_dashboard_provider(
     if norm_type == "chatgpt" and (not provider_name or not same_type_for_verify or existing_name is None):
         return ProviderVerificationResponse(ok=False, message="Save a ChatGPT provider and sign in first.", error_code="INVALID_CONFIG")
 
-    if not api_key and norm_type != "chatgpt":
+    is_github_copilot = catalog_id.strip().lower().replace("-", "_") == "github_copilot"
+    if not api_key and norm_type != "chatgpt" and not is_github_copilot:
         return ProviderVerificationResponse(
             ok=False,
             message="API key is required.",
@@ -189,7 +190,7 @@ async def verify_dashboard_provider(
             latency_ms=0,
         )
 
-    if norm_type == "openai_compatible" and not base_url:
+    if norm_type == "openai_compatible" and not base_url and not is_github_copilot:
         return ProviderVerificationResponse(
             ok=False,
             message="Base URL is required for OpenAI-compatible providers.",
@@ -252,7 +253,8 @@ async def create_dashboard_provider(
         )
 
     api_key = body.api_key.strip()
-    if not api_key and provider_type != "chatgpt":
+    is_github_copilot = (body.catalog_id or "").strip().lower().replace("-", "_") == "github_copilot"
+    if not api_key and provider_type != "chatgpt" and not is_github_copilot:
         raise HTTPException(status_code=400, detail="API key is required.")
 
     if provider_type == "chatgpt" and (api_key or body.base_url.strip()):
@@ -331,6 +333,10 @@ async def delete_dashboard_provider(
     if service.get(f"llm.providers.{existing_name}.type") == "chatgpt":
         from agent.delivery.http.dashboard.routes.helpers.deps import get_app_container
         result = await asyncio.to_thread(get_app_container(request).chatgpt_auth_manager.remove_connection, existing_name)
+    elif str(service.get(f"llm.providers.{existing_name}.catalog_id") or "").strip().lower().replace("-", "_") == "github_copilot":
+        from agent.delivery.http.dashboard.routes.helpers.deps import get_app_container
+        await asyncio.to_thread(get_app_container(request).github_copilot_auth_manager.remove_connection, existing_name)
+        result = None
     else:
         result = None
 
@@ -482,6 +488,81 @@ async def cancel_chatgpt_sign_in(provider_name: str, attempt_id: str,
 async def sign_out_chatgpt(provider_name: str, request: Request, response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     auth, name = _chatgpt_connection(request, provider_name)
+    result = await asyncio.to_thread(auth.sign_out, name)
+    invalidate_agent_provider_options_cache()
+    return result
+
+
+def _copilot_connection(request: Request, provider_name: str):
+    from agent.delivery.http.dashboard.routes.helpers.deps import get_app_container
+
+    service = get_request_config_service(request)
+    name = provider_config_name(service, provider_name)
+    if name is None:
+        raise HTTPException(status_code=404, detail="Muse provider not found.")
+    catalog_id = str(service.get(f"llm.providers.{name}.catalog_id") or "").strip().lower().replace("-", "_")
+    if catalog_id != "github_copilot" and normalize_provider_name(name) != "github_copilot":
+        raise HTTPException(status_code=404, detail="Muse provider not found.")
+    return get_app_container(request).github_copilot_auth_manager, name
+
+
+@router.get("/dashboard-api/providers/{provider_name}/github-copilot/session")
+async def get_copilot_session(provider_name: str, request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    auth, name = _copilot_connection(request, provider_name)
+    return await asyncio.to_thread(auth.session, name)
+
+
+class StartCopilotSignInBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enterprise_url: str = Field(default="", max_length=512)
+
+
+@router.post("/dashboard-api/providers/{provider_name}/github-copilot/sign-in")
+async def start_copilot_sign_in(provider_name: str, request: Request, response: Response,
+                                body: StartCopilotSignInBody | None = None) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    from agent.internal.providers.github_copilot import GitHubCopilotAuthError
+
+    auth, name = _copilot_connection(request, provider_name)
+    try:
+        return await asyncio.to_thread(
+            auth.start_sign_in, name, enterprise_url=str(body.enterprise_url if body else ""),
+        )
+    except GitHubCopilotAuthError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.get("/dashboard-api/providers/{provider_name}/github-copilot/sign-in/{attempt_id}")
+async def get_copilot_sign_in(provider_name: str, attempt_id: str, request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    from agent.internal.providers.github_copilot import GitHubCopilotAuthError
+
+    auth, name = _copilot_connection(request, provider_name)
+    try:
+        return await asyncio.to_thread(auth.attempt_status, name, attempt_id)
+    except GitHubCopilotAuthError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.post("/dashboard-api/providers/{provider_name}/github-copilot/sign-in/{attempt_id}/cancel")
+async def cancel_copilot_sign_in(provider_name: str, attempt_id: str,
+                                 request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    from agent.internal.providers.github_copilot import GitHubCopilotAuthError
+
+    auth, name = _copilot_connection(request, provider_name)
+    try:
+        return await asyncio.to_thread(auth.cancel_sign_in, name, attempt_id)
+    except GitHubCopilotAuthError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+
+
+@router.post("/dashboard-api/providers/{provider_name}/github-copilot/sign-out")
+async def sign_out_copilot(provider_name: str, request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    auth, name = _copilot_connection(request, provider_name)
     result = await asyncio.to_thread(auth.sign_out, name)
     invalidate_agent_provider_options_cache()
     return result
