@@ -57,7 +57,7 @@
   gap: 16px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-1);
   margin-bottom: 20px;
 }
@@ -161,7 +161,7 @@
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -342,19 +342,19 @@
   display: flex;
   align-items: center;
   min-height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-2);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--input-subtle);
   transition: all 120ms ease;
 }
 
 .form-select:hover {
-  border-color: var(--border-strong);
+  border-color: var(--input-focus-border);
 }
 
 .form-select:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 8%, transparent);
 }
 
 .form-select--error {
@@ -362,6 +362,7 @@
 }
 
 .form-select--error:focus-within {
+  border-color: var(--danger);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
@@ -370,6 +371,7 @@
 }
 
 .form-select--valid:focus-within {
+  border-color: var(--success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 8%, transparent);
 }
 
@@ -383,9 +385,9 @@
   height: 100%;
   padding: 8px 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--fg);
+  color: var(--input-foreground);
   font-size: 0.8125rem;
   cursor: pointer;
   text-align: left;
@@ -426,9 +428,10 @@
   z-index: var(--z-form-select-menu);
   max-height: 240px;
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-sm);
+  background: var(--popover);
+  color: var(--popover-foreground);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
@@ -450,8 +453,8 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  border-bottom: 1px solid var(--popover-border);
+  background: var(--popover);
 }
 
 .form-select-search-icon {
@@ -464,7 +467,7 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--fg);
+  color: var(--popover-foreground);
   font-size: 0.75rem;
   outline: none;
 }
@@ -488,9 +491,9 @@
   width: 100%;
   padding: 8px 12px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
-  color: var(--fg);
+  color: var(--popover-foreground);
   font-size: 0.8125rem;
   cursor: pointer;
   text-align: left;
@@ -498,7 +501,7 @@
 }
 
 .form-select-option:hover:not(.form-select-option--disabled) {
-  background: var(--surface-2);
+  background: var(--popover-accent);
 }
 
 .form-select-option--active {
@@ -587,9 +590,9 @@
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
-  color: var(--accent-fg);
+  color: var(--accent-foreground);
   font-size: 0.6875rem;
   font-weight: 620;
 }
@@ -601,8 +604,8 @@
   height: 14px;
   border: none;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--accent-fg) 20%, transparent);
-  color: var(--accent-fg);
+  background: color-mix(in srgb, var(--accent-foreground) 20%, transparent);
+  color: var(--accent-foreground);
   font-size: var(--font-size-base);
   line-height: 1;
   cursor: pointer;
@@ -610,7 +613,7 @@
 }
 
 .form-select-tag-remove:hover {
-  background: color-mix(in srgb, var(--accent-fg) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-foreground) 30%, transparent);
 }
 
 /* Form Validation Components */
@@ -619,7 +622,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-1);
   border: 1px solid var(--border);
   margin-bottom: 16px;
@@ -641,7 +644,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 0.6875rem;
 }
 
@@ -666,7 +669,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 0.75rem;
   line-height: 1.4;
 }
@@ -766,7 +769,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--success) 5%, transparent);
   color: var(--success);
   font-size: 0.8125rem;
@@ -807,7 +810,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-1);
   border: 1px solid var(--border);
   margin-bottom: 20px;
@@ -815,7 +818,7 @@
 
 .form-progress-bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: calc(var(--radius) * 0.25);
   background: var(--surface-3);
   overflow: hidden;
 }
@@ -863,12 +866,12 @@
 
 .form-progress-step--completed .form-progress-step-indicator {
   background: var(--success);
-  color: white;
+  color: var(--success-foreground);
 }
 
 .form-progress-step--current .form-progress-step-indicator {
   background: var(--accent);
-  color: var(--accent-fg);
+  color: var(--accent-foreground);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
@@ -919,7 +922,7 @@
   gap: 8px;
   padding: 8px 16px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 0.8125rem;
   font-weight: 620;
   cursor: pointer;
@@ -933,19 +936,19 @@
 }
 
 .form-button--primary {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-color: var(--accent);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
 }
 
 .form-button--primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 88%, transparent);
+  background: color-mix(in srgb, var(--primary) 88%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 88%, transparent);
 }
 
 .form-button--secondary {
-  background: var(--surface-2);
-  color: var(--fg);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
   border-color: var(--border);
 }
 
@@ -956,12 +959,11 @@
 
 .form-button--danger {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--danger-foreground);
   border-color: var(--danger);
 }
 
 .dark .form-button--danger {
-  color: #0a0a0a;
   font-weight: 650;
 }
 
@@ -1010,7 +1012,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 0.8125rem;
   font-weight: 620;
 }
@@ -1058,7 +1060,7 @@
   gap: 4px;
   padding: 4px 8px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: inherit;
   font-size: 0.75rem;
@@ -1122,7 +1124,7 @@
 
 .form-skeleton-line {
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: linear-gradient(
     90deg,
     var(--surface-2) 25%,
@@ -1144,7 +1146,7 @@
 .form-input-skeleton-label {
   height: 14px;
   width: 120px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: linear-gradient(
     90deg,
     var(--surface-2) 25%,
@@ -1157,7 +1159,7 @@
 
 .form-input-skeleton-input {
   height: 36px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(
     90deg,
     var(--surface-2) 25%,
@@ -1171,7 +1173,7 @@
 .form-input-skeleton-helper {
   height: 12px;
   width: 80%;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: linear-gradient(
     90deg,
     var(--surface-2) 25%,
@@ -1229,7 +1231,7 @@
   cursor: pointer;
   user-select: none;
   transition: background-color 120ms ease;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 8px;
   margin: -8px;
 }
@@ -1356,7 +1358,7 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: calc(var(--radius) * 1.25);
   background: var(--surface);
   overflow: hidden;
   margin-bottom: 20px;
@@ -1463,7 +1465,7 @@
   }
 
   .form-card {
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
 
   .form-card--default,

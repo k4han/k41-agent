@@ -167,15 +167,15 @@
   left: calc(100% + 10px);
   top: 50%;
   transform: translateY(-50%) translateX(-4px);
-  background: var(--surface-1, #1e2024);
-  color: var(--fg, #f0f0f0);
+  background: var(--popover);
+  color: var(--popover-foreground);
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
   padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--popover-border);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
   pointer-events: none;
   opacity: 0;
@@ -197,9 +197,9 @@
 
 .settings-back-home {
   margin: 2px 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
+  border: 1px solid var(--sidebar-border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar-accent);
   font-weight: 600;
   transition:
     background-color 120ms ease,
@@ -208,9 +208,9 @@
 }
 
 .settings-back-home:hover {
-  background: var(--surface-3);
+  background: var(--sidebar-active);
   border-color: var(--border-strong);
-  color: var(--fg);
+  color: var(--sidebar-accent-foreground);
 }
 
 .settings-sidebar .brand-subtitle {
@@ -270,11 +270,11 @@
 .settings-nav-search-input {
   width: 100%;
   height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
   outline: none;
-  background: var(--surface-2);
-  color: var(--fg);
+  background: var(--input-background);
+  color: var(--input-foreground);
   padding: 0 28px 0 30px;
   font-size: 0.8125rem;
   transition:
@@ -288,9 +288,9 @@
 }
 
 .settings-nav-search-input:focus {
-  border-color: var(--border-strong);
-  background: var(--surface);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 7%, transparent);
+  border-color: var(--input-focus-border);
+  background: var(--input-background);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sidebar-ring) 7%, transparent);
 }
 
 .settings-nav-search-input:focus + .settings-nav-search-clear,
@@ -391,7 +391,7 @@
   font-size: 0.8125rem;
   text-align: center;
   border: 1px dashed var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-2) 60%, transparent);
   margin-top: 8px;
 }
@@ -421,7 +421,7 @@
   padding: 0 5px;
   border: 1px solid var(--border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface-2);
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -449,7 +449,7 @@
   font-weight: 600;
   transition: color 120ms ease;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   margin: -2px -6px;
 }
 
@@ -640,7 +640,7 @@
 
 .decision-evaluator-icon {
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-3);
   color: var(--primary);
 }
@@ -667,7 +667,7 @@
 .decision-evaluator-status {
   font-size: 0.625rem;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--success) 12%, transparent);
   color: var(--success);
   font-weight: 600;
@@ -812,7 +812,7 @@
   padding: 0 11px;
   font-size: 0.8125rem;
   font-weight: 600;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 
@@ -830,7 +830,7 @@
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  border-radius: 20px;
+  border-radius: calc(var(--radius) * 2.5);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -851,7 +851,7 @@
 .settings-category-pill.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--accent-fg);
+  color: var(--primary-foreground);
 }
 
 .settings-category-pill-badge {
@@ -870,7 +870,7 @@
 }
 
 .settings-category-pill.active .settings-category-pill-badge {
-  background: color-mix(in srgb, var(--accent-fg) 25%, transparent);
+  background: color-mix(in srgb, var(--primary-foreground) 25%, transparent);
   color: inherit;
 }
 
@@ -979,7 +979,7 @@
 .settings-list,
 .settings-table,
 .form-card {
-  border-radius: 10px;
+  border-radius: calc(var(--radius) * 1.25);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -1104,7 +1104,7 @@
   background: color-mix(in srgb, var(--surface-3) 50%, var(--surface));
   border: 1px solid var(--border);
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   letter-spacing: -0.02em;
   max-width: 240px;
   overflow: hidden;
@@ -1189,7 +1189,7 @@
   height: 34px;
   font-size: 0.8125rem;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .setting-control-panel .form-input-wrapper .input,
@@ -1204,7 +1204,7 @@
   font-size: 0.8125rem;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   line-height: 1.4;
 }
 
@@ -1215,7 +1215,7 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--border));
   background: color-mix(in srgb, var(--warning) 10%, var(--surface));
   color: var(--warning);
@@ -1251,7 +1251,7 @@
   width: min(640px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(12px);
@@ -1315,7 +1315,7 @@
   display: grid;
   gap: 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: calc(var(--radius) * 1.25);
   background: var(--surface);
   padding: 12px 14px;
 }
@@ -1352,7 +1352,7 @@
   display: grid;
   gap: 4px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--border);
   min-width: 0;
@@ -1633,7 +1633,7 @@
     scroll-snap-type: x proximity;
     scroll-padding-inline: 8px;
     scrollbar-width: none;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     padding: 4px;
   }
 
@@ -1735,7 +1735,7 @@
 .prompt-var-system-badge {
   font-size: 0.7rem;
   padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   line-height: 1.2;
 }
 
@@ -1772,7 +1772,7 @@
 .provider-connection-actions .btn { width: 32px; min-height: 32px; padding: 0; }
 .provider-connection-actions .btn[aria-pressed="true"] { color: var(--info); }
 .provider-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
-.provider-picker-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 16px; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; text-align: left; cursor: pointer; }
+.provider-picker-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 16px; background: var(--surface); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: left; cursor: pointer; }
 .provider-picker-card:hover { border-color: var(--primary); }
 .provider-picker-card > svg { margin-left: auto; flex-shrink: 0; }
 .provider-picker-logo { width: 36px; height: 36px; display: grid; place-items: center; object-fit: contain; flex-shrink: 0; }
@@ -1857,9 +1857,9 @@
 }
 
 .agent-list-name:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
-  border-radius: 2px;
+  border-radius: calc(var(--radius) * 0.25);
 }
 
 .agent-list-source.badge {
@@ -2022,7 +2022,7 @@
   max-height: 280px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 6px;
   background: var(--surface-2);
 }
@@ -2033,7 +2033,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition: background-color 100ms ease;
 }
 
@@ -2094,18 +2094,18 @@
 .settings-resource-search input {
   width: 100%;
   height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
   outline: none;
-  background: var(--surface);
-  color: var(--fg);
+  background: var(--input-background);
+  color: var(--input-foreground);
   padding: 0 12px 0 34px;
   font-size: 0.8125rem;
 }
 
 .settings-resource-search input:focus {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 8%, transparent);
+  border-color: var(--input-focus-border);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 8%, transparent);
 }
 
 .settings-resource-filters {

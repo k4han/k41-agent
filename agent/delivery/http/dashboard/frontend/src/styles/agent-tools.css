@@ -20,7 +20,7 @@
   }
   .agent-tools :is(button, input, select):focus-visible,
   .agent-tool-details :is(button, input, select):focus-visible {
-    outline: 2px solid var(--info);
+    outline: 2px solid var(--ring);
     outline-offset: 3px;
   }
   .agent-tools input[type="checkbox"],
@@ -55,7 +55,7 @@
     flex-shrink: 0;
     padding: 3px 7px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: calc(var(--radius) * 0.625);
     color: var(--muted);
     background: var(--surface);
     font-size: 0.75rem;
@@ -95,7 +95,7 @@
     padding: 7px 9px;
     margin-bottom: 3px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--muted);
     text-align: left;
@@ -156,7 +156,7 @@
     min-height: 29px;
     padding: 4px 9px;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: calc(var(--radius) * 0.625);
     background: transparent;
     color: var(--muted);
     font-size: 0.75rem;
@@ -180,9 +180,9 @@
     scrollbar-gutter: stable;
   }
   .agent-tools-catalog:focus-visible {
-    outline: 2px solid var(--info);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
-    border-radius: 5px;
+    border-radius: calc(var(--radius) * 0.625);
   }
   .agent-tools-group {
     margin-bottom: 20px;
@@ -217,7 +217,7 @@
   }
   .agent-tools-rows {
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     overflow: clip;
   }
   .agent-tools-row {
@@ -276,7 +276,7 @@
     width: 32px;
     height: 32px;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: calc(var(--radius) * 0.875);
     background: var(--surface);
     color: var(--muted);
     flex-shrink: 0;
@@ -334,7 +334,7 @@
     gap: 8px;
     padding: 28px 18px;
     border: 1px dashed var(--border-strong);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     color: var(--muted);
     text-align: center;
   }
@@ -358,7 +358,7 @@
     min-height: 0;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: calc(var(--radius) * 1.125);
     background: var(--surface);
   }
   .agent-tools-inspector-body {
@@ -369,7 +369,7 @@
   }
   .agent-tools-inspector-heading {
     flex-shrink: 0;
-    border-radius: 8px 8px 0 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -447,7 +447,7 @@
     background: var(--accent);
   }
   input.agent-tools-switch:checked::after {
-    background: var(--accent-fg);
+    background: var(--accent-foreground);
     transform: translateX(12px);
   }
   input.agent-tools-switch:disabled {
@@ -459,7 +459,7 @@
     color: var(--muted);
     padding: 11px;
     margin: 13px 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     font-size: 0.75rem;
     line-height: 1.6;
   }
@@ -534,7 +534,7 @@
     min-width: 0;
     min-height: 35px;
     padding: 7px 8px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     font-size: 0.8125rem;
   }
   .agent-tool-field-control .btn-icon {
@@ -572,7 +572,7 @@
   .agent-tools-server {
     min-width: 0;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     overflow: clip;
   }
   .agent-tools-server-heading {
@@ -629,7 +629,7 @@
   }
   .agent-tools-agent-list {
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: calc(var(--radius) * 0.875);
     overflow: clip;
   }
   .agent-tools-agent-list > .agent-tools-empty {
@@ -673,7 +673,7 @@
     padding: 16px;
     margin: 0;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
   }
   .agent-tools-permissions legend {
     display: inline-flex;

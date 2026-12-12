@@ -1097,7 +1097,7 @@ export function SkillsPage() {
                             "text-align": "center",
                             padding: "12px",
                             background: "var(--surface-2)",
-                            "border-radius": "8px",
+                            "border-radius": "var(--radius-md)",
                           }}
                         >
                           <img
@@ -1107,7 +1107,7 @@ export function SkillsPage() {
                               "max-width": "100%",
                               "max-height": "360px",
                               "object-fit": "contain",
-                              "border-radius": "4px",
+                              "border-radius": "var(--radius-xs)",
                             }}
                           />
                         </div>
@@ -1121,7 +1121,7 @@ export function SkillsPage() {
                         <div
                           style={{
                             padding: "8px 12px",
-                            "border-radius": "6px",
+                            "border-radius": "var(--radius-sm)",
                             background: "var(--surface-2)",
                             color: "var(--fg-muted)",
                             "font-size": "0.8125rem",

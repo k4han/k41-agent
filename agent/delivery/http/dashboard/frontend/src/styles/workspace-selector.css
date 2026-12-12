@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   padding: 14px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
@@ -67,7 +67,7 @@
   padding: 3px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   order: 1;
   flex: 0 1 auto;
   min-width: 0;
@@ -85,7 +85,7 @@
   gap: 6px;
   padding: 6px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-size-workspace);
@@ -140,7 +140,7 @@
   padding: 0 28px 0 10px;
   font-size: var(--font-size-workspace);
   font-weight: 550;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .workspace-backend-control .select-control-trigger.select-control-with-icon {
@@ -189,7 +189,7 @@
   padding-right: 32px !important;
   font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
   font-size: var(--font-size-workspace);
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   text-overflow: ellipsis;
 }
 
@@ -205,7 +205,7 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -226,7 +226,7 @@
   font-weight: 550;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   background: var(--surface-2);
   color: var(--fg);
   cursor: pointer;
@@ -247,7 +247,7 @@
   font-size: var(--font-size-workspace);
   font-weight: 600;
   padding: 0 14px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   white-space: nowrap;
 }
 
@@ -270,7 +270,7 @@
   gap: 5px;
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
   background: var(--surface-2);
   color: var(--fg);
   font-size: 0.6875rem;
@@ -302,7 +302,7 @@
   gap: 14px;
   padding: 14px 16px;
   border: 1px dashed var(--border-strong);
-  border-radius: 9px;
+  border-radius: calc(var(--radius) * 1.125);
   background: var(--surface-2);
   transition: all 0.15s ease;
 }
@@ -310,7 +310,7 @@
 .workspace-temp-icon-container {
   width: 42px;
   height: 42px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius) * 1.25);
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;
@@ -351,7 +351,7 @@
   font-size: var(--font-size-workspace);
   font-weight: 600;
   padding: 0 14px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
 }
 
 .workspace-active-tag {
@@ -363,7 +363,7 @@
   color: var(--success, #10b981);
   background: rgba(16, 185, 129, 0.12);
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* GITHUB & SANDBOX PANELS */
@@ -420,7 +420,7 @@
   padding-left: 30px !important;
   padding-right: 28px !important;
   font-size: var(--font-size-workspace);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .workspace-refresh-icon-btn {
@@ -447,7 +447,7 @@
 
 .workspace-options-scroll::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 3px;
+  border-radius: calc(var(--radius) * 0.375);
 }
 
 .workspace-item-card {
@@ -458,7 +458,7 @@
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   cursor: pointer;
   text-align: left;
@@ -516,7 +516,7 @@
   color: var(--muted);
   background: var(--surface-3);
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
   white-space: nowrap;
 }
@@ -585,7 +585,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
 }
 
 .workspace-browser-breadcrumbs {
@@ -606,14 +606,14 @@
 
 .workspace-browser-breadcrumbs::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 2px;
+  border-radius: calc(var(--radius) * 0.25);
 }
 
 .breadcrumb-btn {
   background: transparent;
   border: 0;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--muted);
   cursor: pointer;
   transition: all 0.15s ease;
@@ -669,7 +669,7 @@
   gap: 5px;
   padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--muted);
   font-size: 0.6875rem;
@@ -709,7 +709,7 @@
   padding-left: 26px !important;
   padding-right: 22px !important;
   font-size: 0.6875rem;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
 }
 
 .workspace-browser-new-folder-toggle {
@@ -720,7 +720,7 @@
   font-size: 0.6875rem;
   font-weight: 550;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
   white-space: nowrap;
 }
 
@@ -760,7 +760,7 @@
 
 .workspace-browser-list::-webkit-scrollbar-thumb {
   background: var(--border);
-  border-radius: 3px;
+  border-radius: calc(var(--radius) * 0.375);
 }
 
 .workspace-browser-item {
@@ -771,7 +771,7 @@
   width: 100%;
   min-height: 34px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg);
   padding: 4px 10px;

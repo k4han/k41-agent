@@ -21,7 +21,7 @@
 }
 
 .metric-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--info) 55%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--ring) 55%, transparent);
   outline-offset: 2px;
 }
 
@@ -541,9 +541,9 @@
 
 .session-item-link:focus-visible,
 .compact-list-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--info) 55%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--ring) 55%, transparent);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* --- Mobile responsive home layout (≤640px) --------------------------- */

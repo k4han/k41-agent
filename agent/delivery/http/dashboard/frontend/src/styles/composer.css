@@ -9,9 +9,9 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
+  border: 1px solid var(--input-focus-border);
+  border-radius: calc(var(--radius) * 1.25);
+  background: var(--input-background);
   padding: 0;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
   container: chat-composer / inline-size;
@@ -23,21 +23,21 @@
 }
 
 .chat-composer:focus-within {
-  border-color: color-mix(in srgb, var(--info, #2563eb) 65%, var(--border-strong));
+  border-color: color-mix(in srgb, var(--ring) 65%, var(--input-focus-border));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--info, #2563eb) 12%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--ring) 12%, transparent);
 }
 
 .dark .chat-composer {
-  background: var(--surface-2);
-  border-color: var(--border);
+  background: var(--input-subtle);
+  border-color: var(--input);
   box-shadow: none;
 }
 
 .dark .chat-composer:focus-within {
-  border-color: color-mix(in srgb, var(--info, #60a5fa) 55%, var(--border-strong));
+  border-color: color-mix(in srgb, var(--ring) 55%, var(--input-focus-border));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--info, #60a5fa) 16%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--ring) 16%, transparent);
 }
 
 .chat-composer > .chat-todos-box,
@@ -206,7 +206,7 @@
   position: absolute;
   inset: 0;
   z-index: var(--z-composer-dropzone);
-  border-radius: 9px;
+  border-radius: calc(var(--radius) * 1.125);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
@@ -441,7 +441,7 @@
   width: 100%;
   min-height: 38px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   background: var(--surface);
   color: var(--fg);
   padding: 8px 10px;
@@ -513,7 +513,7 @@
   min-height: 48px;
   resize: vertical;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   background: var(--surface);
   color: var(--fg);
   padding: 8px 10px;
@@ -582,7 +582,7 @@
 .chat-attachment-preview-img {
   max-width: 100%;
   max-height: 60vh;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   display: block;
   margin: 0 auto;
 }
@@ -590,7 +590,7 @@
 @media (max-width: 640px) {
   .composer.chat-composer {
     padding: 0;
-    border-radius: 10px;
+    border-radius: calc(var(--radius) * 1.25);
   }
 
 }

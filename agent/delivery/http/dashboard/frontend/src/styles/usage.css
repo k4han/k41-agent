@@ -225,7 +225,7 @@
 .usage-breakdown-bar {
   display: flex;
   height: 4px;
-  border-radius: var(--radius-sm, 2px);
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--surface-3);
   gap: 1px;

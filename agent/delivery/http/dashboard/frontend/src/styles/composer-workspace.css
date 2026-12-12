@@ -136,7 +136,7 @@
   height: 28px;
   padding: 0 8px 0 24px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   box-shadow: none;
   font-size: 12px;
@@ -197,7 +197,7 @@
 }
 
 .agent-model-popover--with-effort {
-  border-radius: 10px;
+  border-radius: calc(var(--radius) * 1.25);
 }
 
 .agent-model-popover--with-effort .agent-model-popover-header {
@@ -236,7 +236,7 @@
   min-height: 32px;
   box-sizing: border-box;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
 }
 
 .agent-model-popover--with-effort .model-item-row.selected,
@@ -267,7 +267,7 @@
   align-self: stretch;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -282,7 +282,7 @@
   flex: 0 0 28px;
   align-self: stretch;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -308,17 +308,12 @@
   min-width: 0;
   min-height: 0;
   max-height: calc(100dvh - 16px);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border: 1px solid var(--popover-border);
+  border-radius: calc(var(--radius) * 1.25);
   padding: 4px;
-  background: var(--surface);
-  color: var(--fg);
+  background: var(--popover);
+  color: var(--popover-foreground);
   box-shadow: var(--shadow);
-}
-
-.dark .model-effort-panel {
-  background: var(--surface-2);
-  border-color: var(--border);
 }
 
 .model-effort-heading {
@@ -342,7 +337,7 @@
   min-height: 34px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -379,7 +374,7 @@
 .model-item-effort-trigger:focus-visible,
 .model-item-favorite:focus-visible,
 .model-effort-option:focus-visible {
-  outline: 2px solid var(--info);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
@@ -412,7 +407,7 @@
   max-width: 100%;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -431,7 +426,7 @@
 }
 
 .composer-workspace-trigger:focus-visible {
-  outline: 2px solid var(--info);
+  outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 
@@ -463,10 +458,10 @@
   overflow: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--fg);
+  border: 1px solid var(--popover-border);
+  border-radius: calc(var(--radius) * 1.25);
+  background: var(--popover);
+  color: var(--popover-foreground);
   box-shadow: var(--shadow);
 }
 
@@ -477,7 +472,7 @@
   flex-shrink: 0;
   gap: 8px;
   padding: 6px 10px 6px 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--popover-border);
   font-size: var(--font-size-chat);
 }
 

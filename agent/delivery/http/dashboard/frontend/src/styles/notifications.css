@@ -39,7 +39,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--muted);
 }
@@ -48,7 +48,7 @@
   width: 32px;
   height: 32px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--fg);
 }
 
@@ -140,7 +140,7 @@
 }
 
 .notification-event:focus-visible {
-  outline: 2px solid var(--info);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 

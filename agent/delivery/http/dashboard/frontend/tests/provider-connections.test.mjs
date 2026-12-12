@@ -178,7 +178,7 @@ test("capability badge colors mathematically satisfy WCAG AA contrast ratio >= 4
   };
 
   const lightTokens = parseCssVars(rootBlock);
-  const darkTokens = parseCssVars(darkBlock);
+  const darkTokens = parseCssVars(rootBlock + darkBlock);
 
   const lightSurface = parseHexOrRgb(lightTokens["surface"]);
   const darkSurface = parseHexOrRgb(darkTokens["surface"]);

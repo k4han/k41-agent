@@ -253,7 +253,7 @@
 }
 
 .model-spec-button:focus-visible {
-  outline: 2px solid var(--border-strong);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -759,8 +759,8 @@
 }
 
 .model-pool-name-input-wrap:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px var(--ring);
 }
 
 .model-pool-name-prefix {

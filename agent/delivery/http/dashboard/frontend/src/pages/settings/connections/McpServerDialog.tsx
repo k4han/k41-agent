@@ -215,7 +215,7 @@ export function McpServerDialog(props: {
           fallback={
             <div class="stack" style={{ gap: "12px" }}>
               <Show when={props.initial?.error}>
-                <div class="panel" style={{ padding: "12px", "background-color": "rgba(239, 68, 68, 0.08)", "border": "1px solid rgb(239, 68, 68)", "border-radius": "6px", "margin-bottom": "8px" }}>
+                <div class="panel" style={{ padding: "12px", "background-color": "rgba(239, 68, 68, 0.08)", "border": "1px solid rgb(239, 68, 68)", "border-radius": "var(--radius-sm)", "margin-bottom": "8px" }}>
                   <div style={{ "font-weight": "bold", "color": "rgb(239, 68, 68)", "margin-bottom": "4px", "font-size": "0.8125rem" }}>Server Connection Error</div>
                   <div class="mono" style={{ "font-size": "0.75rem", "color": "rgb(239, 68, 68)", "word-break": "break-all" }}>{props.initial?.error}</div>
                 </div>
@@ -226,7 +226,7 @@ export function McpServerDialog(props: {
                   No tools exposed by this server. Try reloading the server tools or verifying its configuration.
                 </div>
               }>
-                <div style={{ display: "flex", "align-items": "center", gap: "10px", "margin-bottom": "8px", "padding": "12px", "background-color": "rgba(0, 0, 0, 0.02)", "border": "1px solid #e2e8f0", "border-radius": "8px" }}>
+                <div style={{ display: "flex", "align-items": "center", gap: "10px", "margin-bottom": "8px", "padding": "12px", "background-color": "rgba(0, 0, 0, 0.02)", "border": "1px solid #e2e8f0", "border-radius": "var(--radius-md)" }}>
                   {getServerIcon(props.initial?.name ?? "")}
                   <div class="settings-label-row">
                     <div style={{ "font-weight": "bold", "font-size": "var(--font-size-base)" }}>{props.initial?.name}</div>

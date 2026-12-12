@@ -53,7 +53,7 @@
   .app-shell-sidebar::after {
     position: absolute;
     inset: 0;
-    border-inline-end: 1px solid var(--border);
+    border-inline-end: 1px solid var(--sidebar-border);
     border-radius: inherit;
     pointer-events: none;
     content: "";
@@ -65,7 +65,7 @@
   }
 
   .app-shell--collapsed .app-shell-sidebar--open {
-    border-radius: 0 10px 10px 0;
+    border-radius: 0 calc(var(--radius) * 1.25) calc(var(--radius) * 1.25) 0;
     box-shadow: var(--shadow);
   }
 
@@ -96,7 +96,7 @@
   }
 
   .app-shell-nav-rail .nav-link:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--sidebar-ring);
     outline-offset: -2px;
   }
 
@@ -437,7 +437,7 @@
     height: 100vh;
     height: 100dvh;
     padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
-    border-right: 1px solid var(--border);
+    border-right: 1px solid var(--sidebar-border);
     box-shadow: var(--shadow);
     transform: translateX(-100%);
     visibility: hidden;
@@ -623,7 +623,7 @@
     margin-right: 2px;
     flex-shrink: 0;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--surface);
     color: var(--fg);
   }
@@ -633,7 +633,7 @@
   }
 
   .topbar .topbar-menu-toggle:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 }

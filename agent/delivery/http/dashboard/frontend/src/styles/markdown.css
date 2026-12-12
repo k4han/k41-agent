@@ -72,7 +72,7 @@
   margin: 0 0 12px;
   padding: 6px 14px;
   border-left: 3px solid var(--border-strong);
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: color-mix(in srgb, var(--surface-2) 40%, transparent);
   color: var(--muted);
 }
@@ -81,7 +81,7 @@
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: calc(var(--font-size-chat) * 0.92);
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
   background: var(--surface-2);
   border: 1px solid var(--border);
   overflow-wrap: anywhere;
@@ -91,7 +91,7 @@
 .message-markdown pre {
   margin: 0 0 12px;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--border);
   overflow-x: auto;
@@ -113,7 +113,7 @@
   min-width: 0;
   margin: 0 0 12px;
   border: 1px solid var(--code-frame-border, var(--border));
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--code-frame-bg, var(--surface-1));
   box-shadow: none;
   color: var(--fg);
@@ -164,7 +164,7 @@
   flex-shrink: 0;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   padding: 0;
@@ -217,7 +217,7 @@
   min-width: 0;
   margin: 0 0 12px;
   border: 1px solid var(--code-frame-border, var(--border));
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--code-frame-bg, var(--surface-1));
   box-shadow: none;
   color: var(--fg);
@@ -269,7 +269,7 @@
   flex-shrink: 0;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   padding: 0;
@@ -385,7 +385,7 @@
 
 .message-markdown img {
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 /* --- Mobile specific optimizations for markdown responses ------------ */
@@ -393,7 +393,7 @@
   /* Reduce border radius to save screen space */
   .message-markdown .markdown-code-frame,
   .message-markdown .markdown-mermaid-frame {
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     margin-bottom: 10px;
   }
 

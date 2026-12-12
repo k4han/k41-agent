@@ -93,7 +93,7 @@
 .workspace-run-file:focus-visible,
 .workspace-run-more:focus-visible,
 .workspace-run-other summary:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
@@ -195,7 +195,7 @@
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--muted);
 }
@@ -246,7 +246,7 @@
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
 }
 
@@ -263,7 +263,7 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 4px;
   margin: 8px -4px 0;
   transition: background 120ms ease;
@@ -281,7 +281,7 @@
   max-width: 280px;
   min-height: 26px;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 7px;
+  border-radius: calc(var(--radius) * 0.875);
   padding: 3px 6px;
   font-size: 0.75rem;
 }
@@ -292,7 +292,7 @@
   width: 20px;
   height: 20px;
   place-items: center;
-  border-radius: 5px;
+  border-radius: calc(var(--radius) * 0.625);
   overflow: hidden;
 }
 
@@ -359,7 +359,7 @@
 
 .activity-summary:focus-visible,
 .activity-body:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -692,7 +692,7 @@
 }
 
 .tool-call-arguments > summary:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
@@ -731,7 +731,7 @@
   min-width: 0;
   margin: 0 auto 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   overflow: hidden;
   transition: width 0.15s ease;
@@ -775,7 +775,7 @@
 .tool-html-preview-tag {
   font-size: 0.625rem;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   color: var(--primary);
   font-weight: 600;
@@ -796,7 +796,7 @@
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   overflow: hidden;
   height: 24px;
@@ -961,7 +961,7 @@
   min-width: 0;
   margin: 0 auto 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   padding: 12px;
 }

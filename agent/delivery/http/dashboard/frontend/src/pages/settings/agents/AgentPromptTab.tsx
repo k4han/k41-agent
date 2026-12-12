@@ -88,7 +88,7 @@ export function AgentPromptTab(props: {
                   "text-overflow": "ellipsis",
                   "white-space": "nowrap",
                   border: "1px solid var(--border, rgba(255, 255, 255, 0.08))",
-                  "border-radius": "6px",
+                  "border-radius": "var(--radius-sm)",
                   padding: "6px 10px",
                   background: variable.is_system
                     ? "color-mix(in srgb, var(--accent, #3b82f6) 5%, var(--surface-2, rgba(255, 255, 255, 0.02)))"
@@ -115,7 +115,7 @@ export function AgentPromptTab(props: {
                       "font-weight": "bold",
                       background: "var(--surface-3)",
                       padding: "1px 5px",
-                      "border-radius": "3px",
+                      "border-radius": "calc(var(--radius) * 0.375)",
                       border: "1px solid var(--border)",
                       "flex-shrink": "0",
                     }}
