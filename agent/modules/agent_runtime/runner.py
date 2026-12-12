@@ -985,13 +985,20 @@ def _find_plan_tool_call_id(messages: list[Any], fallback: str = "") -> str:
 
 def _allow_pending_control_resume(config, snapshot) -> None:
     call_ids = []
+    planners = {}
     for pending in getattr(snapshot, "interrupts", ()):
         value = _interrupt_value(pending)
         if isinstance(value, dict) and value.get("type") in {PLAN_REVIEW_INTERRUPT_TYPE, ASK_USER_INTERRUPT_TYPE}:
             if call_id := value.get("tool_call_id"):
                 call_ids.append(call_id)
+                if value.get("type") == PLAN_REVIEW_INTERRUPT_TYPE:
+                    planners[call_id] = value.get("planner_agent") or (
+                        getattr(snapshot, "metadata", None) or {}
+                    ).get("k41_run_agent_name")
     if call_ids:
         config["configurable"]["pending_control_tool_call_ids"] = call_ids
+    if planners:
+        config["configurable"]["pending_plan_agents"] = planners
 
 
 def _tool_permission_resume(thread_id, snapshot, approval):

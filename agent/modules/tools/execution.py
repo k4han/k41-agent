@@ -25,8 +25,21 @@ async def prepare_tool_calls(planned, runtime, *, describe):
     return await prepare_coding_calls(coding, runtime)
 
 
+def validate_tool_call_ids(calls) -> None:
+    """Require one addressable result per call, including direct and restored calls."""
+    seen = set()
+    for call in calls:
+        call_id = call.get("id")
+        if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+            raise ToolError(
+                ToolErrorCode.INVALID_INPUT, "Each tool call needs a distinct, nonempty ID."
+            )
+        seen.add(call_id)
+
+
 def resolve_dispatched_calls(calls, tools, workspace=None, config=None, *, restored_ids=frozenset()):
     """Translate wrapper calls without making their targets directly callable."""
+    validate_tool_call_ids(calls)
     if not any(call["name"] == "execute_tool" for call in calls):
         return calls, {}
     from agent.modules.tools.builtin.discovery.tools import ExecuteToolInput
@@ -37,11 +50,6 @@ def resolve_dispatched_calls(calls, tools, workspace=None, config=None, *, resto
     if catalog is None or "execute_tool" not in direct:
         raise ToolError(
             ToolErrorCode.PERMISSION_DENIED, "Tool dispatch is disabled for this agent."
-        )
-    call_ids = [call.get("id") for call in calls]
-    if not all(call_ids) or len(set(call_ids)) != len(call_ids):
-        raise ToolError(
-            ToolErrorCode.INVALID_INPUT, "Each tool call needs a distinct, nonempty ID."
         )
     deferred = selection.deferred
     effective = []

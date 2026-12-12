@@ -340,7 +340,7 @@ def normalize_setting_value(key: str, value: Any | None) -> Any | None:
         if not isinstance(value, bool):
             raise HTTPException(400, "Decision routing telemetry must be a boolean.")
         return value
-    if key.startswith("browser.") and value is not None:
+    if key.startswith(("browser.", "workflow.")) and value is not None:
         metadata = get_setting_metadata(key)
         if metadata["type"] == "number":
             minimum = metadata["min"]

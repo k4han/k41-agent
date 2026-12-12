@@ -168,6 +168,7 @@ RUNTIME_KEY_PATTERNS = [
     rf"^{re.escape(DISPLAY_TIMEZONE_CONFIG_KEY)}$",
     rf"^{re.escape(TERMINAL_TWO_LINE_PROMPT_KEY)}$",
     r"^recursion_limit$",
+    r"^workflow\.(max_repeated_failures|max_tool_calls|max_tokens|timeout_seconds)$",
     r"^decision\.(model|timeout|max_retries|default_provider|migration_version)$",
     r"^decision\.providers\.[A-Za-z0-9_-]+\.[A-Za-z0-9_]+$",
     r"^decision\.cloudflare\.(account_id|api_token|base_url)$",
@@ -207,6 +208,7 @@ DATABASE_RUNTIME_KEY_PATTERNS = [
     rf"^{re.escape(DISPLAY_TIMEZONE_CONFIG_KEY)}$",
     rf"^{re.escape(TERMINAL_TWO_LINE_PROMPT_KEY)}$",
     r"^recursion_limit$",
+    r"^workflow\.(max_repeated_failures|max_tool_calls|max_tokens|timeout_seconds)$",
     r"^decision\.(model|timeout|max_retries|default_provider|migration_version)$",
     r"^decision\.providers\.[A-Za-z0-9_-]+\.[A-Za-z0-9_]+$",
     r"^decision\.cloudflare\.(account_id|api_token|base_url)$",
@@ -355,6 +357,8 @@ def _expand_runtime_keys() -> set[str]:
     keys.add(DISPLAY_TIMEZONE_CONFIG_KEY)
     keys.add(TERMINAL_TWO_LINE_PROMPT_KEY)
     keys.add("recursion_limit")
+    keys.update({"workflow.max_repeated_failures", "workflow.max_tool_calls",
+                 "workflow.max_tokens", "workflow.timeout_seconds"})
     keys.update({"tools.permission_mode", "tools.permissions", "tools.shell", "tools.storage_root"})
     keys.update({"browser.executable_path", "browser.storage_root", "browser.idle_ttl_seconds", "browser.operation_timeout_seconds"})
     keys.update({"browser.handoff_timeout_seconds", "browser.max_sessions_per_owner", "browser.max_tabs_per_session"})
@@ -490,6 +494,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "google_calendar.enabled": True,
     "security.jwt_secret": "",
     "recursion_limit": 1000,
+    "workflow.max_repeated_failures": 3,
+    "workflow.max_tool_calls": 0,
+    "workflow.max_tokens": 0,
+    "workflow.timeout_seconds": 0,
     "subagents.max_concurrency": 8,
     "subagents.max_concurrency_per_thread": 4,
     "subagents.run_timeout_seconds": 0,
@@ -1176,6 +1184,26 @@ SETTING_METADATA: dict[str, dict[str, Any]] = {
         "label": "Two-line terminal prompt",
     },
     # Workflow execution settings
+    "workflow.max_repeated_failures": {
+        "type": "number", "category": "workflow", "min": 0, "step": 1,
+        "label": "Repeated tool failures",
+        "description": "Stop after this many identical failed batches in a row. Zero disables this limit.",
+    },
+    "workflow.max_tool_calls": {
+        "type": "number", "category": "workflow", "min": 0, "step": 1,
+        "label": "Tool calls per turn",
+        "description": "Maximum tool calls across all batches in one agent turn. Zero disables this limit.",
+    },
+    "workflow.max_tokens": {
+        "type": "number", "category": "workflow", "min": 0, "step": 1,
+        "label": "Model tokens per turn",
+        "description": "Stop starting new calls when cumulative model input and output reach this budget. Zero disables it.",
+    },
+    "workflow.timeout_seconds": {
+        "type": "number", "category": "workflow", "min": 0, "step": 1,
+        "label": "Agent timeout (seconds)",
+        "description": "Limit active model and tool execution time per turn. Zero disables this limit.",
+    },
     "recursion_limit": {
         "type": "number",
         "description": "Max recursion limit for LangGraph workflows",

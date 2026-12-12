@@ -37,6 +37,9 @@ enable_dashboard: true
 # - browser.* (local Chrome executable, private storage root, idle and operation timeouts)
 # - display.timezone (IANA timezone used to render dashboard timestamps)
 # - recursion_limit
+# - workflow.max_repeated_failures (default 3 consecutive identical failed tool batches)
+# - workflow.max_tool_calls, workflow.max_tokens, workflow.timeout_seconds (default 0)
+#   These limits apply to the model/tool loop per turn. Set any limit to 0 to disable it.
 
 # Platform-managed fallback in operator YAML (self-host only, optional).
 # Environment variables always win over these values. Prefer .env / secret

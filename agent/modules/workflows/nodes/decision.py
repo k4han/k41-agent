@@ -688,6 +688,8 @@ async def decision_node(
     pair = make_decision_context_messages(message_id, context, source=decision_source)
     return {
         "messages": [last_message.model_copy(update={"id": message_id}), *pair],
+        # The synthetic tool result starts a new turn even after a failed tool node.
+        "loop_progress": {},
         "decision_message_id": message_id,
         "decision_context_tool_call_id": pair[1].tool_call_id,
         "directory_tree": directory_tree,

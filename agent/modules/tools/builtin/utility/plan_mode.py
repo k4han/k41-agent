@@ -6,6 +6,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from agent.modules.tools.permissions.risk import RiskLevel
+from agent.modules.tools.runtime.context import get_context_value
 from agent.modules.tools.decorators import register_tool
 from agent.modules.tools.domain import ToolCapability, ToolCategory
 from agent.modules.tools.builtin.utility.plan_resume import (
@@ -61,6 +62,7 @@ def _request_plan_review(
         {
             "type": PLAN_REVIEW_INTERRUPT_TYPE,
             "tool_call_id": runtime.tool_call_id,
+            "planner_agent": get_context_value(getattr(runtime, "context", None), "agent_name", "default"),
             "plan": normalized_plan,
         }
     )

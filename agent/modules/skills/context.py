@@ -120,7 +120,8 @@ def model_skill_history(messages, active_skills: dict | None = None, *, insertio
 
 def skill_commands(messages) -> SkillCommandGroup:
     """Only explicit leading commands in the latest user message activate skills."""
-    latest = next((message for message in reversed(messages) if isinstance(message, HumanMessage)), None)
+    latest = next((message for message in reversed(messages) if isinstance(message, HumanMessage)
+                   and message.additional_kwargs.get("source") != "async_subagent"), None)
     if latest is None:
         return [], ""
     content = latest.content

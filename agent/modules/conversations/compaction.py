@@ -9,7 +9,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from langchain_core.messages import (
     AIMessage,
@@ -82,6 +82,14 @@ class CompactionSummaryError(RuntimeError):
 
 class CompactionBudgetError(ValueError):
     """Compaction cannot preserve a valid history within its input budget."""
+
+
+class SummaryTokenBudget(Protocol):
+    """Optional per-turn accounting for automatic compaction."""
+
+    def summary_output_limit(self, estimated_input: int) -> int: ...
+
+    def record_usage(self, response: BaseMessage, estimated_input: int) -> None: ...
 
 
 def get_default_keep_recent_messages() -> int:
@@ -209,6 +217,7 @@ async def _generate_context_summary(
     thread_id: str = "",
     timeout_seconds: float = COMPACTION_TIMEOUT_SECONDS,
     max_summary_tokens: int | None = None,
+    token_budget: SummaryTokenBudget | None = None,
 ) -> str:
     """Generate a summary using the internal conversation compactor agent card."""
     agent_config = get_catalog_service().get_agent(CONVERSATION_COMPACTOR_AGENT_NAME)
@@ -217,20 +226,26 @@ async def _generate_context_summary(
             f"Conversation compactor agent '{CONVERSATION_COMPACTOR_AGENT_NAME}' is unavailable."
         )
     formatted_history = _format_messages_for_summary(messages)
-    system_prompt = agent_config.system_prompt
-    if max_summary_tokens is not None:
-        system_prompt += COMPACTION_BUDGET_TEMPLATE.format(tokens=max_summary_tokens)
-    user_prompt = COMPACTION_INPUT_TEMPLATE.format(history=formatted_history)
+    user_message = HumanMessage(content=COMPACTION_INPUT_TEMPLATE.format(history=formatted_history))
+
+    while True:
+        system_prompt = agent_config.system_prompt
+        if max_summary_tokens is not None:
+            system_prompt += COMPACTION_BUDGET_TEMPLATE.format(tokens=max_summary_tokens)
+        prompt_messages = [SystemMessage(content=system_prompt), user_message]
+        if token_budget is None:
+            break
+        estimated_input = await asyncio.to_thread(count_tokens_approximately, prompt_messages)
+        remaining = token_budget.summary_output_limit(estimated_input)
+        if max_summary_tokens is not None and max_summary_tokens <= remaining:
+            break
+        # Recount the prompt after adding or changing the budget instruction.
+        max_summary_tokens = remaining
 
     resolved = get_resolved_chat_model(
         provider_name=agent_config.provider,
         model=agent_config.model or None,
     )
-    prompt_messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=user_prompt),
-    ]
-
     config = attach_usage_context(
         {"configurable": {"thread_id": thread_id}, "tags": ["context_compaction"], "metadata": {"context_compaction": True}},
         await load_usage_context(thread_id),
@@ -263,6 +278,9 @@ async def _generate_context_summary(
         raise CompactionSummaryError(
             f"Failed to generate conversation summary for thread '{thread_id}': {exc}"
         ) from exc
+    if token_budget is not None:
+        # Charge even empty or oversized summaries before another attempt.
+        token_budget.record_usage(response, estimated_input)
     summary_text = extract_final_text_content(getattr(response, "content", response)) or ""
     if not summary_text.strip():
         raise CompactionSummaryError(
@@ -309,10 +327,10 @@ def is_valid_message_sequence(msgs: list[BaseMessage]) -> bool:
                 return False
             tool_calls = getattr(m, "tool_calls", None) or []
             for tc in tool_calls:
-                if isinstance(tc, dict) and "id" in tc:
-                    active_tool_call_ids.add(tc["id"])
-                elif hasattr(tc, "id"):
-                    active_tool_call_ids.add(getattr(tc, "id"))
+                call_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
+                if not isinstance(call_id, str) or not call_id.strip() or call_id in active_tool_call_ids:
+                    return False
+                active_tool_call_ids.add(call_id)
         elif isinstance(m, ToolMessage):
             t_id = getattr(m, "tool_call_id", None)
             if not t_id or t_id not in active_tool_call_ids:
@@ -407,6 +425,7 @@ async def compact_message_history(
     max_retained_tokens: int | None = None,
     active_skills: dict | None = None,
     retain_from_id: str | None = None,
+    token_budget: SummaryTokenBudget | None = None,
 ) -> CompactedHistory:
     """Summarize a supplied history without reading or writing graph checkpoints."""
     from agent.modules.skills import bind_skill_context, model_skill_history, skill_events
@@ -490,6 +509,7 @@ async def compact_message_history(
         summary_text = await _generate_context_summary(
             summary_messages,
             thread_id=thread_id,
+            **({"token_budget": token_budget} if token_budget is not None else {}),
             **({"max_summary_tokens": summary_limit} if summary_limit is not None else {}),
         )
         injected_messages = inject(summary_text, cutoff_index)

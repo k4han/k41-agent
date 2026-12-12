@@ -46,8 +46,10 @@ database:
   # url: "postgresql+asyncpg://user:password@localhost:5432/k41_agent"
 
 # Runtime settings
-# Configure LLM providers, MCP servers, channels, tools, and recursion_limit
-# from the dashboard. Channel settings live at Settings > Channels.
+# Configure LLM providers, MCP servers, channels, tools, recursion_limit, and workflow limits
+# from the dashboard. Workflow limit keys are workflow.max_repeated_failures,
+# workflow.max_tool_calls, workflow.max_tokens, and workflow.timeout_seconds.
+# Channel settings live at Settings > Channels.
 # Global tool credentials live at Settings > Tools.
 
 # Paths
@@ -202,7 +204,16 @@ Với `google`, trường `base_url` sẽ bị bỏ qua.
 
 ## Runtime Database Configuration
 
-Các key `llm.*`, `mcp.servers.*`, `channels.*`, `tools.*` và `recursion_limit` được lưu trong DB. Dashboard ghi qua endpoint `/settings`; ConfigService đọc DB với priority cao hơn YAML.
+Các khóa `llm.*`, `mcp.servers.*`, `channels.*`, `tools.*`, `recursion_limit` và bốn khóa `workflow.*` bên dưới được lưu trong DB. Dashboard ghi qua endpoint `/settings`. ConfigService ưu tiên giá trị trong DB hơn YAML.
+
+| Khóa | Mặc định | Giới hạn |
+| --- | --- | --- |
+| `workflow.max_repeated_failures` | `3` | Số lô gọi công cụ giống nhau thất bại liên tiếp trước khi dừng. |
+| `workflow.max_tool_calls` | `0` | Tổng số lần gọi công cụ trong một lượt agent. |
+| `workflow.max_tokens` | `0` | Tổng số token đầu vào và đầu ra của các lần gọi mô hình trong một lượt agent, gồm cả compaction tự động. |
+| `workflow.timeout_seconds` | `0` | Thời gian thực thi mô hình và công cụ trong một lượt agent, tính bằng giây. |
+
+Đặt một khóa `workflow.*` thành `0` để tắt giới hạn tương ứng. `workflow.max_tokens` là ngân sách ước tính. Khi một lần gọi compaction thất bại hoặc hết thời gian chờ mà nhà cung cấp không trả về số liệu sử dụng, token đã tiêu thụ trong lần gọi đó có thể bị bỏ sót. Điều này cũng áp dụng cho các lần thử lại thất bại trong nhóm mô hình.
 
 `tools.*` là DB-owned: `YamlConfigSource` lọc các key này khỏi listings; chỉ có bước seed một lần khi attach database source mới copy từ `config.yaml` (nếu có) vào DB.
 

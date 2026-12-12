@@ -99,17 +99,27 @@ def test_response_reserve_defaults_match_context_capacity(window, reserve):
 
 
 @pytest.mark.parametrize("provider_type, limit_key", [("google", "max_output_tokens"), ("anthropic", "max_tokens"), ("openai", "max_tokens")])
+@pytest.mark.parametrize("requested, remaining, expected", [(200, None, 200), (2048, 500, 500), (None, 500, 500)])
 @pytest.mark.asyncio
-async def test_summary_output_limit_uses_provider_request_parameter(monkeypatch, compactor_catalog, provider_type, limit_key):
-    invoke = AsyncMock(return_value=AIMessage(content="Preserved constraints"))
+async def test_summary_output_limit_uses_provider_request_parameter(
+    monkeypatch, compactor_catalog, provider_type, limit_key, requested, remaining, expected,
+):
+    response = AIMessage(content="Preserved constraints")
+    invoke = AsyncMock(return_value=response)
     monkeypatch.setattr(compaction, "get_resolved_chat_model", lambda **kwargs: SimpleNamespace(
         model=SimpleNamespace(ainvoke=invoke), provider_type=provider_type, provider_name="test", model_name="test-model"))
     monkeypatch.setattr(compaction, "load_usage_context", AsyncMock(return_value=SimpleNamespace()))
     monkeypatch.setattr(compaction, "attach_usage_context", lambda config, identity: config)
-    await compaction._generate_context_summary(large_history(), max_summary_tokens=200)
-    assert invoke.await_args.kwargs[limit_key] == 200
+    budget = Mock(summary_output_limit=Mock(return_value=remaining)) if remaining is not None else None
+    await compaction._generate_context_summary(large_history(), max_summary_tokens=requested, token_budget=budget)
+    assert invoke.await_args.kwargs[limit_key] == expected
     assert invoke.await_args.kwargs["config"]["metadata"]["context_compaction"]
-    assert "Keep the summary within 200 tokens" in invoke.await_args.args[0][0].content
+    prompt = invoke.await_args.args[0]
+    assert f"Keep the summary within {expected} tokens" in prompt[0].content
+    if budget is not None:
+        estimated_input = compaction.count_tokens_approximately(prompt)
+        assert budget.summary_output_limit.call_args.args == (estimated_input,)
+        budget.record_usage.assert_called_once_with(response, estimated_input)
 
 
 @pytest.mark.parametrize("override", [False, True])

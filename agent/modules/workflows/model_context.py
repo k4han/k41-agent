@@ -16,6 +16,7 @@ from agent.modules.conversations import (
     CompactionSummaryError,
     compact_message_history,
 )
+from agent.modules.workflows.execution.loop_guard import LoopGuard
 from agent.modules.workflows.message_history import normalize_messages_for_chat_model
 from agent.modules.workflows.history_trim import trim_channel_history
 from agent.modules.workflows.run_config import DEFAULT_CONTEXT_COMPACT_THRESHOLD
@@ -99,6 +100,7 @@ async def prepare_model_context(
     tools: list | None = None,
     active_skills: dict | None = None,
     retain_from_id: str | None = None,
+    token_budget: LoopGuard | None = None,
 ) -> tuple[list[BaseMessage], list[BaseMessage]]:
     """Compact before every model call and trim channel history once per run."""
     override = getattr(context, "context_compact_threshold", None)
@@ -120,6 +122,7 @@ async def prepare_model_context(
                 current,
                 thread_id=str(config.get("configurable", {}).get("thread_id", "")),
                 max_retained_tokens=target_budget - await asyncio.to_thread(count, []),
+                **({"token_budget": token_budget} if token_budget is not None else {}),
                 **({"active_skills": active_skills} if active_skills is not None else {}),
                 **({"retain_from_id": retain_from_id} if retain_from_id is not None else {}),
             )
