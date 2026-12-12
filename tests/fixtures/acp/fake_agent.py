@@ -52,14 +52,35 @@ def client_request(method, params):
     return responses.pop(rid)["message"]
 
 
+def managed_mode_values():
+    """Mode values a real OpenCode exposes for the OPENCODE_CONFIG profile, if any."""
+    if "--opencode-managed" not in FLAGS:
+        return None
+    values = ["build", "plan"]
+    config_path = os.environ.get("OPENCODE_CONFIG")
+    if config_path and Path(config_path).is_file():
+        try:
+            agents = json.loads(Path(config_path).read_text(encoding="utf-8")).get("agents") or {}
+            values = [*agents, *values]
+        except (OSError, ValueError):
+            pass
+    return values
+
+
 def config_options():
+    mode_values = managed_mode_values()
+    mode_options = (
+        [{"value": value, "name": value} for value in mode_values]
+        if mode_values is not None
+        else [{"value": "default", "name": "Default"}, {"value": "yolo", "name": "Yolo"}]
+    )
     return [
         {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "fake-pro",
          "options": [{"value": "fake-pro", "name": "Fake Pro"}, {"value": "fake-lite", "name": "Fake Lite"}]},
         {"id": "thinking_level", "name": "Thinking Level", "category": "thought_level", "type": "select",
          "currentValue": "high", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
-        {"id": "mode", "name": "Session Mode", "category": "mode", "type": "select", "currentValue": "default",
-         "options": [{"value": "default", "name": "Default"}, {"value": "yolo", "name": "Yolo"}]},
+        {"id": "mode", "name": "Session Mode", "category": "mode", "type": "select",
+         "currentValue": "build" if mode_values is not None else "default", "options": mode_options},
     ]
 
 
@@ -333,7 +354,7 @@ def main():
             capabilities = {"loadSession": "--no-load" not in FLAGS,
                             "promptCapabilities": {"image": True},
                             "sessionCapabilities": {} if "--no-resume" in FLAGS else {"resume": {}},
-                            "_meta": {"antigravity": {"systemPrompt": {"append": True}}}}
+                            "_meta": {} if "--opencode-managed" in FLAGS else {"antigravity": {"systemPrompt": {"append": True}}}}
             if "--mcp-http" in FLAGS:
                 capabilities["mcpCapabilities"] = {"http": True, "sse": True}
             send({"jsonrpc": "2.0", "id": rid, "result": {
@@ -364,8 +385,20 @@ def main():
                 update(session_id, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "old prompt"}})
                 chunk(session_id, "old reply")
             send({"jsonrpc": "2.0", "id": rid, "result": session_setup_payload()})
+        elif method == "session/set_mode":
+            if "--opencode-managed-set-mode-fails" in FLAGS:
+                send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603, "message": "set_mode unavailable"}})
+                continue
+            managed = managed_mode_values()
+            valid = set(managed) if managed is not None else {"default", "yolo"}
+            if params.get("modeId") not in valid:
+                send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": "Invalid mode"}})
+                continue
+            send({"jsonrpc": "2.0", "id": rid, "result": {}})
         elif method == "session/set_config_option":
-            valid = {"model": {"fake-pro", "fake-lite"}, "thinking_level": {"low", "high"}, "mode": {"default", "yolo"}}
+            managed = managed_mode_values()
+            valid = {"model": {"fake-pro", "fake-lite"}, "thinking_level": {"low", "high"},
+                     "mode": set(managed) if managed is not None else {"default", "yolo"}}
             if params.get("value") not in valid.get(params.get("configId"), set()):
                 send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": "Invalid value"}})
                 continue

@@ -121,6 +121,9 @@ export type AcpTool = {
   name: string;
   description: string;
   always_enabled: boolean;
+  // Whether tools=null (no explicit selection) enables this tool. Differs per
+  // runtime: AGY enables everything, OpenCode only its default subset.
+  default_enabled?: boolean;
 };
 
 export type AgentCard = {
@@ -260,6 +263,7 @@ export type AgentToolsPayload = {
   tool_descriptions?: Record<string, string>;
   acp_unavailable_tools?: string[];
   acp_tools?: AcpTool[];
+  acp_opencode_tools?: AcpTool[];
   tool_config_schemas?: Record<string, ToolConfigSchema>;
   tool_config_effective?: Record<string, Record<string, unknown>>;
 };

@@ -99,6 +99,8 @@ def test_acp_native_catalog_and_card_selection_remain_separate_from_k41_tools(da
     native = {tool["name"]: tool for tool in catalog["acp_tools"]}
     assert native["send_message"]["always_enabled"] is True
     assert native["generate_image"]["always_enabled"] is False
+    opencode_native = {tool["name"] for tool in catalog["acp_opencode_tools"]}
+    assert {"read", "shell", "execute"} <= opencode_native and "view_file" not in opencode_native
     assert "acp:list_dir" not in catalog["tools"]
     payload = {**_payload("native-selection"), "graph_type": "acp_agent", "tools": ["list_dir"],
                "permission_mode": "ask", "system_prompt": "Visible card instructions.",

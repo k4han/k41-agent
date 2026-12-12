@@ -38,7 +38,7 @@ import { PermissionModePicker } from "@/components/PermissionModePicker";
 import { isAcpCard } from "@/lib/acp";
 import type { AgentMcpInstall, AgentsPayload, ToolConfigSchema } from "@/types";
 import { AgentToolConfig } from "./AgentToolConfig";
-import { acpToolName, hasToolDiscovery, isDiscoveryTool, isToolSelected } from "./agentForm";
+import { acpCatalog, acpToolName, hasToolDiscovery, isDiscoveryTool, isToolSelected } from "./agentForm";
 import type {
   AgentCapabilityTab,
   AgentForm,
@@ -131,7 +131,8 @@ export function AgentToolsTab(props: {
   const availableTools = createMemo(() =>
     props.toolGroups.flatMap((group) => group.tools),
   );
-  const nativeTool = (tool: string) => props.payload.acp_tools?.find((item) => item.name === acpToolName(tool));
+  const nativeTool = (tool: string) =>
+    acpCatalog(props.payload, props.form.acp?.agent)?.find((item) => item.name === acpToolName(tool));
   const isSelected = (tool: string) => isToolSelected(props.form, tool, props.payload);
   const discovery = () => hasToolDiscovery(props.form.tools);
   const isRequired = (tool: string) => Boolean(nativeTool(tool)?.always_enabled);
@@ -281,7 +282,7 @@ export function AgentToolsTab(props: {
           </div>
           <label class="agent-tool-enable">
             <span>
-              {isRequired(tool) ? "Always enabled by AGY" : discovery() && !nativeTool(tool)
+              {isRequired(tool) ? "Always enabled by the ACP agent" : discovery() && !nativeTool(tool)
                 ? (isSelected(tool) ? "Preloaded" : "Available on demand") : isSelected(tool)
                 ? "Enabled for this agent"
                 : "Enable for this agent"}
@@ -314,7 +315,7 @@ export function AgentToolsTab(props: {
               when={acpToolName(tool) === undefined}
               fallback={
                 <p class="agent-tool-notice">
-                  This native tool runs in AGY and follows the agent's permission mode.
+                  This native tool runs in the external agent and follows the agent's permission mode.
                 </p>
               }
             >

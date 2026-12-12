@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agent.modules.acp.agents import get_agent_definition
+from agent.modules.acp.agents import OPENCODE_AGENT_ID, get_agent_definition
 from agent.modules.acp.client import AcpClient
 from agent.modules.acp.errors import AcpConflict, AcpError, AcpNotInstalled, AcpRpcError
 from agent.modules.acp.installations import acp_data_root
-from agent.modules.acp.launcher import resolve_cli_command, runtime_key
+from agent.modules.acp.launcher import opencode_agent_id, resolve_cli_command, runtime_key, wrap_opencode_system_prompt
 from agent.modules.acp.process import AgentCommand
 from agent.modules.acp.tool_bridge import SessionTools, ToolBridge, ToolProvider
 from agent.modules.acp.turns import AcpTurn, PendingHandoff, PendingToolPermission
@@ -29,6 +29,14 @@ FINISHED_TURN_TTL_SECONDS = 3600.0
 STOP_COMMIT_TIMEOUT_SECONDS = 10.0
 SUPERSEDE_TIMEOUT_SECONDS = 10.0
 SESSION_LOST_NOTICE = "The earlier agent session could not be restored, so this one starts without earlier context."
+
+
+def _mode_option_values(result: dict[str, Any], config_id: str) -> list[str] | None:
+    """Selectable values of one config option in a session result, if reported."""
+    for option in result.get("configOptions") or []:
+        if isinstance(option, dict) and option.get("id") == config_id:
+            return [str(item["value"]) for item in option.get("options") or [] if isinstance(item, dict) and item.get("value") is not None]
+    return None
 
 CommandResolver = Callable[[str], AgentCommand]
 
@@ -52,9 +60,20 @@ class TurnRequest:
     native_grants: frozenset[str] = frozenset()
     can_interrupt: bool = False
     config_options: dict[str, str] | None = None
-    system_prompt: Callable[[], Awaitable[str]] | None = None
+    # OpenCode callers pass the already-resolved prompt: it is baked into the
+    # managed profile before the process starts and keys the runtime. Other
+    # callers may pass a lazy callable, resolved only when a fresh session
+    # actually needs the prompt (resumed turns never pay for it). The runtime
+    # key/process launch only receives the string form; a callable means the
+    # runtime does not bake the prompt (AGY).
+    system_prompt: str | Callable[[], Awaitable[str]] = ""
     tools: ToolProvider | None = None
     commit_stopped: Callable[[AcpTurn], Awaitable[None]] | None = None
+
+
+def _static_system_prompt(request: TurnRequest) -> str:
+    """The prompt text usable before a process starts, or "" for lazy prompts."""
+    return request.system_prompt if isinstance(request.system_prompt, str) else ""
 
 
 class AcpService:
@@ -90,10 +109,12 @@ class AcpService:
 
     # Client lifetime --------------------------------------------------------
 
-    async def client_for(self, agent_id: str, *, cwd: str | None = None, native_tools: list[str] | None = None) -> AcpClient:
+    async def client_for(
+        self, agent_id: str, *, cwd: str | None = None, native_tools: list[str] | None = None, system_prompt: str = "",
+    ) -> AcpClient:
         self.require_available(agent_id)
         self._loop = asyncio.get_running_loop()
-        key = runtime_key(agent_id, cwd, native_tools=native_tools)
+        key = runtime_key(agent_id, cwd, native_tools=native_tools, system_prompt=system_prompt)
         self._client_agents[key] = agent_id
         lock = self._client_locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -105,10 +126,9 @@ class AcpService:
                 # It died by itself. Stopping it still releases its job and pipes.
                 await asyncio.to_thread(client.stop)
             if self._resolve_command is None:
-                if agent_id == "antigravity-cli":
-                    command = await asyncio.to_thread(resolve_cli_command, cwd=cwd, native_tools=native_tools)
-                else:
-                    command = await asyncio.to_thread(resolve_cli_command, agent_id=agent_id, cwd=cwd, native_tools=native_tools)
+                command = await asyncio.to_thread(
+                    resolve_cli_command, agent_id=agent_id, cwd=cwd, native_tools=native_tools, system_prompt=system_prompt,
+                )
             else:
                 command = await asyncio.to_thread(self._resolve_command, agent_id)
             client = await asyncio.to_thread(AcpClient, command)
@@ -133,6 +153,22 @@ class AcpService:
             client = self._clients.pop(key, None)
             if client is not None:
                 await asyncio.to_thread(client.stop)
+
+    async def close_unused_runtime(self, key: str) -> None:
+        """Stop a runtime that no thread session or unresolved turn uses.
+
+        For one-shot probes (auth checks) whose runtime key matches no turn
+        process: without this, OpenCode probes leave a process — and its
+        orphan session — alive per workspace until the idle reap. The caller
+        is expected to hold the key (one hold), which does not count as use.
+        """
+        if any(session_runtime_key == key for session_runtime_key, _session_id in self._thread_sessions.values()):
+            return
+        if any(turn.runtime_key == key and turn.has_unresolved_work() for turn in self._turns.values()):
+            return
+        if self._holds.get(key, 0) > 1:
+            return
+        await self._restart_runtime(key)
 
     def agent_is_busy(self, agent_id: str) -> bool:
         if any(count and self._client_agents.get(key, key) == agent_id for key, count in self._holds.items()):
@@ -242,11 +278,13 @@ class AcpService:
         self._prune_finished()
         # Recorded before any I/O: a failure part-way must not allow a re-send.
         self._started_turn_ids.add(request.turn_id)
-        key = runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools)
+        key = runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools, system_prompt=_static_system_prompt(request))
         self._client_agents[key] = request.agent_id
         self.hold(key)
         try:
-            client = await self.client_for(request.agent_id, cwd=request.cwd, native_tools=request.native_tools)
+            client = await self.client_for(
+                request.agent_id, cwd=request.cwd, native_tools=request.native_tools, system_prompt=_static_system_prompt(request),
+            )
             session_id, blocks, notices = await self._prepare_session(client, request)
             tools = self._session_tools.get((key, session_id))
             turn = AcpTurn(
@@ -279,7 +317,7 @@ class AcpService:
         tool_names = await self._wanted_tool_names(client, request, notices)
         session_id = ""
         result: dict[str, Any] = {}
-        key = runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools)
+        key = runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools, system_prompt=_static_system_prompt(request))
         # Checkpoints without a runtime key predate CLI integration and cannot be resumed.
         previous_key = request.session_runtime_key
         configuration_changed = previous_key != key or (
@@ -303,13 +341,27 @@ class AcpService:
             # The thread moves to a new session and nothing uses this one again.
             self._forget_session((previous_key, request.session_id))
         blocks = [block for block in request.blocks if block.get("type") != "image" or client.supports_image()]
+        # OpenCode callers pass a resolved string (it keys the managed profile);
+        # lazy callables are only resolved below, at the moment a fresh session
+        # is actually created, so resumed turns never pay for prompt resolution.
+        prompt_text = _static_system_prompt(request)
+        # OpenCode carries the card prompt and native tool selection in the
+        # managed profile baked into this process. It only applies when the
+        # agent lists the managed id as a mode; older builds that ignore the
+        # OPENCODE_CONFIG file fall back to the injected prompt block below.
+        managed_id = (
+            opencode_agent_id(request.native_tools, prompt_text) if request.agent_id == OPENCODE_AGENT_ID else ""
+        )
+        managed_available = bool(managed_id) and managed_id in (_mode_option_values(result, "mode") or [])
+        fresh_session = False
+        append_via_meta = request.agent_id != OPENCODE_AGENT_ID and client.supports_system_prompt_append()
         if not session_id:
-            prompt_text = await request.system_prompt() if request.system_prompt else ""
+            fresh_session = True
+            if callable(request.system_prompt):
+                prompt_text = await request.system_prompt()
             meta = None
-            if prompt_text.strip() and client.supports_system_prompt_append():
+            if prompt_text.strip() and append_via_meta:
                 meta = {"antigravity": {"systemPrompt": {"append": prompt_text}}}
-            elif prompt_text.strip():
-                blocks.insert(0, {"type": "text", "text": f"<system_instructions>\n{prompt_text}\n</system_instructions>"})
             tools = self._tool_bridge.open_session(tool_names, request.tools) if tool_names else None
             with self._revoke_on_failure(tools):
                 result = await client.new_session(request.cwd, meta=meta, mcp_servers=self._mcp_servers(tools))
@@ -317,8 +369,35 @@ class AcpService:
                 if not session_id:
                     raise AcpError("The agent did not return a session id.")
             self._bind_tools((key, session_id), tools)
+            managed_available = bool(managed_id) and managed_id in (_mode_option_values(result, "mode") or [])
+        if fresh_session and request.agent_id == OPENCODE_AGENT_ID and not managed_available:
+            notices.append(
+                "This OpenCode version did not load the K41 managed agent, so the card's native tool "
+                "selection may not apply. Update OpenCode, then retry."
+            )
+        if fresh_session and prompt_text.strip() and not managed_available and not append_via_meta:
+            injected = wrap_opencode_system_prompt(prompt_text) if request.agent_id == OPENCODE_AGENT_ID else prompt_text
+            blocks.insert(0, {"type": "text", "text": f"<system_instructions>\n{injected}\n</system_instructions>"})
         client.live_sessions.add(session_id)
-        notices.extend(await self._apply_config_options(client, session_id, result, request.config_options, key=key))
+        wanted_options = dict(request.config_options or {})
+        if managed_available:
+            wanted_options["mode"] = managed_id
+        applied_notices, managed_mode_failed = await self._apply_config_options(
+            client, session_id, result, wanted_options, key=key, allowed_mode=managed_id if managed_available else "",
+        )
+        notices.extend(applied_notices)
+        if managed_mode_failed and prompt_text.strip() and not append_via_meta:
+            # The agent listed the managed mode but refused the switch, so the
+            # turn would otherwise run under the default agent with neither the
+            # card prompt nor the managed tool selection. The prompt block is
+            # sent after this returns, so fall back to injecting the card
+            # instructions now.
+            injected = wrap_opencode_system_prompt(prompt_text) if request.agent_id == OPENCODE_AGENT_ID else prompt_text
+            blocks.insert(0, {"type": "text", "text": f"<system_instructions>\n{injected}\n</system_instructions>"})
+            notices.append(
+                "The K41 managed OpenCode agent could not be selected, so the card's native tool "
+                "selection may not apply; the card instructions were included with the prompt instead."
+            )
         return session_id, blocks, notices
 
     async def _wanted_tool_names(self, client: AcpClient, request: TurnRequest, notices: list[str]) -> frozenset[str]:
@@ -400,7 +479,7 @@ class AcpService:
                 raise
             logger.info("ACP session could not be restored (code %s).", exc.code)
             return "", {}
-        self._bind_tools((runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools), request.session_id), tools)
+        self._bind_tools((runtime_key(request.agent_id, request.cwd, native_tools=request.native_tools, system_prompt=_static_system_prompt(request)), request.session_id), tools)
         return request.session_id, result
 
     async def _apply_config_options(
@@ -411,19 +490,38 @@ class AcpService:
         wanted: dict[str, str] | None,
         *,
         key: str,
-    ) -> list[str]:
+        allowed_mode: str = "",
+    ) -> tuple[list[str], bool]:
+        """Apply wanted options; the bool reports a failed managed-mode switch."""
         session_key = (key, session_id)
         self._record_options(session_key, session_result)
         if not wanted:
-            return []
+            return [], False
         applied = self._applied_options.setdefault(session_key, {})
         categories = self._option_categories.get(session_key, {})
         notices: list[str] = []
+        managed_mode_failed = False
         # A model change can reset what depends on it, so the model is set first.
         for config_id, value in sorted(wanted.items(), key=lambda item: categories.get(item[0]) != "model"):
-            if categories.get(config_id) == "mode":
-                # Tool approvals belong to the card's permission_mode.
+            if categories.get(config_id) == "mode" and value != allowed_mode:
+                # Tool approvals belong to the card's permission_mode. The one
+                # exception is the K41 managed OpenCode agent, whose baked-in
+                # permissions ask before every selected native tool.
                 notices.append(f"The agent kept its current '{config_id}' setting because K41 controls tool approvals.")
+                continue
+            if config_id == "mode" and value == allowed_mode:
+                # Always re-assert: sessions created before this path existed
+                # report the managed mode as current while still running the
+                # previous agent's system prompt, so the recorded value
+                # cannot be trusted to skip the switch.
+                try:
+                    self._record_options(session_key, await client.set_mode(session_id, value))
+                    applied[config_id] = value
+                except AcpRpcError as exc:
+                    if exc.auth_required:
+                        raise
+                    managed_mode_failed = True
+                    notices.append(f"The agent kept its current '{config_id}' setting because '{value}' is not available.")
                 continue
             if applied.get(config_id) == value:
                 continue
@@ -434,7 +532,7 @@ class AcpService:
                 if exc.auth_required:
                     raise
                 notices.append(f"The agent kept its current '{config_id}' setting because '{value}' is not available.")
-        return notices
+        return notices, managed_mode_failed
 
     def _record_options(self, session_id: tuple[str, str], result: dict[str, Any]) -> None:
         """Remember what the agent reported; a live session reports nothing until it changes."""

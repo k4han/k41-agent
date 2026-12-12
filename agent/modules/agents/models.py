@@ -70,12 +70,18 @@ class AcpAgentSettings(BaseModel):
             data["tools"] = None if TypeAdapter(bool).validate_python(legacy) else []
         return data
 
-    @field_validator("tools")
-    @classmethod
-    def normalize_tools(cls, value: list[str] | None) -> list[str] | None:
-        from agent.modules.acp import normalize_native_tools
+    @model_validator(mode="after")
+    def normalize_tools(self) -> "AcpAgentSettings":
+        """Validate native tool names against the catalog of the chosen runtime."""
+        if self.agent == "opencode":
+            from agent.modules.acp import normalize_opencode_tools
 
-        return normalize_native_tools(value)
+            self.tools = normalize_opencode_tools(self.tools)
+        else:
+            from agent.modules.acp import normalize_native_tools
+
+            self.tools = normalize_native_tools(self.tools)
+        return self
 
 
 def normalize_acp_card(data: Any) -> Any:

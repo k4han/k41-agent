@@ -1,6 +1,7 @@
 """CLI discovery, launch isolation and backward-compatible ACP card settings."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -15,7 +16,14 @@ from agent.modules.acp import launcher
 from agent.modules.acp.agents import AGENT_DEFINITIONS, ANTIGRAVITY_CLI_AGENT_ID, OPENCODE_AGENT_ID
 from agent.modules.acp.auth import AcpAuthManager
 from agent.modules.acp.errors import AcpError, AcpNotInstalled
-from agent.modules.acp.native_tools import ALWAYS_ENABLED_TOOL_NAMES, effective_native_tools, native_tools_payload
+from agent.modules.acp.native_tools import (
+    ALWAYS_ENABLED_TOOL_NAMES,
+    effective_native_tools,
+    effective_opencode_tools,
+    native_tools_payload,
+    normalize_opencode_tools,
+    opencode_native_tools_payload,
+)
 from agent.modules.acp.process import AgentCommand
 from agent.modules.acp.service import AcpService, TurnRequest
 from agent.modules.acp.tool_bridge import ToolOutput
@@ -93,6 +101,177 @@ def test_opencode_command_resolution_and_runtime_key(tmp_path, monkeypatch):
     cmd = launcher.resolve_cli_command(OPENCODE_AGENT_ID, cwd=str(tmp_path))
     assert cmd.argv == [fake_bin, "acp"]
     assert cmd.cwd == tmp_path
+    assert Path(cmd.env["OPENCODE_CONFIG"]).is_file()
+
+
+def test_opencode_tools_validate_against_opencode_actions():
+    assert AcpAgentSettings(agent=OPENCODE_AGENT_ID, tools=["shell", "read", "read"]).tools == ["read", "shell"]
+    assert AcpAgentSettings(agent=OPENCODE_AGENT_ID, tools=[]).tools == []
+    assert AcpAgentSettings(agent=OPENCODE_AGENT_ID).tools is None
+    with pytest.raises(ValueError, match="Unknown OpenCode tools"):
+        AcpAgentSettings(agent=OPENCODE_AGENT_ID, tools=["bogus_tool"])
+    # Pre-catalog cards could carry AGY names; they map to OpenCode equivalents
+    # instead of invalidating the card, and AGY-only helpers are dropped.
+    assert AcpAgentSettings(
+        agent=OPENCODE_AGENT_ID, tools=["view_file", "run_command", "manage_task"],
+    ).tools == ["read", "shell"]
+    with pytest.raises(ValueError, match="Unknown ACP tools"):
+        AcpAgentSettings(agent=CLI, tools=["read"])
+    assert normalize_opencode_tools(None) is None
+    assert effective_opencode_tools([]) == []
+    defaults = effective_opencode_tools(None)
+    assert {"read", "glob", "grep", "edit", "shell"} <= set(defaults)
+    assert "execute" not in defaults and "subagent" not in defaults
+    assert {tool["name"] for tool in opencode_native_tools_payload()} >= {"read", "execute", "browser"}
+    # The dashboard reads default_enabled to show what tools=None enables; it
+    # must agree with effective_opencode_tools(None) exactly.
+    payload_defaults = {tool["name"] for tool in opencode_native_tools_payload() if tool["default_enabled"]}
+    assert payload_defaults == set(defaults)
+
+
+def test_opencode_launch_publishes_managed_profile_without_user_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "cli_details", lambda agent_id=OPENCODE_AGENT_ID, refresh=False: {
+        "executable_path": "opencode", "version": "2.5.1", "error": None,
+    })
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    command = launcher.resolve_cli_command(
+        OPENCODE_AGENT_ID, cwd=str(workspace), native_tools=["read", "shell"], system_prompt="Be brief.",
+    )
+    profile = Path(command.env["OPENCODE_CONFIG"])
+    assert command.argv == ["opencode", "acp"]
+    assert profile.name.endswith(".jsonc") and profile.is_relative_to(tmp_path / "k41" / "acp" / "opencode")
+    body = json.loads(profile.read_text(encoding="utf-8"))
+    (agent_id, agent) = next(iter(body["agents"].items()))
+    assert agent_id == launcher.opencode_agent_id(["read", "shell"], "Be brief.")
+    assert agent["mode"] == "primary"
+    assert "<k41-system-prompt>\nBe brief.\n</k41-system-prompt>" in agent["system"]
+    assert "output only the text inside" in agent["system"]
+    assert agent["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
+    assert {"action": "read", "resource": "*", "effect": "ask"} in agent["permissions"]
+    assert {"action": "shell", "resource": "*", "effect": "ask"} in agent["permissions"]
+    assert {"action": "k41_*", "resource": "*", "effect": "allow"} in agent["permissions"]
+    # The same rules at the top level constrain subagent sessions, which do not
+    # inherit the managed primary agent's ruleset.
+    assert body["permissions"] == agent["permissions"]
+    assert body["plugins"] == [f"./{agent_id}.plugin"]
+    plugin = (profile.parent / f"{agent_id}.plugin" / "index.mjs").read_text(encoding="utf-8")
+    assert f'const AGENT = "{agent_id}"' in plugin
+    assert 'const SYSTEM_PROMPT = "Be brief."' in plugin
+    assert "<k41-system-prompt>" in plugin and '"context"' in plugin
+    assert not (workspace / ".opencode").exists() and not (workspace / "opencode.jsonc").exists()
+
+    again = launcher.resolve_cli_command(
+        OPENCODE_AGENT_ID, cwd=str(workspace), native_tools=["shell", "read"], system_prompt="Be brief.",
+    )
+    assert again.env == command.env
+    changed = launcher.resolve_cli_command(
+        OPENCODE_AGENT_ID, cwd=str(workspace), native_tools=["read"], system_prompt="Be brief.",
+    )
+    assert changed.env["OPENCODE_CONFIG"] != command.env["OPENCODE_CONFIG"]
+    assert launcher.runtime_key(OPENCODE_AGENT_ID, str(workspace), native_tools=["read"], system_prompt="A") != \
+        launcher.runtime_key(OPENCODE_AGENT_ID, str(workspace), native_tools=["read"], system_prompt="B")
+    assert launcher.runtime_key(OPENCODE_AGENT_ID, str(workspace), native_tools=["read"]) != \
+        launcher.runtime_key(OPENCODE_AGENT_ID, str(workspace), native_tools=["shell"])
+
+
+@pytest.mark.asyncio
+async def test_opencode_turn_selects_managed_agent_instead_of_injecting_prompt(tmp_path):
+    state = tmp_path / "fake-state"
+    profile, agent_id = launcher.managed_opencode_profile(["read"], "Card system prompt.")
+
+    service = AcpService(command_resolver=lambda _agent: AgentCommand(
+        argv=[sys.executable, "-I", "-u", str(FAKE_AGENT), str(state), "--opencode-managed"],
+        cwd=tmp_path, env={"OPENCODE_CONFIG": str(profile)},
+    ))
+    try:
+        turn = await service.begin_turn(TurnRequest(
+            turn_id="t1", thread_id="th1", agent_id=OPENCODE_AGENT_ID, cwd=str(tmp_path),
+            native_tools=["read"], system_prompt="Card system prompt.",
+            blocks=[{"type": "text", "text": "scenario:echo"}],
+        ))
+        while not turn.done:
+            turn.take_events()
+            await turn.wait_for_progress()
+        turn.take_events()
+        assert turn.error is None
+        rows = [json.loads(line) for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+        prompts = [row["params"] for row in rows if row.get("method") == "session/prompt"]
+        modes = [row["params"] for row in rows if row.get("method") == "session/set_mode"]
+        config_modes = [row["params"] for row in rows if row.get("method") == "session/set_config_option"
+                        and row["params"].get("configId") == "mode"]
+        assert prompts and "<system_instructions>" not in json.dumps(prompts)
+        # set_config_option would keep OpenCode's original system prompt
+        # dominant; only set_mode replaces it, so K41 must use that path.
+        assert modes and modes[0]["modeId"] == agent_id
+        assert not config_modes
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_opencode_turn_falls_back_to_injected_prompt_when_profile_unavailable(tmp_path):
+    state = tmp_path / "fake-state"
+    service = AcpService(command_resolver=lambda _agent: AgentCommand(
+        argv=[sys.executable, "-I", "-u", str(FAKE_AGENT), str(state), "--opencode-managed"],
+        cwd=tmp_path, env={"OPENCODE_CONFIG": str(tmp_path / "missing.jsonc")},
+    ))
+    try:
+        turn = await service.begin_turn(TurnRequest(
+            turn_id="t1", thread_id="th1", agent_id=OPENCODE_AGENT_ID, cwd=str(tmp_path),
+            native_tools=["read"], system_prompt="Card system prompt.",
+            blocks=[{"type": "text", "text": "scenario:echo"}],
+        ))
+        while not turn.done:
+            turn.take_events()
+            await turn.wait_for_progress()
+        events = turn.take_events()
+        assert turn.error is None
+        rows = [json.loads(line) for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+        prompts = [row["params"] for row in rows if row.get("method") == "session/prompt"]
+        assert "<system_instructions>" in json.dumps(prompts)
+        assert "Card system prompt." in json.dumps(prompts)
+        assert not [row for row in rows if row.get("method") == "session/set_config_option"
+                    and row["params"].get("configId") == "mode"]
+        assert "managed agent" in turn.final_text(turn.result_notice()) or any(
+            "managed agent" in str(event.get("content", "")) for event in events)
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_opencode_turn_injects_prompt_when_set_mode_fails(tmp_path):
+    # The managed mode is listed, so no fallback happens at session creation;
+    # when set_mode then rejects the switch, the card prompt must still be
+    # injected instead of running bare under the default agent.
+    state = tmp_path / "fake-state"
+    profile, _agent_id = launcher.managed_opencode_profile(["read"], "Card system prompt.")
+    service = AcpService(command_resolver=lambda _agent: AgentCommand(
+        argv=[sys.executable, "-I", "-u", str(FAKE_AGENT), str(state),
+              "--opencode-managed", "--opencode-managed-set-mode-fails"],
+        cwd=tmp_path, env={"OPENCODE_CONFIG": str(profile)},
+    ))
+    try:
+        turn = await service.begin_turn(TurnRequest(
+            turn_id="t1", thread_id="th1", agent_id=OPENCODE_AGENT_ID, cwd=str(tmp_path),
+            native_tools=["read"], system_prompt="Card system prompt.",
+            blocks=[{"type": "text", "text": "scenario:echo"}],
+        ))
+        while not turn.done:
+            turn.take_events()
+            await turn.wait_for_progress()
+        events = turn.take_events()
+        assert turn.error is None
+        rows = [json.loads(line) for line in (state / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+        prompts = [row["params"] for row in rows if row.get("method") == "session/prompt"]
+        modes = [row["params"] for row in rows if row.get("method") == "session/set_mode"]
+        assert modes
+        assert "<system_instructions>" in json.dumps(prompts)
+        assert "Card system prompt." in json.dumps(prompts)
+        assert "managed OpenCode agent could not be selected" in turn.final_text(turn.result_notice()) or any(
+            "could not be selected" in str(event.get("content", "")) for event in events)
+    finally:
+        await service.close()
 
 
 def test_tools_only_card_round_trip_and_compatible_defaults():
@@ -310,6 +489,22 @@ async def test_native_auth_probes_are_scoped_and_credentials_stay_external(tmp_p
 
 
 @pytest.mark.asyncio
+async def test_opencode_auth_probe_closes_its_unused_runtime(tmp_path, monkeypatch):
+    # Turn processes are isolated per card prompt, so the probe's runtime key
+    # matches no turn process; the probe must not leave it running afterwards.
+    monkeypatch.setattr("agent.modules.acp.auth.cli_details", lambda *a, **_kw: {"executable_path": "opencode", "error": None})
+    service = AcpService(command_resolver=lambda _agent: AgentCommand(
+        argv=[sys.executable, "-I", "-u", str(FAKE_AGENT), str(tmp_path)], cwd=tmp_path,
+    ))
+    try:
+        status = await AcpAuthManager(service).status(OPENCODE_AGENT_ID, cwd=str(tmp_path))
+        assert status["signed_in"]
+        assert not service._clients
+    finally:
+        await service.close()
+
+
+@pytest.mark.asyncio
 async def test_default_service_resolves_cli_and_forwards_startup_context(tmp_path, monkeypatch):
     calls = []
 
@@ -321,7 +516,7 @@ async def test_default_service_resolves_cli_and_forwards_startup_context(tmp_pat
     service = AcpService()
     try:
         await service.client_for(CLI, cwd=str(tmp_path), native_tools=["view_file"])
-        assert calls == [{"cwd": str(tmp_path), "native_tools": ["view_file"]}]
+        assert calls == [{"agent_id": CLI, "cwd": str(tmp_path), "native_tools": ["view_file"], "system_prompt": ""}]
         with pytest.raises(AcpError, match="Unknown ACP agent"):
             await service.client_for("antigravity-acp", cwd=str(tmp_path))
         assert len(calls) == 1
@@ -395,8 +590,7 @@ async def test_live_cli_uses_card_prompt_native_selection_and_bridge(tmp_path, m
             calls.append(name)
             return ToolOutput("K41_TOOL_OK")
 
-    async def instructions():
-        return "Always begin your final response with K41_CUSTOM_PROMPT_OK."
+    instructions = "Always begin your final response with K41_CUSTOM_PROMPT_OK."
 
     service = AcpService()
     events = []
@@ -423,5 +617,62 @@ async def test_live_cli_uses_card_prompt_native_selection_and_bridge(tmp_path, m
             assert all(event.get("name") != "acp_read" for event in events)
         assert all(event.get("name") != "acp_execute" for event in events)
         assert not (workspace / ".agents").exists()
+    finally:
+        await service.close()
+
+
+@pytest.mark.live
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.environ.get("K41_LIVE_OPENCODE_ACP") != "1", reason="Set K41_LIVE_OPENCODE_ACP=1 with opencode installed and signed in.")
+@pytest.mark.parametrize("native_tools", [[], ["read"]], ids=["none", "read_only"])
+async def test_live_opencode_uses_managed_agent_prompt_tools_and_bridge(tmp_path, monkeypatch, native_tools):
+    """Catch OpenCode ignoring OPENCODE_CONFIG and falling back to its default agent."""
+    from agent.modules.tools.builtin.file.models import InvocationContext
+
+    monkeypatch.setenv("K41_AGENT_HOME", str(tmp_path / "k41"))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    marker = "K41_NATIVE_" + uuid.uuid4().hex
+    native_file = workspace / "probe.txt"
+    native_file.write_text(marker, encoding="utf-8")
+    calls = []
+
+    class Provider:
+        async def tool_names(self):
+            return frozenset({"k41_probe_echo"})
+
+        async def list_tools(self):
+            return [{"name": "k41_probe_echo", "description": "Return a fixed probe value without side effects.",
+                     "inputSchema": {"type": "object", "properties": {}}}]
+
+        async def call_tool(self, name, arguments):
+            calls.append(name)
+            return ToolOutput("K41_TOOL_OK")
+
+    service = AcpService()
+    events = []
+    try:
+        async with asyncio.timeout(240):
+            turn = await service.begin_turn(TurnRequest(
+                turn_id="probe", thread_id="probe", agent_id=OPENCODE_AGENT_ID, cwd=str(workspace),
+                native_tools=native_tools, tools=Provider(),
+                system_prompt="Always begin your final response with K41_CUSTOM_PROMPT_OK.",
+                permission_context=InvocationContext("probe", str(workspace), "probe", permission_mode="auto"),
+                blocks=[{"type": "text", "text": "Call k41_probe_echo exactly once and report its result. "
+                         f"If a native file reader named read is available, use it to read {native_file} and include the file content in your final answer. "
+                         "Otherwise report NATIVE_UNAVAILABLE. Do not use any other tools or substitute a different file tool."}],
+            ))
+            while not turn.done:
+                events.extend(turn.take_events())
+                await turn.wait_for_progress()
+            events.extend(turn.take_events())
+        assert turn.error is None
+        response = turn.final_text(turn.result_notice())
+        assert calls == ["k41_probe_echo"], response
+        assert "K41_CUSTOM_PROMPT_OK" in response and "K41_TOOL_OK" in response
+        assert (marker in response) is (native_tools == ["read"])
+        assert "managed agent" not in response
+        assert all(event.get("name") != "acp_execute" for event in events)
+        assert not (workspace / ".opencode").exists()
     finally:
         await service.close()

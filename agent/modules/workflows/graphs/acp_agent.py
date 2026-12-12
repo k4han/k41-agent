@@ -259,7 +259,7 @@ async def _start_turn(state: AcpState, config: RunnableConfig, runtime: Runtime[
     user_message = _last_human_message(state)
     tools = CardToolProvider(ctx, config, turn_id) if agent_config.tools else None
 
-    async def system_prompt() -> str:
+    async def resolve_system_prompt() -> str:
         template = agent_config.system_prompt or ""
         prompt = ""
         if template.strip():
@@ -270,6 +270,12 @@ async def _start_turn(state: AcpState, config: RunnableConfig, runtime: Runtime[
             # The service already tells the user when the tools cannot be offered.
             tool_names = frozenset()
         return with_browser_reporting_rules(prompt, tool_names)
+
+    # OpenCode bakes the prompt into the managed profile before its process
+    # starts, so it must be resolved eagerly. Other runtimes receive the prompt
+    # when a fresh session starts; keeping it lazy avoids resolving prompt
+    # variables (a database read) on turns that resume an existing session.
+    system_prompt = await resolve_system_prompt() if settings.agent == "opencode" else resolve_system_prompt
 
     return await get_acp_service().begin_turn(TurnRequest(
         turn_id=turn_id,

@@ -139,6 +139,15 @@ class AcpClient:
             "sessionId": session_id, "configId": config_id, "value": value,
         })
 
+    async def set_mode(self, session_id: str, mode_id: str) -> dict[str, Any]:
+        # OpenCode only replaces the agent system prompt when the agent is
+        # switched through set_mode. Setting the "mode" config option changes
+        # tools and permissions but keeps the original agent's system prompt
+        # dominant, verified against opencode 2.5.1.
+        return await self._call("session/set_mode", {
+            "sessionId": session_id, "modeId": mode_id,
+        })
+
     def prompt(self, session_id: str, blocks: list[dict[str, Any]]) -> Future[Any]:
         return self.connection.request("session/prompt", {"sessionId": session_id, "prompt": blocks})
 

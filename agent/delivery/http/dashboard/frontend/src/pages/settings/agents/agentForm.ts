@@ -71,15 +71,33 @@ export function normalizeAcpSettings(value: AcpAgentSettings | null): AcpAgentSe
   };
 }
 
-export function isToolSelected(form: AgentForm, tool: string, payload: Pick<AgentsPayload, "acp_tools">): boolean {
+export function acpCatalog(payload: Pick<AgentsPayload, "acp_tools" | "acp_opencode_tools">, agent?: string) {
+  return agent === "opencode" ? payload.acp_opencode_tools : payload.acp_tools;
+}
+
+// Tools a card with tools=null runs. AGY defaults to its whole catalog, while
+// OpenCode defaults to a subset (no Code Mode, delegation, image or browser),
+// so null must not be read as "everything selected" for every runtime. Tools
+// predating the default_enabled flag fall back to "every non-required tool".
+export function acpDefaultToolNames(payload: Pick<AgentsPayload, "acp_tools" | "acp_opencode_tools">, agent?: string): string[] {
+  return (acpCatalog(payload, agent) ?? [])
+    .filter((tool) => tool.always_enabled || (tool.default_enabled ?? !tool.always_enabled))
+    .map((tool) => tool.name);
+}
+
+export function isToolSelected(form: AgentForm, tool: string, payload: Pick<AgentsPayload, "acp_tools" | "acp_opencode_tools">): boolean {
   const name = acpToolName(tool);
   if (name === undefined) return form.tools.includes(tool);
   const settings = normalizeAcpSettings(form.acp);
-  return Boolean(payload.acp_tools?.find((item) => item.name === name)?.always_enabled)
-    || settings.tools == null || settings.tools.includes(name);
+  const catalog = acpCatalog(payload, settings.agent);
+  if (catalog?.find((item) => item.name === name)?.always_enabled) return true;
+  if (settings.tools != null) return settings.tools.includes(name);
+  // No explicit selection: fall back to the runtime's default set. Before the
+  // catalog loads there is nothing better than the previous "selected" state.
+  return catalog === undefined || acpDefaultToolNames(payload, settings.agent).includes(name);
 }
 
-export function setToolSelection(form: AgentForm, tools: string[], checked: boolean, payload: Pick<AgentsPayload, "acp_tools">): AgentForm {
+export function setToolSelection(form: AgentForm, tools: string[], checked: boolean, payload: Pick<AgentsPayload, "acp_tools" | "acp_opencode_tools">): AgentForm {
   const native = tools.map(acpToolName).filter((name): name is string => name !== undefined);
   const manual = new Set(tools.filter((tool) => acpToolName(tool) === undefined));
   if (discoveryTools.some((name) => manual.has(name))) {
@@ -99,14 +117,19 @@ export function setToolSelection(form: AgentForm, tools: string[], checked: bool
   let acp = form.acp;
   if (native.length) {
     const settings = normalizeAcpSettings(acp);
-    const available = (payload.acp_tools ?? []).filter((tool) => !tool.always_enabled).map((tool) => tool.name);
-    const names = new Set(settings.tools ?? available);
+    const available = (acpCatalog(payload, settings.agent) ?? []).filter((tool) => !tool.always_enabled).map((tool) => tool.name);
+    // Start from the runtime's default selection, not the whole catalog:
+    // unchecking one tool from a null (default) card must not suddenly enable
+    // OpenCode tools that the backend default excludes.
+    const defaults = acpDefaultToolNames(payload, settings.agent).filter((name) => available.includes(name));
+    const names = new Set(settings.tools ?? defaults);
     for (const name of native) {
       if (!available.includes(name)) continue;
       if (checked) names.add(name);
       else names.delete(name);
     }
-    acp = { ...settings, tools: available.every((name) => names.has(name)) ? null : [...names].sort() };
+    const isDefaultSelection = names.size === defaults.length && defaults.every((name) => names.has(name));
+    acp = { ...settings, tools: isDefaultSelection ? null : [...names].sort() };
   }
   return { ...form, tools: [...selected].sort(), tool_configs, acp };
 }
@@ -132,8 +155,9 @@ export function buildToolGroups(payload: AgentsPayload, initialTools: string[], 
       groups.push({ category: "unknown", tools: uniqueSorted(extras) });
     }
   }
-  if (isAcp && acpAgent !== "opencode" && payload.acp_tools?.length) {
-    groups.unshift({ category: "acp", tools: payload.acp_tools.map((tool) => `${ACP_TOOL_PREFIX}${tool.name}`) });
+  const catalog = acpCatalog(payload, acpAgent);
+  if (isAcp && catalog?.length) {
+    groups.unshift({ category: "acp", tools: catalog.map((tool) => `${ACP_TOOL_PREFIX}${tool.name}`) });
   }
   return groups;
 }

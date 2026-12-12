@@ -38,6 +38,8 @@ export function AcpAgentFields(props: {
     props.onUpdate("acp", {
       ...settings(),
       agent: (agent === "opencode" ? "opencode" : "antigravity-cli"),
+      // Native tool names differ per runtime; fall back to its defaults.
+      tools: null,
       config_options: {},
     });
   };
@@ -55,7 +57,7 @@ export function AcpAgentFields(props: {
           <InfoTooltip
             text={
               settings().agent === "opencode"
-                ? "Configure this card's system prompt, tools, MCP and permissions in their tabs. OpenCode runs its native coding tools and accepts K41 MCP tools. Card instructions and selected options are sent each time a new session starts."
+                ? "Configure this card's system prompt, tools, MCP and permissions in their tabs. K41 launches OpenCode with a managed agent whose system prompt is this card's prompt and whose native tools are the ACP tools selected in the Tools tab; each native call asks for approval under this card's permission mode. K41 MCP tools stay available through the bridge."
                 : "Configure this card's system prompt, tools, MCP and permissions in their tabs. Native AGY tools are grouped under ACP in Tools. Card instructions and selected tools are sent each time a new session starts."
             }
             label="About ACP Agent Runtime"

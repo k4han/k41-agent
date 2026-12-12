@@ -190,7 +190,7 @@ async def agent_workflows_payload() -> dict[str, Any]:
 
 
 async def agent_tools_payload() -> dict[str, Any]:
-    from agent.modules.acp import native_tools_payload
+    from agent.modules.acp import native_tools_payload, opencode_native_tools_payload
 
     global _agent_tools_cache
 
@@ -229,6 +229,7 @@ async def agent_tools_payload() -> dict[str, Any]:
             "tool_config_schemas": tool_config_schemas,
             "acp_unavailable_tools": sorted(ACP_UNAVAILABLE_TOOL_NAMES),
             "acp_tools": native_tools_payload(),
+            "acp_opencode_tools": opencode_native_tools_payload(),
         }
         if cache_version == _agent_tools_cache_version:
             _agent_tools_cache = payload

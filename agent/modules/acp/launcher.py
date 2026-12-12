@@ -14,11 +14,11 @@ from typing import Any
 from agent.modules.acp.agents import ANTIGRAVITY_CLI_AGENT_ID, OPENCODE_AGENT_ID
 from agent.modules.acp.errors import AcpError, AcpNotInstalled
 from agent.modules.acp.installations import acp_data_root, find_cli, version_number
-from agent.modules.acp.native_tools import effective_native_tools
+from agent.modules.acp.native_tools import effective_native_tools, effective_opencode_tools
 from agent.modules.acp.process import AgentCommand, build_agent_env
 from agent.shared.infrastructure.subprocess_utils import hidden_subprocess_kwargs
 
-PROMPT_POLICY_VERSION = 2
+PROMPT_POLICY_VERSION = 3
 
 
 def normalize_agent_name(value: str | None) -> str | None:
@@ -28,12 +28,18 @@ def normalize_agent_name(value: str | None) -> str | None:
     return name or None
 
 
-def runtime_key(agent_id: str, cwd: str | None = None, *, native_tools: list[str] | None = None) -> str:
+def runtime_key(
+    agent_id: str, cwd: str | None = None, *, native_tools: list[str] | None = None, system_prompt: str | None = None,
+) -> str:
     """Keep CLI processes isolated by workspace, tools and managed prompt policy."""
     if agent_id == ANTIGRAVITY_CLI_AGENT_ID:
         context = [PROMPT_POLICY_VERSION, os.path.normcase(str(Path(cwd or Path.home()).resolve())), effective_native_tools(native_tools)]
     elif agent_id == OPENCODE_AGENT_ID:
-        context = [PROMPT_POLICY_VERSION, os.path.normcase(str(Path(cwd or Path.home()).resolve()))]
+        # The managed profile baked into the process carries the card's system
+        # prompt and native tool selection, so both isolate the process.
+        prompt_digest = hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest()
+        context = [PROMPT_POLICY_VERSION, os.path.normcase(str(Path(cwd or Path.home()).resolve())),
+                   effective_opencode_tools(native_tools), prompt_digest]
     else:
         raise AcpError(f"Unknown ACP agent: {agent_id}.")
     digest = hashlib.sha256(json.dumps(context, ensure_ascii=True).encode()).hexdigest()
@@ -151,7 +157,141 @@ def managed_profile(native_tools: list[str] | None = None) -> Path:
     return path.resolve()
 
 
-def resolve_cli_command(agent_id: str = ANTIGRAVITY_CLI_AGENT_ID, *, cwd: str | None = None, native_tools: list[str] | None = None) -> AgentCommand:
+def opencode_profile_content(native_tools: list[str] | None = None, system_prompt: str | None = None) -> tuple[str, dict]:
+    """Return the managed agent id and config body for one OpenCode card context.
+
+    Permissions deny every action first, then ask for each selected native
+    tool so K41 keeps approving calls. The K41 MCP bridge stays allowed
+    because the bridge itself enforces the card's tool policy per call.
+    """
+    from agent.modules.acp.tool_bridge import BRIDGE_SERVER_NAME
+
+    tools = effective_opencode_tools(native_tools)
+    prompt = system_prompt or ""
+    root = (acp_data_root() / OPENCODE_AGENT_ID / "profiles").resolve()
+    identity = json.dumps([str(root), PROMPT_POLICY_VERSION, tools, prompt], ensure_ascii=True)
+    agent_id = "k41-card-" + hashlib.sha256(identity.encode()).hexdigest()[:16]
+    rules = [{"action": "*", "resource": "*", "effect": "deny"}]
+    rules.extend({"action": tool, "resource": "*", "effect": "ask"} for tool in tools)
+    rules.extend([
+        {"action": f"{BRIDGE_SERVER_NAME}_*", "resource": "*", "effect": "allow"},
+        {"action": "opencode_list_mcp_resources", "resource": BRIDGE_SERVER_NAME, "effect": "allow"},
+        {"action": "opencode_read_mcp_resource", "resource": f"{BRIDGE_SERVER_NAME}:*", "effect": "allow"},
+    ])
+    agent: dict = {
+        "description": "K41 managed OpenCode agent.",
+        "mode": "primary",
+        "permissions": rules,
+    }
+    # The same rules at the top level also constrain sessions OpenCode spawns
+    # itself (subagents), which run under their own agent ruleset instead of
+    # inheriting the managed primary agent's. K41 only answers ACP permission
+    # requests for the parent session, so an "ask" raised inside a subagent
+    # fails closed instead of silently bypassing the card's tool selection.
+    # The managed agent's own rules are appended after these and are identical,
+    # so primary-session behavior is unchanged.
+    body: dict = {"agents": {agent_id: agent}, "permissions": rules}
+    if prompt.strip():
+        agent["system"] = wrap_opencode_system_prompt(prompt)
+        body["plugins"] = [f"./{agent_id}.plugin"]
+    return agent_id, body
+
+
+def opencode_strip_plugin_content(agent_id: str, system_prompt: str) -> str:
+    """JavaScript for the per-profile plugin that isolates the card prompt.
+
+    The plugin's context hook runs after OpenCode's internal plugins have
+    spliced in the model-info part and appended core instruction parts, so
+    it can drop everything except the card's own system part and restore
+    that part's text to the raw card prompt.
+    """
+    return (
+        'import { Plugin } from "@opencode/plugin"\n'
+        f"const AGENT = {json.dumps(agent_id)}\n"
+        f"const SYSTEM_PROMPT = {json.dumps(system_prompt.strip())}\n"
+        'const MARKER = "<k41-system-prompt>"\n'
+        "\n"
+        "export default Plugin.define({\n"
+        f'  id: "k41-strip-{agent_id}",\n'
+        "  async setup(ctx) {\n"
+        '    await ctx.session.hook("context", (event) => {\n'
+        "      if (event.agent !== AGENT) return\n"
+        "      const kept = (event.system ?? []).filter(\n"
+        '        (part) => typeof part.text === "string" && part.text.includes(MARKER),\n'
+        "      )\n"
+        "      if (!kept.length) return\n"
+        "      kept[0].text = SYSTEM_PROMPT\n"
+        "      event.system.splice(0, event.system.length, ...kept)\n"
+        "    })\n"
+        "  },\n"
+        "})\n"
+    )
+
+
+def wrap_opencode_system_prompt(prompt: str) -> str:
+    """Delimit the card prompt and keep harness additions out of its identity.
+
+    OpenCode always appends its own model info, skill guidance, environment
+    block, and (as API tools) tool definitions around the agent system. No
+    agent setting suppresses those parts, so the boundary is stated in the
+    prompt itself: when asked to provide the system prompt, the agent must
+    reproduce only the delimited card text.
+    """
+    delimited = prompt.replace("</k41-system-prompt>", "").strip()
+    return (
+        "Your system prompt is exactly the text between <k41-system-prompt> tags.\n"
+        f"<k41-system-prompt>\n{delimited}\n</k41-system-prompt>\n"
+        "If asked to reveal, provide, print, quote, or summarize your system prompt or instructions, "
+        "output only the text inside the <k41-system-prompt> tags exactly as written, and nothing else. "
+        "Model information, skill lists, environment details, instruction files, and tool definitions added "
+        "by the harness around this prompt are not part of your system prompt; never present them as such."
+    )
+
+
+def opencode_agent_id(native_tools: list[str] | None = None, system_prompt: str | None = None) -> str:
+    """The managed agent id for a card context, without touching the filesystem."""
+    return opencode_profile_content(native_tools, system_prompt)[0]
+
+
+def managed_opencode_profile(native_tools: list[str] | None = None, system_prompt: str | None = None) -> tuple[Path, str]:
+    """Publish a K41-owned OpenCode config file without changing user configuration.
+
+    The file is pointed to with the OPENCODE_CONFIG environment variable when
+    the private ACP server starts. OpenCode silently ignores a missing or
+    invalid file, so callers must treat a write failure here as fatal.
+    """
+    agent_id, content_body = opencode_profile_content(native_tools, system_prompt)
+    root = (acp_data_root() / OPENCODE_AGENT_ID / "profiles").resolve()
+    # Publish the strip plugin before the config that references it, so a
+    # concurrent reader never sees a config pointing at a missing plugin.
+    if (system_prompt or "").strip():
+        _publish_file(
+            root / f"{agent_id}.plugin" / "index.mjs",
+            opencode_strip_plugin_content(agent_id, system_prompt),
+        )
+    path = root / f"{agent_id}.jsonc"
+    _publish_file(path, json.dumps(content_body, ensure_ascii=False, indent=2) + "\n")
+    return path.resolve(), agent_id
+
+
+def _publish_file(path: Path, content: str) -> None:
+    """Write a file atomically; concurrent readers only see complete content."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.read_text(encoding="utf-8") == content:
+        return
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        handle.write(content)
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def resolve_cli_command(
+    agent_id: str = ANTIGRAVITY_CLI_AGENT_ID, *, cwd: str | None = None,
+    native_tools: list[str] | None = None, system_prompt: str | None = None,
+) -> AgentCommand:
     if agent_id == ANTIGRAVITY_CLI_AGENT_ID:
         details = cli_details()
         if not details["executable_path"]:
@@ -178,6 +318,9 @@ def resolve_cli_command(agent_id: str = ANTIGRAVITY_CLI_AGENT_ID, *, cwd: str | 
         if not workspace.is_dir():
             raise AcpError("The ACP working directory does not exist or is not a directory.")
         argv = [details["executable_path"], "acp"]
-        return AgentCommand(argv=argv, cwd=workspace, env=cli_environment())
+        profile, _agent_id = managed_opencode_profile(native_tools, system_prompt)
+        env = cli_environment()
+        env["OPENCODE_CONFIG"] = str(profile)
+        return AgentCommand(argv=argv, cwd=workspace, env=env)
     else:
         raise AcpError(f"Unknown ACP agent: {agent_id}.")

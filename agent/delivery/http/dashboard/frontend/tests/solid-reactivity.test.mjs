@@ -1865,6 +1865,38 @@ test('native ACP tools have distinct catalog identities and never enter K41 tool
   assert.equal(form.acp.tools, null);
 });
 
+test('OpenCode cards use the OpenCode native tool catalog instead of the AGY one', () => {
+  const { blankForm, buildToolGroups, setToolSelection, isToolSelected, acpCatalog } = loadAgentForm();
+  const payload = {
+    ...acpToolsFixture,
+    acp_opencode_tools: [
+      { name: 'read', description: 'Read files.', always_enabled: false, default_enabled: true },
+      { name: 'shell', description: 'Run commands.', always_enabled: false, default_enabled: true },
+      { name: 'execute', description: 'Code Mode.', always_enabled: false, default_enabled: false },
+    ],
+  };
+  const groups = buildToolGroups(payload, [], true, 'opencode');
+  assert.deepEqual(groups[0], { category: 'acp', tools: ['acp:read', 'acp:shell', 'acp:execute'] });
+  assert.deepEqual(acpCatalog(payload, 'opencode').map((tool) => tool.name), ['read', 'shell', 'execute']);
+  const form = { ...blankForm('acp_agent'), acp: { agent: 'opencode', tools: ['read'], config_options: {} } };
+  assert.equal(isToolSelected(form, 'acp:read', payload), true);
+  assert.equal(isToolSelected(form, 'acp:shell', payload), false);
+  assert.equal(isToolSelected(form, 'acp:view_file', payload), false);
+  const cleared = setToolSelection(form, ['acp:read'], false, payload);
+  assert.deepEqual(cleared.acp.tools, []);
+  // tools=null means the OpenCode default subset (read+shell), not everything:
+  // selecting the defaults collapses back to null, selecting all stays explicit.
+  const defaulted = { ...blankForm('acp_agent'), acp: { agent: 'opencode', tools: null, config_options: {} } };
+  assert.equal(isToolSelected(defaulted, 'acp:read', payload), true);
+  assert.equal(isToolSelected(defaulted, 'acp:execute', payload), false);
+  assert.deepEqual(setToolSelection(defaulted, ['acp:read'], false, payload).acp.tools, ['shell']);
+  assert.equal(setToolSelection(cleared, ['acp:read', 'acp:shell'], true, payload).acp.tools, null);
+  assert.deepEqual(
+    setToolSelection(cleared, ['acp:read', 'acp:shell', 'acp:execute'], true, payload).acp.tools,
+    ['execute', 'read', 'shell'],
+  );
+});
+
 test('legacy delegation tools are hidden without making a newly opened agent dirty', () => {
   const { cardToForm, isFormDirty, buildToolGroups } = loadAgentForm();
   const card = { name: 'parent', tools: ['delegate_task', 'read'], sub_agents: ['child'] };

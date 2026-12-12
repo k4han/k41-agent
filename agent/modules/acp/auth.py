@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agent.modules.acp.agents import OPENCODE_AGENT_ID
 from agent.modules.acp.errors import AcpError, AcpNotInstalled, AcpRpcError
 from agent.modules.acp.launcher import cli_details, runtime_key
 from agent.modules.acp.service import AcpService
@@ -77,6 +78,12 @@ class AcpAuthManager:
         except AcpError as exc:
             return auth_status("error", error=str(exc))
         finally:
+            if agent_id == OPENCODE_AGENT_ID:
+                # Turn processes are isolated per card prompt/tool selection, so
+                # this probe's runtime key matches no turn process. Close it
+                # instead of leaving a process and orphan session per workspace
+                # until the idle reap; runtimes a thread actually uses are kept.
+                await self.service.close_unused_runtime(key)
             self.service.release(key)
 
 
