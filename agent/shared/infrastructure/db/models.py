@@ -12,6 +12,7 @@ def load_orm_models() -> tuple[type[object], ...]:
         SubagentExecutionRecord, SubagentNotificationRecord, SubagentTaskRecord,
     )
     from agent.modules.channels import BotSettings
+    from agent.modules.channels.models import CustomWebhook, WebhookChat
     from agent.modules.conversations import ConversationRunError, ConversationThread
     from agent.modules.github import (
         GitHubInstallation,
@@ -54,6 +55,8 @@ def load_orm_models() -> tuple[type[object], ...]:
         ConversationRunError,
         User,
         BotSettings,
+        CustomWebhook,
+        WebhookChat,
         UserPreferences,
         GitHubInstallation,
         GitHubIssueTaskClaim,

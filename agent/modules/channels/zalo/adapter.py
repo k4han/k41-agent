@@ -183,6 +183,9 @@ async def handle_zalo_update(payload: dict[str, Any]) -> None:
         return
 
     is_private = _is_private_chat(chat_info)
+    channel_name = chat_info.get("title") or chat_info.get("name")
+    if is_private and not channel_name:
+        channel_name = from_info.get("display_name")
 
     async def reply(outbound: OutboundMessage) -> Any:
         # Zalo Bot API does NOT support editing messages.
@@ -223,6 +226,7 @@ async def handle_zalo_update(payload: dict[str, Any]) -> None:
         raw=payload,
         reply=reply,
         attachments=attachments,
+        channel_name=str(channel_name or ""),
     )
     await process_inbound_message(inbound, adapter=get_zalo_adapter())
 

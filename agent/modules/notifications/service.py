@@ -41,6 +41,7 @@ async def send_notification(
     *,
     mode: NotificationFormat = "html",
     channel_id: str | None = None,
+    allow_mentions: bool = True,
 ) -> bool:
     """Send a push notification to a user or a reply to an originating channel.
 
@@ -56,7 +57,7 @@ async def send_notification(
         platform_name = str(getattr(platform, "value", platform) or "").strip().lower()
         register_builtin_channel_adapters()
         adapter = load_channel_adapter(platform_name)
-        outbound = OutboundMessage(text=message, mode=mode)
+        outbound = OutboundMessage(text=message, mode=mode, allow_mentions=allow_mentions)
         send_to_channel = getattr(adapter, "send_to_channel", None)
         if channel_id and send_to_channel is not None:
             return await send_to_channel(channel_id, outbound)

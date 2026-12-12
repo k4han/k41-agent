@@ -46,6 +46,7 @@ export default defineConfig({
       "/providers/models": fastApiTarget,
       "/channels/pair": fastApiTarget,
       "/channels/identities": fastApiTarget,
+      "/channels/custom/webhook/": fastApiTarget,
       "/settings": fastApiTarget,
       "/scheduler/jobs": fastApiTarget,
       "/scheduler/runs": fastApiTarget,

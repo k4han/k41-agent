@@ -87,6 +87,25 @@ class DiscordChannelAdapter:
     def set_client(self, client: Any | None) -> None:
         self._client = client
 
+    @property
+    def outbound_ready(self) -> bool:
+        return self._client is not None and self._client.is_ready()
+
+    def list_webhook_channels(self) -> list[tuple[str, str]]:
+        client = self._client
+        if client is None:
+            return []
+        destinations = []
+        for guild in client.guilds:
+            member = guild.me
+            if member is None:
+                continue
+            for channel in guild.text_channels:
+                permissions = channel.permissions_for(member)
+                if permissions.view_channel and permissions.send_messages:
+                    destinations.append((str(channel.id), f"{guild.name} / #{channel.name}"))
+        return destinations
+
     async def send(self, destination: str, message: OutboundMessage) -> bool:
         if self._client is None:
             logger.warning("No active Discord client to send outbound message.")
@@ -125,7 +144,12 @@ class DiscordChannelAdapter:
             send = getattr(channel, "send", None)
             if not callable(send):
                 return False
-            await send(message.text)
+            if message.allow_mentions:
+                await send(message.text)
+            else:
+                from discord import AllowedMentions
+
+                await send(message.text, allowed_mentions=AllowedMentions.none())
         except Exception as exc:
             logger.warning("Could not send message to Discord channel %s: %s", channel_id, exc)
             return False
@@ -170,6 +194,7 @@ async def handle_discord_message(message: Any) -> None:
         is_private=guild is None,
         raw=message,
         reply=reply,
+        channel_name=str(getattr(author, "display_name", "") or ""),
     )
     await process_inbound_message(inbound, adapter=get_discord_adapter())
 

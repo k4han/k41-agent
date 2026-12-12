@@ -56,6 +56,35 @@ Channel integrations are optional. A basic local dashboard setup works without
 Telegram, Discord, or GitHub webhooks. Source installations can add the relevant
 optional dependencies through uv when needed.
 
+## Custom notification webhooks
+
+Open **Settings > Channels > Webhooks** and select a connected chat or channel
+when creating a webhook. The picker shows Discord rooms where the connected bot
+can send and chats the bot knows from paired accounts. If a Telegram or Zalo
+chat is missing, send the bot a message from a paired account and use
+**Refresh destinations**. Copy the webhook URL and secret when the credentials
+appear. For external senders, use an HTTPS URL that the sender can reach.
+
+Send a UTF-8 request with your notification text and the secret header.
+
+```sh
+curl -X POST "$WEBHOOK_URL" \
+  -H "X-Webhook-Secret: $WEBHOOK_SECRET" \
+  -H "Content-Type: text/plain; charset=utf-8" \
+  --data-binary "Build **42** completed."
+```
+
+You can also send `text/markdown` or send `{"text":"Build **42** completed."}`
+with `Content-Type: application/json`. The bot handles Markdown using its
+platform's formatting. Each request can contain up to 2,000 characters in a
+64 KiB body, and the result must fit in one message.
+
+A `200` response with `{"status":"sent"}` confirms the send. A `502`, `503`,
+or `504` indicates a delivery error, an unavailable channel, or a timeout.
+Retrying after a timeout can create a duplicate notification. Disabling a
+webhook pauses delivery. Rotating its secret requires updating the sender and
+keeps the URL.
+
 ## Browser work belongs in the dashboard
 
 [Browser automation](./browser) requires the authenticated dashboard account

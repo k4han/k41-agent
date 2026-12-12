@@ -126,6 +126,10 @@ class TelegramChannelAdapter:
     def bot(self):
         return self._bot
 
+    @property
+    def outbound_ready(self) -> bool:
+        return self._bot is not None
+
     async def send(self, destination: str, message: OutboundMessage) -> bool:
         if self._bot is None:
             logger.warning("No active Telegram bot to send outbound message.")
@@ -203,14 +207,20 @@ async def handle_telegram_message(message: Any) -> None:
             )
         return sent[0] if sent else None
 
+    is_private = _is_private_chat(message)
+    channel_name = getattr(message.chat, "title", None)
+    if is_private and not channel_name:
+        channel_name = getattr(message.from_user, "full_name", None)
+
     inbound = InboundMessage(
         platform=get_telegram_adapter().name,
         user_id=str(message.from_user.id),
         channel_id=str(message.chat.id),
         text=message.text,
-        is_private=_is_private_chat(message),
+        is_private=is_private,
         raw=message,
         reply=reply,
+        channel_name=channel_name or "",
     )
     await process_inbound_message(inbound, adapter=get_telegram_adapter())
 

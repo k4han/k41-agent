@@ -44,6 +44,7 @@ class InboundMessage:
     raw: Any = None
     reply: ChannelReply | None = None
     attachments: list[dict[str, Any]] | None = None
+    channel_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,7 @@ class OutboundMessage:
     mode: ChannelTextMode = "markdown"
     reply_to: Any = None
     update_target: Any = None
+    allow_mentions: bool = True
 
 
 @dataclass(frozen=True, slots=True)

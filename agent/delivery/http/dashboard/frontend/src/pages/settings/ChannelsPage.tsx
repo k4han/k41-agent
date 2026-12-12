@@ -49,6 +49,7 @@ import type {
   SourceValue,
 } from "@/types";
 
+import { CustomWebhooksPanel } from "./CustomWebhooksPanel";
 import { SettingsLayout } from "./SettingsLayout";
 import {
   type PendingChange,
@@ -86,11 +87,12 @@ type PairingResponse = {
   user_id: string;
 };
 
-type TabKey = "channels" | "pairing";
+type TabKey = "channels" | "pairing" | "webhooks";
 
 const TAB_ITEMS: ReadonlyArray<SettingsTabItem<TabKey>> = [
   { value: "channels", label: "Channels", icon: () => <Network size={13} /> },
   { value: "pairing", label: "Pairing", icon: () => <Fingerprint size={13} /> },
+  { value: "webhooks", label: "Webhooks", icon: () => <Webhook size={13} /> },
 ];
 
 const AGENT_FIELD_NAMES = new Set(["default_agent", "code_agent", "research_agent"]);
@@ -304,8 +306,8 @@ export function ChannelsPage() {
 
   const tab = (): TabKey => {
     const value = searchParams.tab;
-    if (value === "pairing") {
-      return "pairing";
+    if (value === "pairing" || value === "webhooks") {
+      return value;
     }
     return "channels";
   };
@@ -618,6 +620,10 @@ export function ChannelsPage() {
             onChange={(value) => setSearchParams({ tab: value })}
           />
 
+          <Show when={tab() === "webhooks"}>
+            <CustomWebhooksPanel />
+          </Show>
+          <Show when={tab() !== "webhooks"}>
           <DataGate data={data()} error={error()} onRetry={load}>
             {(payload) => (
               <div class="stack">
@@ -667,6 +673,7 @@ export function ChannelsPage() {
               </div>
             )}
           </DataGate>
+          </Show>
         </SettingsLayout>
       }
     >

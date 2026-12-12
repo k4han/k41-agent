@@ -724,3 +724,12 @@
   max-height: 80px;
   overflow-y: auto;
 }
+
+.webhook-request-example {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

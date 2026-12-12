@@ -128,6 +128,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
     from agent.bootstrap.runtime import AppRuntime
     from agent.delivery.http import (
         api_router,
+        custom_webhook_router,
         dashboard_router,
         github_webhook_router,
         google_calendar_router,
@@ -137,6 +138,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
     from agent.delivery.http.common import LegacyAPIRedirectMiddleware
     from agent.delivery.http.dashboard.auth_router import router as auth_router
     from agent.delivery.http.dashboard.spa import STATIC_DIR, CachedStaticFiles
+    from agent.modules.channels.webhooks import WEBHOOK_PATH_PREFIX
 
     if container is None:
         # create_app_container loads bootstrap config through its own config
@@ -181,6 +183,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
             {"name": "github", "description": "GitHub webhook receiver."},
             {"name": "telegram", "description": "Telegram webhook receiver."},
             {"name": "zalo", "description": "Zalo webhook receiver."},
+            {"name": "custom-webhooks", "description": "Custom channel notification webhook receiver."},
             {"name": "auth", "description": "Admin login, logout, and password management."},
             {"name": "dashboard", "description": "Dashboard overview, sessions, and channel management."},
         ],
@@ -211,6 +214,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
                 "/channels/github/webhook",  # Webhooks use signature verification instead
                 "/channels/telegram/webhook",
                 "/channels/zalo/webhook",
+                WEBHOOK_PATH_PREFIX,
             },
         )
     else:
@@ -240,6 +244,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
     fastapi_app.include_router(telegram_webhook_router)
     fastapi_app.include_router(zalo_webhook_router)
     fastapi_app.include_router(github_webhook_router)
+    fastapi_app.include_router(custom_webhook_router)
     fastapi_app.include_router(google_calendar_router)
 
     if bootstrap_config.enable_dashboard:
