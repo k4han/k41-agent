@@ -1872,15 +1872,34 @@ test('OpenCode cards use the OpenCode native tool catalog instead of the AGY one
   const { blankForm, buildToolGroups, setToolSelection, isToolSelected, acpCatalog } = loadAgentForm();
   const payload = {
     ...acpToolsFixture,
+    acp_unavailable_tools: ['ask_user'],
     acp_opencode_tools: [
       { name: 'read', description: 'Read files.', always_enabled: false, default_enabled: true },
       { name: 'shell', description: 'Run commands.', always_enabled: false, default_enabled: true },
       { name: 'execute', description: 'Code Mode.', always_enabled: false, default_enabled: false },
+      { name: 'skill', description: 'Load a skill (native).', always_enabled: false, default_enabled: false },
+    ],
+    tool_groups: [
+      { category: 'skill', tools: ['skill'] },
     ],
   };
   const groups = buildToolGroups(payload, [], true, 'opencode');
-  assert.deepEqual(groups[0], { category: 'acp', tools: ['acp:read', 'acp:shell', 'acp:execute'] });
-  assert.deepEqual(acpCatalog(payload, 'opencode').map((tool) => tool.name), ['read', 'shell', 'execute']);
+  assert.deepEqual(groups[0], { category: 'acp', tools: ['acp:read', 'acp:shell', 'acp:execute', 'acp:skill'] });
+  // K41's skill tool stays selectable beside OpenCode's native skill tool.
+  assert.deepEqual(groups[1], { category: 'skill', tools: ['skill'] });
+  assert.deepEqual(acpCatalog(payload, 'opencode').map((tool) => tool.name), ['read', 'shell', 'execute', 'skill']);
+  const bothSkills = {
+    ...blankForm('acp_agent'), tools: ['skill'],
+    acp: { agent: 'opencode', tools: ['skill'], config_options: {} },
+  };
+  assert.equal(isToolSelected(bothSkills, 'skill', payload), true);
+  assert.equal(isToolSelected(bothSkills, 'acp:skill', payload), true);
+  const nativeSkillOff = setToolSelection(bothSkills, ['acp:skill'], false, payload);
+  assert.equal(isToolSelected(nativeSkillOff, 'acp:skill', payload), false);
+  assert.equal(isToolSelected(nativeSkillOff, 'skill', payload), true);
+  const k41SkillOff = setToolSelection(bothSkills, ['skill'], false, payload);
+  assert.equal(isToolSelected(k41SkillOff, 'skill', payload), false);
+  assert.equal(isToolSelected(k41SkillOff, 'acp:skill', payload), true);
   const form = { ...blankForm('acp_agent'), acp: { agent: 'opencode', tools: ['read'], config_options: {} } };
   assert.equal(isToolSelected(form, 'acp:read', payload), true);
   assert.equal(isToolSelected(form, 'acp:shell', payload), false);

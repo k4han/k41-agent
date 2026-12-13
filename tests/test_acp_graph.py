@@ -793,16 +793,16 @@ def test_card_round_trips_acp_settings_and_keeps_only_usable_tool_settings():
         tool_configs={"read": {"x": 1}}, sub_agents=["x"], plan_approval_targets=["y"],
         acp=AcpAgentSettings(config_options={"model": "m"}),
     )
-    assert config.tools == ["read"] and config.sub_agents is None and config.plan_approval_targets == []
+    assert config.tools == ["read", "skill"] and config.sub_agents is None and config.plan_approval_targets == []
     assert config.tool_configs == {"read": {"x": 1}}
     parsed = parse_agent_markdown_content(serialize_agent_config(config), source_label="test")
-    assert parsed.acp == config.acp and parsed.graph_type == "acp_agent" and parsed.tools == ["read"]
+    assert parsed.acp == config.acp and parsed.graph_type == "acp_agent" and parsed.tools == ["read", "skill"]
 
 
 # K41 tools --------------------------------------------------------------------
 
 
-def use_configured_card(env, tmp_path, *, agent_id="antigravity-cli", deny=False):
+def use_configured_card(env, tmp_path, *, agent_id="antigravity-cli", deny=False, tools=None):
     from agent.modules.agents.repository import FilesystemAgentRepository
     from agent.modules.agents.service import AgentCatalogService
 
@@ -810,7 +810,7 @@ def use_configured_card(env, tmp_path, *, agent_id="antigravity-cli", deny=False
     repo.load()
     catalog = AgentCatalogService(repo)
     card = AgentConfig(name="ag", graph_type="acp_agent", system_prompt="Card instructions.",
-        tools=["get_current_time"], permission_mode="auto",
+        tools=["get_current_time"] if tools is None else tools, permission_mode="auto",
         tool_permissions=[{"action": "get_current_time", "effect": "deny"}] if deny else None,
         acp=AcpAgentSettings(agent=agent_id, agent_name="reviewer" if agent_id == "antigravity-cli" else None))
     catalog.create_agent_card(card)
@@ -832,6 +832,24 @@ async def test_card_uses_own_prompt_tools_and_all_supported_options(env, tmp_pat
 
     assert (await env.state()).values["acp_runtime_key"] == runtime_key(agent_id, str(env.workspace), native_tools=card.acp.tools)
     assert not (env.workspace / ".agents").exists()
+
+
+@pytest.mark.asyncio
+async def test_k41_skill_tool_is_bridged_even_when_opencode_has_a_native_skill(env, tmp_path):
+    # OpenCode has its own native skill tool; selecting it in the ACP group must
+    # not hide or disable K41's skill tool, which reaches the agent via the bridge.
+    catalog, card = use_configured_card(env, tmp_path, agent_id="opencode", tools=["skill"])
+    from agent.modules.tools import PermissionMode
+
+    card.permission_mode = PermissionMode.FULL_ACCESS
+    catalog.update_agent_card("ag", card)
+    events = await env.collect("scenario:mcp_list")
+    listed_text = texts(events)
+    listed = json.loads(listed_text[listed_text.index("["):listed_text.rindex("]") + 1])
+    assert [tool["name"] for tool in listed] == ["skill", "read"]
+    invocation = json.dumps({"name": "skill", "arguments": {"name": "docs", "action": "unload"}})
+    events = await env.collect(f"scenario:mcp_tool input:{invocation}")
+    assert "Unloaded skill docs" in texts(events)
 
 
 @pytest.mark.asyncio

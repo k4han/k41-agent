@@ -29,7 +29,9 @@ DISCOVERY_TOOL_NAMES = frozenset({"search_tools", "execute_tool"})
 
 # ACP agents call tools outside any graph run. These need one: they interrupt for a
 # person, or their result updates graph state the agent never reads. browser_handoff
-# is absent because it can also wait on the ACP turn.
+# is absent because it can also wait on the ACP turn. skill is absent because the
+# bridge returns the loaded instructions to the agent even though the activation
+# itself does not persist into the external agent's own loop.
 ACP_UNAVAILABLE_TOOL_NAMES = frozenset({
     *ASYNC_TOOL_NAMES,
     "ask_user",
@@ -37,7 +39,6 @@ ACP_UNAVAILABLE_TOOL_NAMES = frozenset({
     "delegate_task",
     "plan_mode_respond",
     "request_plan_review",
-    "skill",
     "write_todos",
 })
 

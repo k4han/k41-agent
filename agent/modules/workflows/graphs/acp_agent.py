@@ -157,13 +157,38 @@ class CardToolProvider:
         )
 
     async def list_tools(self) -> list[dict[str, Any]]:
+        tools = (await self._resolve()).direct
+        if any(tool.name == "skill" for tool in tools):
+            # The external agent only sees this description, so it needs the
+            # available skill names the same way a K41 model's tool gets them.
+            try:
+                from agent.modules.skills import (
+                    get_effective_skills_catalog_xml,
+                    get_repository_skill_dir,
+                )
+                from agent.modules.tools import bind_tool_catalogs, build_tool_catalogs
+
+                sections = build_tool_catalogs(
+                    tools=tools,
+                    agent_name=self._context.get_agent_name(),
+                    catalog=None,
+                    skills_catalog_xml=await get_effective_skills_catalog_xml(
+                        allowed_names=self._context.get_allowed_skill_names(),
+                        workspace=self._context.get_workspace(),
+                        thread_id=get_thread_id(self._config) or "",
+                        repository_dir=get_repository_skill_dir(),
+                    ),
+                )
+                tools = bind_tool_catalogs(tools, sections, keep_skill=True)
+            except Exception:
+                logger.warning("Could not bind the skills catalog to the bridged skill tool.", exc_info=True)
         return [
             {
                 "name": tool.name,
                 "description": tool.description or "",
                 "inputSchema": convert_to_openai_tool(tool)["function"]["parameters"],
             }
-            for tool in (await self._resolve()).direct
+            for tool in tools
         ]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> ToolOutput:
