@@ -2,6 +2,7 @@ import { useLocation } from "@solidjs/router";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { DRAWER_MEDIA_QUERY } from "@/lib/uiConstants";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { createMediaQuery } from "@/lib/useMediaQuery";
 
 let activeCloseDrawerHandler: (() => void) | null = null;
@@ -52,7 +53,12 @@ export function useMobileDrawer(options: UseMobileDrawerOptions): UseMobileDrawe
     }
   });
 
-  useBodyScrollLock(() => isDrawerActive() && mobileDrawerOpen());
+  const drawerVisible = () => isDrawerActive() && mobileDrawerOpen();
+  useBodyScrollLock(drawerVisible);
+  const isTop = useFocusTrap({
+    container: () => document.getElementById(options.sidebarId) ?? undefined,
+    active: drawerVisible,
+  });
 
   createEffect(() => {
     if (!isDrawerActive()) {
@@ -84,91 +90,6 @@ export function useMobileDrawer(options: UseMobileDrawerOptions): UseMobileDrawe
   });
   onCleanup(() => orientationDisposer?.());
 
-  let focusTrapElement: HTMLElement | null = null;
-  let previousActiveElement: HTMLElement | null = null;
-  let focusTrapCleanup: (() => void) | null = null;
-
-  const isElementVisible = (el: HTMLElement): boolean => {
-    if (el.offsetParent === null && window.getComputedStyle(el).position !== "fixed") {
-      return false;
-    }
-    const style = window.getComputedStyle(el);
-    return style.display !== "none" && style.visibility !== "hidden";
-  };
-
-  const getFocusableElements = (container: HTMLElement): HTMLElement[] => {
-    const elements = container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    return Array.from(elements).filter(isElementVisible);
-  };
-
-  const trapFocus = (element: HTMLElement) => {
-    focusTrapElement = element;
-    previousActiveElement = document.activeElement as HTMLElement;
-
-    const focusableElements = getFocusableElements(element);
-    const firstElement = focusableElements[0];
-
-    const handleTab = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-
-      const currentFocusable = getFocusableElements(element);
-      if (currentFocusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-
-      const first = currentFocusable[0];
-      const last = currentFocusable[currentFocusable.length - 1];
-
-      if (event.shiftKey) {
-        if (document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        }
-      } else {
-        if (document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-
-    element.addEventListener("keydown", handleTab);
-    firstElement?.focus();
-
-    return () => {
-      element.removeEventListener("keydown", handleTab);
-    };
-  };
-
-  const releaseFocusTrap = () => {
-    if (focusTrapElement) {
-      focusTrapElement = null;
-      previousActiveElement?.focus();
-      previousActiveElement = null;
-    }
-  };
-
-  createEffect(() => {
-    if (isDrawerActive() && mobileDrawerOpen()) {
-      const sidebar = document.getElementById(options.sidebarId);
-      if (sidebar) {
-        focusTrapCleanup = trapFocus(sidebar);
-      }
-    } else {
-      focusTrapCleanup?.();
-      focusTrapCleanup = null;
-      releaseFocusTrap();
-    }
-  });
-
-  onCleanup(() => {
-    focusTrapCleanup?.();
-    releaseFocusTrap();
-  });
-
   const handleAppLayoutClick = (event: MouseEvent) => {
     if (mobileDrawerOpen() && event.target === event.currentTarget) {
       closeDrawer();
@@ -183,7 +104,7 @@ export function useMobileDrawer(options: UseMobileDrawerOptions): UseMobileDrawe
   };
 
   const handleKeydown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && mobileDrawerOpen()) {
+    if (event.key === "Escape" && !event.isComposing && isTop()) {
       closeDrawer();
     }
   };

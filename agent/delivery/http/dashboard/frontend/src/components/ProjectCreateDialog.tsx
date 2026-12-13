@@ -8,7 +8,7 @@ import { API_PATHS } from "@/lib/endpoints";
 import { notifyProjectsChanged } from "@/lib/projects";
 import type { ProjectSummary, WorkspaceBinding } from "@/types";
 
-export function ProjectCreateDialog(props: { onClose: () => void }) {
+export function ProjectCreateDialog(props: { open: boolean; onClose: () => void }) {
   const [label, setLabel] = createSignal("");
   const [defaultDir, setDefaultDir] = createSignal("");
   const [selection, setSelection] = createSignal<WorkspaceSelectionDraft | null>(null);
@@ -49,8 +49,18 @@ export function ProjectCreateDialog(props: { onClose: () => void }) {
     } catch (error) { setError(error instanceof Error ? error.message : "Failed to add project."); }
     finally { setBusy(false); }
   };
-  return <Dialog open title="Add project" subtitle="Choose a workspace to keep in your project catalog." size="lg"
-    onClose={() => { if (!busy()) props.onClose(); }}>
+  return <Dialog
+    open={props.open}
+    title="Add project"
+    subtitle="Choose a workspace to keep in your project catalog."
+    size="lg"
+    onClose={() => { if (!busy()) props.onClose(); }}
+    footer={
+      <Button variant="primary" type="button" disabled={!valid()} loading={busy()} loadingText="Adding..." onClick={() => void save()}>
+        Add project
+      </Button>
+    }
+  >
     <div class="project-form">
       <label class="field">Project name (optional)<input class="input" value={label()} maxLength={255}
         disabled={busy()} placeholder="Use the workspace name" onInput={(event) => setLabel(event.currentTarget.value)} /></label>
@@ -58,8 +68,6 @@ export function ProjectCreateDialog(props: { onClose: () => void }) {
         allowTemporary={false} selection={selection()} embedded
         onSelectionChange={(value) => { setSelection(value); setResolved(null); }} />
       <Show when={error()}><p class="project-error" role="alert">{error()}</p></Show>
-      <Button variant="primary" type="button" disabled={!valid()} loading={busy()} loadingText={"Adding..."} onClick={() => void save()}>
-        Add project</Button>
     </div>
   </Dialog>;
 }

@@ -1,7 +1,7 @@
 import "@/styles/routes/workspace-selector.css";
 
 import { ChevronDown, FolderOpen, Lock, X } from "lucide-solid";
-import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { WorkspaceSelector, type WorkspaceSelectorProps } from "@/components/WorkspaceSelector";
@@ -11,6 +11,7 @@ import type { ThreadRuntimePayload, WorkspaceBackendKey } from "@/types";
 import { getBackendDisplayName } from "@/lib/catalogStore";
 import { useDismiss } from "@/lib/useDismiss";
 import { useFloatingUpdates } from "@/lib/useFloatingMenu";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { isTempWorkspace, workspaceDisplayLabel, workspaceDisplayLabelFromValues } from "@/lib/workspace";
 
 export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
@@ -25,10 +26,10 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
 }) {
   const [open, setOpen] = createSignal(false);
   const [nestedDialogOpen, setNestedDialogOpen] = createSignal(false);
+  const [panelRef, setPanelRef] = createSignal<HTMLDivElement>();
   const [position, setPosition] = createSignal({ left: 0, top: 0, width: 540, maxHeight: 480 });
   const panelId = createUniqueId();
   let triggerRef: HTMLButtonElement | undefined;
-  let panelRef: HTMLDivElement | undefined;
 
   const backend = () => (props.draft ? props.draftBackend : undefined) || props.selection?.backend || props.workspace?.backend || "local";
   const backendLabel = () => {
@@ -70,32 +71,12 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
   };
 
   useFloatingUpdates({ open, update: updatePosition, visualViewport: true });
-  useDismiss({ open, refs: [() => triggerRef, () => panelRef], enabled: () => !nestedDialogOpen(), onDismiss: close });
-  createEffect(() => {
-    if (!open()) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (nestedDialogOpen() || event.defaultPrevented) return;
-      if (event.key === "Tab" && panelRef) {
-        const controls = Array.from(panelRef.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
-        )).filter(element => element.getClientRects().length > 0);
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    const focusTimer = window.setTimeout(() => panelRef?.querySelector<HTMLElement>("button:not(:disabled)")?.focus(), 0);
-    window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener("keydown", onKeyDown);
-    });
+  useDismiss({ open, refs: [() => triggerRef, panelRef], enabled: () => !nestedDialogOpen(), onDismiss: close });
+  useFocusTrap({
+    container: panelRef,
+    active: open,
+    initialFocusDelay: 0,
+    restoreFocus: false,
   });
 
   return (
@@ -124,10 +105,11 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
       <Show when={open()}>
         <Portal>
           <div
-            ref={panelRef}
+            ref={setPanelRef}
             id={panelId}
             class="composer-workspace-popover"
             role="dialog"
+            tabindex={-1}
             aria-label="Project and backend"
             style={{
               left: `${position().left}px`,
@@ -154,7 +136,7 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
                 draft={props.draft} draftBackend={props.draftBackend}
                 threadId={props.threadId}
                 disabled={props.disabled} error={props.runtimeError || ""} onSwitch={props.onSwitchBackend!}
-                onAbandon={props.onAbandonBackend} portalMount={panelRef} />
+                onAbandon={props.onAbandonBackend} portalMount={panelRef()} />
             </Show>
           </div>
         </Portal>

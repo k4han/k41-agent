@@ -105,13 +105,20 @@ try {
   assert.equal(await js(`${confirm}.querySelector("button[data-variant=danger][data-state=loading]").disabled`), true);
   await js('solidControls.setConfirmOpen(false); solidControls.setLoading(false)');
 
-  const keyDown = (target, key) => js(`${target}.dispatchEvent(new KeyboardEvent("keydown", {
-    key: ${JSON.stringify(key)}, bubbles: true, cancelable: true,
+  const keyDown = (target, key, shiftKey = false) => js(`${target}.dispatchEvent(new KeyboardEvent("keydown", {
+    key: ${JSON.stringify(key)}, shiftKey: ${shiftKey}, bubbles: true, cancelable: true,
   }))`);
   const showDialog = (id) => js(`{ const button = document.getElementById(${JSON.stringify(id)}); button.focus(); button.click(); }`);
   await showDialog("open-parent");
   await showDialog("open-typed");
   await until(() => js('document.querySelectorAll("[role=dialog]").length === 2'), 'nested confirmation');
+  const nestedClose = 'document.querySelector(".dialog[data-variant=danger] .dialog-close-btn")';
+  const nestedCancel = 'document.querySelector(".dialog[data-variant=danger] .dialog-footer button")';
+  await until(() => js(`document.activeElement === ${nestedClose}`), 'initial focus in the nested dialog');
+  await keyDown("document.activeElement", "Tab", true);
+  assert.equal(await js(`document.activeElement === ${nestedCancel}`), true, 'Shift+Tab wraps within the nested dialog');
+  await keyDown("document.activeElement", "Tab");
+  assert.equal(await js(`document.activeElement === ${nestedClose}`), true, 'Tab wraps within the nested dialog');
   await keyDown("document.activeElement", "Escape");
   assert.equal(await js('document.querySelectorAll("[role=dialog]").length'), 1);
   assert.equal(await js("document.activeElement.id"), "open-typed");

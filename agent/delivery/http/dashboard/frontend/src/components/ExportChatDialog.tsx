@@ -8,7 +8,7 @@ import { useToast } from "@/components/Toast";
 import { createChatExport, downloadChatExport, type ChatExportFormat, type ChatExportTarget } from "@/lib/chatExport";
 import { fetchCompleteThread } from "@/lib/threadHistory";
 
-export function ExportChatDialog(props: { target: ChatExportTarget | null; onClose: () => void }) {
+export function ExportChatDialog(props: { open: boolean; target: ChatExportTarget | null; onClose: () => void }) {
   const [format, setFormat] = createSignal<ChatExportFormat>("markdown");
   const [includeTools, setIncludeTools] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
@@ -51,7 +51,7 @@ export function ExportChatDialog(props: { target: ChatExportTarget | null; onClo
 
   return (
     <Dialog
-      open={props.target !== null}
+      open={props.open}
       title="Export conversation"
       subtitle="Download saved messages from the selected conversation branch."
       icon={<Download size={17} />}

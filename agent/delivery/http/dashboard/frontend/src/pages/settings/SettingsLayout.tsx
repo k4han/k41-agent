@@ -281,7 +281,7 @@ export function SettingsLayout(props: {
       class={`app-layout settings-app-layout ${props.fillContent ? "settings-app-layout-fill" : ""} ${collapsed() ? "sidebar-collapsed" : ""} ${isMobileViewport() && mobileDrawerOpen() ? "app-layout--drawer-open" : ""}`}
       onClick={handleAppLayoutClick}
     >
-      <aside id="settings-layout-sidebar" class="sidebar settings-sidebar">
+      <aside id="settings-layout-sidebar" class="sidebar settings-sidebar" tabindex={-1}>
         <div class="brand">
           <Show
             when={!collapsed() || isMobileViewport()}

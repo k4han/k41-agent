@@ -41,7 +41,7 @@ import { ProjectActions } from "@/components/ProjectActions";
 import { InlineRenameInput } from "@/components/InlineRenameInput";
 import { UpdateDialog } from "@/components/UpdateDialog";
 import { deleteJson, patchJson, postJson } from "@/lib/api";
-import { checkForUpdates } from "@/lib/versionStore";
+import { checkForUpdates, closeUpdateDialog, isUpdateDialogOpen } from "@/lib/versionStore";
 import { newChatNavigationState, type NewChatNavigationState } from "@/lib/chatNavigation";
 import {
   chatThreadHref,
@@ -1012,6 +1012,7 @@ export function AppShell(props: {
     >
       <aside
         id="app-shell-sidebar"
+        tabindex={-1}
         class="sidebar app-shell-sidebar"
         classList={{ "app-shell-sidebar--open": projectsVisible() }}
         ref={sidebarRef}
@@ -1366,7 +1367,7 @@ export function AppShell(props: {
           </Portal>
         )}
       </Show>
-      <ExportChatDialog target={exportTarget()} onClose={() => setExportTarget(null)} />
+      <ExportChatDialog open={exportTarget() !== null} target={exportTarget()} onClose={() => setExportTarget(null)} />
       <DeleteThreadDialog
         open={deleteTarget() !== null}
         thread={deleteTarget()}
@@ -1374,7 +1375,7 @@ export function AppShell(props: {
         onClose={cancelDelete}
         onConfirm={() => void confirmDeleteHistoryThread()}
       />
-      <UpdateDialog />
+      <UpdateDialog open={isUpdateDialogOpen()} onClose={closeUpdateDialog} />
     </div>
   );
 }

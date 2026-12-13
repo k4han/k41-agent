@@ -2832,8 +2832,8 @@ export function ChatPage() {
         </div>
       </div>
     </AppShell>
-    <ExportChatDialog target={exportTarget()} onClose={() => setExportTarget(null)} />
-    <RenameChatDialog target={renameTarget()} onClose={() => setRenameTarget(null)} />
+    <ExportChatDialog open={exportTarget() !== null} target={exportTarget()} onClose={() => setExportTarget(null)} />
+    <RenameChatDialog open={renameTarget() !== null} target={renameTarget()} onClose={() => setRenameTarget(null)} />
     <Dialog
       open={viewingMessage() !== null}
       title={`${viewingMessage()?.role || "Message"} Message`}

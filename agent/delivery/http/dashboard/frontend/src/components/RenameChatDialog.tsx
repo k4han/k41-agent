@@ -9,15 +9,18 @@ import { threadApiPath, type ThreadSummary } from "@/lib/chatThreads";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 
 export function RenameChatDialog(props: {
+  open: boolean;
   target: { thread_id: string; title?: string } | null;
   onClose: () => void;
 }) {
   const [title, setTitle] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
+  const formId = createUniqueId();
   const inputId = createUniqueId();
   const { showToast } = useToast();
-  createEffect(on(() => props.target, (target) => {
+  createEffect(on([() => props.open, () => props.target], ([open, target]) => {
+    if (!open) return;
     setTitle(target?.title || target?.thread_id || "");
     setError("");
   }));
@@ -43,18 +46,28 @@ export function RenameChatDialog(props: {
     } finally { setSaving(false); }
   };
 
-  return <Dialog open={props.target !== null} title="Rename conversation" icon={<Pencil size={17} />} size="sm" onClose={close}>
-    <form class="form-field-group-body" onSubmit={(event) => void save(event)}>
+  return <Dialog
+    open={props.open}
+    title="Rename conversation"
+    icon={<Pencil size={17} />}
+    size="sm"
+    onClose={close}
+    footer={
+      <>
+        <Button type="button" onClick={close} disabled={saving()}>Cancel</Button>
+        <Button variant="primary" type="submit" form={formId} disabled={!title().trim()} loading={saving()} loadingText="Saving...">
+          Save
+        </Button>
+      </>
+    }
+  >
+    <form id={formId} class="form-field-group-body" onSubmit={(event) => void save(event)}>
       <div class="form-field">
         <label class="form-field-label" for={inputId}>Conversation name</label>
         <input id={inputId} class="input" value={title()} maxLength={255} required disabled={saving()}
           onInput={(event) => setTitle(event.currentTarget.value)} />
       </div>
       <Show when={error()}><div class="thread-banner thread-banner-error" role="alert">{error()}</div></Show>
-      <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "10px" }}>
-        <Button type="button" onClick={close} disabled={saving()}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={!title().trim()} loading={saving()} loadingText={"Saving..."}>Save</Button>
-      </div>
     </form>
   </Dialog>;
 }

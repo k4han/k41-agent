@@ -19,8 +19,6 @@ import { Dialog } from "@/components/Dialog";
 import { Markdown } from "@/components/Markdown";
 import {
   checkForUpdates,
-  closeUpdateDialog,
-  isUpdateDialogOpen,
   startSystemUpdate,
   updateError,
   updateState,
@@ -29,7 +27,7 @@ import {
   versionCheckError,
 } from "@/lib/versionStore";
 
-export function UpdateDialog() {
+export function UpdateDialog(props: { open: boolean; onClose: () => void }) {
   const info = () => versionInfo();
   const state = () => updateState();
   const loading = () => versionLoading();
@@ -51,8 +49,8 @@ export function UpdateDialog() {
 
   return (
     <Dialog
-      open={isUpdateDialogOpen()}
-      onClose={closeUpdateDialog}
+      open={props.open}
+      onClose={props.onClose}
       title={
         <div class="update-dialog-header-title">
           <Sparkles size={18} class="text-accent" />
@@ -84,7 +82,7 @@ export function UpdateDialog() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={closeUpdateDialog}
+                onClick={props.onClose}
               >
                 Close
               </Button>

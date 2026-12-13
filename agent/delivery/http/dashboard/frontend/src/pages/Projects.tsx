@@ -255,7 +255,7 @@ export function ProjectsPage() {
         </Show>
 
         <Show when={adding()}>
-          <ProjectCreateDialog onClose={() => setAdding(false)} />
+          <ProjectCreateDialog open={adding()} onClose={() => setAdding(false)} />
         </Show>
       </div>
     </AppShell>

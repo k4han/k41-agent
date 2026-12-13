@@ -471,7 +471,7 @@ export function ChatHistoryListPage() {
         )}
       </DataGate>
 
-      <ExportChatDialog target={exportTarget()} onClose={() => setExportTarget(null)} />
+      <ExportChatDialog open={exportTarget() !== null} target={exportTarget()} onClose={() => setExportTarget(null)} />
       <DeleteThreadDialog
         open={deleteTarget() !== null}
         thread={deleteTarget()}

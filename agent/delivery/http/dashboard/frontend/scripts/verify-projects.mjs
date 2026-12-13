@@ -496,7 +496,7 @@ try {
   await input('[placeholder="Path to project directory..."]', '/projects/new');
   await until(() => js(`!!document.querySelector('.workspace-apply-btn') && !document.querySelector('.workspace-apply-btn').disabled`), 'workspace default');
   await js(`document.querySelector('.workspace-apply-btn').click()`);
-  await js(`document.querySelector('.project-form > button').click()`);
+  await js(`document.querySelector('.dialog-footer [data-variant="primary"]').click()`);
   await until(() => js(`document.querySelectorAll('.project-card').length === 3 && document.querySelectorAll('.nav-history-workspace').length === 3`), 'add project without conversations');
   console.log('PASS: empty projects, rename, pin, archive, removal, restoration, search, workspace errors, and creation.');
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

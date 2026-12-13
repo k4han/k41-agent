@@ -11,8 +11,7 @@ import { X } from "lucide-solid";
 import { iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import type { Tone } from "@/components/tone";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
-
-const openDialogs: HTMLElement[] = [];
+import { useFocusTrap } from "@/lib/useFocusTrap";
 
 export type DialogSize = ControlSize | "xl" | "full";
 export type DialogVariant = Extract<Tone, "default" | "danger" | "warning" | "success"> | "primary";
@@ -47,58 +46,22 @@ export function Dialog(props: DialogProps) {
   const descId = createUniqueId();
 
   useBodyScrollLock(() => props.open);
+  const isTop = useFocusTrap({
+    container: dialogRef,
+    active: () => props.open,
+    initialFocusDelay: 40,
+  });
 
   createEffect(() => {
     if (!props.open) return;
-    const dialog = dialogRef();
-    if (!dialog) return;
-    const previousFocus = document.activeElement;
-    openDialogs.push(dialog);
-    const isTop = () => openDialogs.at(-1) === dialog;
-
-    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-    )).filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
-
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isTop() || event.defaultPrevented || event.isComposing) return;
-      if (event.key === "Escape" && (props.closeOnEscape ?? true)) {
-        event.preventDefault();
-        event.stopPropagation();
-        props.onClose();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const elements = focusable();
-      const first = elements[0];
-      const last = elements.at(-1);
-      if (!first) {
-        event.preventDefault();
-        return;
-      }
-      if (!dialog.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !isTop() || props.closeOnEscape === false) return;
+      event.preventDefault();
+      event.stopPropagation();
+      props.onClose();
     };
-
-    const timer = window.setTimeout(() => {
-      if (!isTop()) return;
-      const elements = focusable();
-      const initialFocus = elements.find((element) => element.hasAttribute("autofocus")) ?? elements[0];
-      (initialFocus ?? dialog).focus();
-    }, 40);
     window.addEventListener("keydown", handleKeyDown);
-    onCleanup(() => {
-      const wasTop = isTop();
-      openDialogs.splice(openDialogs.indexOf(dialog), 1);
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", handleKeyDown);
-      const top = openDialogs.at(-1);
-      if (wasTop && previousFocus instanceof HTMLElement && previousFocus.isConnected && (!top || top.contains(previousFocus))) {
-        previousFocus.focus({ preventScroll: true });
-      }
-    });
+    onCleanup(() => window.removeEventListener("keydown", handleKeyDown));
   });
 
   const handleBackdropMouseDown = (event: MouseEvent) => {
@@ -106,7 +69,7 @@ export function Dialog(props: DialogProps) {
   };
 
   const handleBackdropMouseUp = (event: MouseEvent) => {
-    if (isBackdropTarget && event.target === event.currentTarget && openDialogs.at(-1) === dialogRef() && (props.closeOnBackdrop ?? true)) {
+    if (isBackdropTarget && event.target === event.currentTarget && isTop() && (props.closeOnBackdrop ?? true)) {
       props.onClose();
     }
     isBackdropTarget = false;
