@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 
+import { StatusBadge } from "@/components/StatusBadge";
 import type { ActiveSession, BackgroundTask } from "@/types";
 
 export interface ChatThreadBadgesProps {
@@ -24,22 +25,24 @@ export function ChatThreadBadges(props: ChatThreadBadgesProps) {
     <Show when={visible()}>
       <span class="chat-thread-badges row-wrap">
         <Show when={props.isBackgroundThread}>
-          <span class="badge chat-thread-badge" data-variant="info">background</span>
+          <StatusBadge class="chat-thread-badge" status="background" variant="info" />
         </Show>
         <Show when={props.backgroundTask}>
-          {(task) => <span class="badge chat-thread-badge">{task().status}</span>}
+          {(task) => <StatusBadge class="chat-thread-badge" status={task().status} />}
         </Show>
         <Show when={props.backgroundLive}>
-          <span class="badge chat-thread-badge" data-variant="info">live</span>
+          <StatusBadge class="chat-thread-badge" status="live" variant="info" />
         </Show>
         <Show when={props.backgroundSession}>
-          {(session) => <span class="badge chat-thread-badge">{session().elapsed_display}</span>}
+          {(session) => <StatusBadge class="chat-thread-badge" status="elapsed">{session().elapsed_display}</StatusBadge>}
         </Show>
         <Show when={props.activeSession}>
           {(session) => (
             <>
-              <span class="badge chat-thread-badge" data-variant="warning" data-state="running">running</span>
-              <span class="badge chat-thread-badge" title="Elapsed time">{session().elapsed_display}</span>
+              <StatusBadge class="chat-thread-badge" status="running" />
+              <StatusBadge class="chat-thread-badge" status="elapsed" title="Elapsed time">
+                {session().elapsed_display}
+              </StatusBadge>
             </>
           )}
         </Show>

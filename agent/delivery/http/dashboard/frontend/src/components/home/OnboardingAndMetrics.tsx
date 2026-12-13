@@ -1,6 +1,5 @@
 import { MetricCard } from "@/components/Metrics";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { A } from "@solidjs/router";
 import { ChevronDown } from "lucide-solid";
 
 import type {
@@ -125,9 +124,9 @@ function OnboardingItem(props: {
         <div class="onboarding-title">{props.title}</div>
         <div class="onboarding-desc">{props.description}</div>
       </div>
-      <A class="btn" data-size="sm" href={props.href}>
+      <Button size="sm" href={props.href}>
         {props.done ? "Review" : props.cta}
-      </A>
+      </Button>
     </li>
   );
 }

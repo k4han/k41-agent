@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { Sparkles } from "lucide-solid";
+import { Button } from "@/components/Button";
 import { openUpdateDialog, versionInfo } from "@/lib/versionStore";
 
 export function availableUpdateTitle() {
@@ -7,12 +8,13 @@ export function availableUpdateTitle() {
   return info?.has_update ? `Update available: v${info.latest_version}` : undefined;
 }
 
-export function VersionBadge() {
+export function VersionButton() {
   const info = versionInfo;
   return (
-    <button
-      type="button"
+    <Button
       class="brand-subtitle brand-version-btn"
+      variant="ghost"
+      size="sm"
       classList={{ "has-update": info()?.has_update }}
       onClick={openUpdateDialog}
       title={availableUpdateTitle() ?? `Version v${info()?.current_version || ""}`}
@@ -24,6 +26,6 @@ export function VersionBadge() {
           <span>Update: v{info()?.latest_version}</span>
         </span>
       </Show>
-    </button>
+    </Button>
   );
 }

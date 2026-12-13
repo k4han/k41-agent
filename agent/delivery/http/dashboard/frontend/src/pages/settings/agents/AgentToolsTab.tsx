@@ -12,7 +12,6 @@ import {
   Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { A } from "@solidjs/router";
 import {
   Bot,
   ChevronRight,
@@ -690,9 +689,9 @@ export function AgentToolsTab(props: {
                       Add a server in Connections to make its tools available
                       here.
                     </p>
-                    <A class="btn" data-size="sm" href="/settings/connections?tab=mcp">
+                    <Button size="sm" href="/settings/connections?tab=mcp">
                       Manage MCP servers
-                    </A>
+                    </Button>
                   </div>
                 }
               >

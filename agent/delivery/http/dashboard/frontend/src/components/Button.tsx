@@ -14,7 +14,8 @@ export type ButtonAppearanceProps = {
   iconOnly?: boolean;
 };
 
-export type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & ButtonAppearanceProps & {
+type ButtonCommonProps = ButtonAppearanceProps & {
+  disabled?: boolean;
   loading?: boolean;
   loadingText?: string;
   icon?: JSX.Element;
@@ -22,8 +23,14 @@ export type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "siz
   "data-state"?: string;
 };
 
+export type ButtonProps = ButtonCommonProps & (
+  | (Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "size"> & { href?: never })
+  | (JSX.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string })
+);
+
 export function Button(props: ButtonProps) {
   const [local, others] = splitProps(props, [
+    "href",
     "loading",
     "disabled",
     "variant",
@@ -35,32 +42,64 @@ export function Button(props: ButtonProps) {
     "children",
     "class",
     "style",
-    "type",
     "fullWidthOnMobile",
     "data-state",
   ]);
 
-  return (
-    <button
-      {...others}
-      type={local.type || "button"}
-      disabled={local.disabled || local.loading}
-      aria-busy={local.loading ? "true" : others["aria-busy"]}
-      class={classNames("btn", local.class)}
-      data-variant={local.variant ?? "default"}
-      data-size={local.size ?? "md"}
-      data-icon-size={local.iconSize}
-      data-icon-only={local.iconOnly ? "true" : undefined}
-      data-state={local["data-state"] ?? (local.loading ? "loading" : local.disabled ? "disabled" : "idle")}
-      data-full-width-on-mobile={local.fullWidthOnMobile ? "true" : undefined}
-      style={iconSizeStyle(local.iconSize, local.style)}
-    >
+  const disabled = () => local.disabled || local.loading;
+  const appearance = {
+    get "aria-busy"() { return local.loading || others["aria-busy"]; },
+    get class() { return classNames("btn", local.class); },
+    get "data-variant"() { return local.variant ?? "default"; },
+    get "data-size"() { return local.size ?? "md"; },
+    get "data-icon-size"() { return local.iconSize; },
+    get "data-icon-only"() { return local.iconOnly ? "true" : undefined; },
+    get "data-state"() { return local["data-state"] ?? (local.loading ? "loading" : local.disabled ? "disabled" : "idle"); },
+    get "data-full-width-on-mobile"() { return local.fullWidthOnMobile ? "true" : undefined; },
+    get style() { return iconSizeStyle(local.iconSize, local.style); },
+  };
+  const content = () => (
+    <>
       <Show when={local.loading} fallback={local.icon}>
         <Loader2 class="spin-icon" size={local.iconSize ?? BUTTON_ICON_SIZE[local.size ?? "md"]} />
       </Show>
       <Show when={local.loading && local.loadingText} fallback={local.loading && local.iconOnly ? undefined : local.children}>
         <span>{local.loadingText}</span>
       </Show>
+    </>
+  );
+
+  if (local.href !== undefined) {
+    const link = others as JSX.AnchorHTMLAttributes<HTMLAnchorElement>;
+    const handleClick: JSX.EventHandler<HTMLAnchorElement, MouseEvent> = (event) => {
+      if (disabled()) {
+        event.preventDefault();
+        return;
+      }
+      const handler = link.onClick;
+      if (typeof handler === "function") handler(event);
+      else if (handler) handler[0](handler[1], event);
+    };
+
+    return (
+      <a
+        {...link}
+        {...appearance}
+        href={disabled() ? undefined : local.href}
+        role={link.role ?? (disabled() ? "link" : undefined)}
+        tabIndex={disabled() ? -1 : link.tabIndex}
+        aria-disabled={disabled() ? "true" : link["aria-disabled"]}
+        onClick={handleClick}
+      >
+        {content()}
+      </a>
+    );
+  }
+
+  const button = others as JSX.ButtonHTMLAttributes<HTMLButtonElement>;
+  return (
+    <button {...button} {...appearance} type={button.type || "button"} disabled={disabled()}>
+      {content()}
     </button>
   );
 }

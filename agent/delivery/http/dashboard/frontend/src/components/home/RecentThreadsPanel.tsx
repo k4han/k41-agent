@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { MessageSquare, MessageSquarePlus } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
 import type { ThreadSummary } from "@/lib/chatThreads";
 import { chatThreadHref } from "@/lib/chatThreads";
@@ -15,9 +16,9 @@ export function RecentThreadsPanel(props: { threads: ThreadSummary[] }) {
           <div class="panel-title">Recent chat threads</div>
           <div class="panel-subtitle">Jump back into an ongoing conversation.</div>
         </div>
-        <A class="btn" data-size="sm" href="/history">
+        <Button size="sm" href="/history">
           View all
-        </A>
+        </Button>
       </div>
       <div class="panel-body">
         <Show

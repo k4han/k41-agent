@@ -119,9 +119,9 @@ export function DecisionsPage() {
                     searchPlaceholder="Search decision settings…"
                     onSearchInput={setSearch}
                     actions={
-                      <A class="btn" data-size="sm" href="/settings/providers?tab=decision">
+                      <Button size="sm" href="/settings/providers?tab=decision">
                         Decision Providers <ArrowRight size={13} />
-                      </A>
+                      </Button>
                     }
                   />
                 </div>

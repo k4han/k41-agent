@@ -33,7 +33,7 @@ import { Portal } from "solid-js/web";
 import { unwrap } from "solid-js/store";
 
 import { Button } from "@/components/Button";
-import { availableUpdateTitle, VersionBadge } from "@/components/VersionBadge";
+import { availableUpdateTitle, VersionButton } from "@/components/VersionButton";
 import { DeleteThreadDialog } from "@/components/DeleteThreadDialog";
 import { ExportChatDialog } from "@/components/ExportChatDialog";
 import { useKeyboardShortcuts, useShortcutAction } from "@/components/KeyboardShortcutsProvider";
@@ -1039,15 +1039,16 @@ export function AppShell(props: {
         }>
           <header class="app-shell-navigation-heading">
             <h2 class="app-shell-navigation-title">{navItems.find((item) => item.section === activeSection())?.label}</h2>
-            <button
+            <Button
               class="drawer-close-btn"
-              type="button"
+              size="lg"
+              iconOnly
               onClick={closeMobileDrawer}
               aria-label="Close navigation"
               data-shortcut-action="toggle-sidebar"
             >
               <X size={18} />
-            </button>
+            </Button>
           </header>
         </Show>
         <nav
@@ -1222,15 +1223,15 @@ export function AppShell(props: {
             <Show when={isMobileViewport() || projectsVisible()}>
               <div class="sidebar-footer-brand">
                 <div class="brand-title">Kai Console</div>
-                <VersionBadge />
+                <VersionButton />
               </div>
             </Show>
             <Show when={!isMobileViewport()}>
               {renderSidebarPin()}
             </Show>
-            <A href="/settings" class="btn" data-variant="ghost" data-icon-only="true" title="Settings" aria-label="Settings">
+            <Button href="/settings" variant="ghost" iconOnly title="Settings" aria-label="Settings">
               <Settings size={15} />
-            </A>
+            </Button>
           </div>
         </div>
         <Show when={!isMobileViewport() && (projectsVisible() || sidebar.resizing())}>
@@ -1256,9 +1257,10 @@ export function AppShell(props: {
         <Show when={!props.noHeader}>
           <header class="topbar">
             <Show when={isMobileViewport()}>
-              <button
+              <Button
                 class="topbar-menu-toggle"
-                type="button"
+                size="lg"
+                iconOnly
                 onClick={(event) => {
                   event.stopPropagation();
                   setMobileDrawerOpen(true);
@@ -1269,7 +1271,7 @@ export function AppShell(props: {
                 aria-controls="app-shell-sidebar"
               >
                 <Menu size={18} />
-              </button>
+              </Button>
             </Show>
             <div class="topbar-nav">
               <Show when={props.backHref}>

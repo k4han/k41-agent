@@ -37,7 +37,7 @@ export function WorkspaceFilePreview(props: {
               {source() ? "Preview" : "Source"}
             </Button>
           </Show>
-          <a class="btn" data-size="sm" href={props.downloadUrl} download="" title="Download file"><Download size={14} />Download</a>
+          <Button size="sm" href={props.downloadUrl} download="" title="Download file"><Download size={14} />Download</Button>
           <Show when={props.onToggleExpand}>
             <Button
               size="sm"

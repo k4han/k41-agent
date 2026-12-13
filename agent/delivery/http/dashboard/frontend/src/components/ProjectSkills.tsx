@@ -210,7 +210,7 @@ function SkillPackageViewer(props: { workspace?: WorkspaceRef | null; item: Skil
       <Show when={detail()}>{(current) => <section aria-label="Skill instructions">
         <div class="project-resource-toolbar"><h3>SKILL.md</h3><div class="row-wrap">
           <Button type="submit" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? "Preview skill" : "Skill source"}</Button>
-          <a class="btn" href={downloadUrl("SKILL.md")} download="SKILL.md">Download SKILL.md</a>
+          <Button href={downloadUrl("SKILL.md")} download="SKILL.md">Download SKILL.md</Button>
         </div></div>
         <Show when={source() || !current().valid} fallback={<Markdown text={current().body} class="message-markdown" />}>
           <pre class="project-resource-source">{current().content}</pre>
@@ -231,7 +231,7 @@ function SkillPackageViewer(props: { workspace?: WorkspaceRef | null; item: Skil
         <Show when={fileLoading()}><p role="status">Loading file...</p></Show>
         <Show when={fileError()}><div class="project-error" role="alert">{fileError()} <Button type="submit" onClick={() => void openFile(filePath())}>Retry file</Button></div></Show>
         <Show when={file()}>{(current) => <section class="project-resource-file" aria-label="Resource preview">
-          <div class="project-resource-toolbar"><h4 class="project-resource-path">{current().path}</h4><a class="btn" href={downloadUrl(current().path)} download={current().path.split("/").pop()}>Download file</a></div>
+          <div class="project-resource-toolbar"><h4 class="project-resource-path">{current().path}</h4><Button href={downloadUrl(current().path)} download={current().path.split("/").pop()}>Download file</Button></div>
           <p class="hint">{current().mime_type} · {current().size} bytes</p>
           <Show when={current().content !== null} fallback={<p>No text preview is available. Download the file to view its complete contents.</p>}>
             <pre class="project-resource-source">{current().content}</pre>

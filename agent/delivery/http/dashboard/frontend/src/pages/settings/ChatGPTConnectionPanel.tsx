@@ -202,7 +202,7 @@ export function ChatGPTConnectionPanel(props: {
       </Dialog>
       <div class="row-wrap">
         <Button variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with ChatGPT"}</Button>
-        <a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
+        <Button href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</Button>
         <Show when={session().connected}><Button type="button" disabled={busy()} onClick={signOut}>Sign out</Button></Show>
         <Show when={session().sharing}><Button type="button" disabled={busy()} onClick={refreshModels}>Refresh ChatGPT models</Button></Show>
       </div>

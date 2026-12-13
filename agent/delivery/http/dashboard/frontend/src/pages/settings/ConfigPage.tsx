@@ -166,6 +166,8 @@ export function ConfigPage() {
                       <button
                         type="button"
                         role="tab"
+                        data-variant="ghost"
+                        data-size="sm"
                         aria-selected={selectedCategory() === "all"}
                         class={`settings-category-pill ${selectedCategory() === "all" ? "active" : ""}`}
                         onClick={() => setSelectedCategory("all")}
@@ -177,6 +179,8 @@ export function ConfigPage() {
                           <button
                             type="button"
                             role="tab"
+                            data-variant="ghost"
+                            data-size="sm"
                             aria-selected={selectedCategory() === cat.id}
                             class={`settings-category-pill ${selectedCategory() === cat.id ? "active" : ""}`}
                             onClick={() => setSelectedCategory(cat.id)}

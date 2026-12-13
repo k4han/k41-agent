@@ -210,9 +210,9 @@ export function ProjectsPage() {
                     <ProjectActions project={project} />
                   </div>
                   <div class="project-card-footer">
-                    <A class="btn" href={`/history?workspace=${encodeURIComponent(project.key)}`}>
+                    <Button href={`/history?workspace=${encodeURIComponent(project.key)}`}>
                       View history
-                    </A>
+                    </Button>
                     <Button
                       type="button"
                       disabled={opening() !== null}

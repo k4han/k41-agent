@@ -58,6 +58,8 @@ export function AgentEditNavigation(props: {
           <button
             type="button"
             role="tab"
+            data-variant="ghost"
+            data-size="md"
             id={`agent-editor-tab-${tab.id}`}
             class="agent-editor-tab"
             aria-selected={props.activeTab === tab.id}

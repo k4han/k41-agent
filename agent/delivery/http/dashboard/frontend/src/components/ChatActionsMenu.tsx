@@ -74,12 +74,12 @@ export function ChatActionsMenu(props: {
           if (event.key === "Tab") { close(); return; }
           navigation.onKeyDown(event);
         }}>
-        <button role="menuitem" type="button" disabled={props.actionsDisabled}
+        <button role="menuitem" data-variant="ghost" data-size="md" type="button" disabled={props.actionsDisabled}
           onClick={() => { close(); props.onRename(); }}><Pencil size={15} />Rename conversation</button>
-        <button role="menuitem" type="button" disabled={props.actionsDisabled}
+        <button role="menuitem" data-variant="ghost" data-size="md" type="button" disabled={props.actionsDisabled}
           onClick={() => { close(); props.onExport(); }}><Download size={15} />Export conversation</button>
         <Show when={props.browserAvailable}>
-          <button role="menuitem" type="button" onClick={() => { close(); props.onOpenBrowser(); }}><Globe size={15} />Open browser</button>
+          <button role="menuitem" data-variant="ghost" data-size="md" type="button" onClick={() => { close(); props.onOpenBrowser(); }}><Globe size={15} />Open browser</button>
         </Show>
         <div class="chat-actions-display" role="group" aria-label="Chat display">
           <div class="chat-actions-display-label" aria-hidden="true">Chat display</div>

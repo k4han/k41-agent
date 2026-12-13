@@ -1,5 +1,6 @@
 import { type Accessor, JSX, Show } from "solid-js";
 import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 
 export function LoadingPanel(props: { text?: string }) {
   return (
@@ -13,7 +14,7 @@ export function ErrorPanel(props: { message: string; onRetry?: () => void }) {
   return (
     <div class="panel" data-state="error">
       <div class="panel-body stack">
-        <div class="badge" data-variant="danger">Error</div>
+        <StatusBadge status="error">Error</StatusBadge>
         <div>{props.message}</div>
         <Show when={props.onRetry}>
           <Button type="button" onClick={props.onRetry}>

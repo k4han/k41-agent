@@ -1,17 +1,20 @@
-import { A } from "@solidjs/router";
 import { For, Show } from "solid-js";
 import { ExternalLink, Square } from "lucide-solid";
 
 import { chatThreadHref } from "@/lib/chatThreads";
 import type { ActiveSession, SchedulerRun } from "@/types";
 import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 
 export function RunningPill(props: { label?: string }) {
   return (
-    <span class="badge scheduler-running-pill" data-variant="info">
-      <span class="live-dot" aria-hidden="true" />
-      {props.label ?? "running"}
-    </span>
+    <StatusBadge
+      class="scheduler-running-pill"
+      status="running"
+      leading={<span class="live-dot" aria-hidden="true" />}
+    >
+      {props.label}
+    </StatusBadge>
   );
 }
 
@@ -75,10 +78,10 @@ export function RunningNowPanel(props: {
                   </div>
                 </div>
                 <div class="scheduler-live-actions">
-                  <A class="btn" data-size="sm" href={chatThreadHref(session.thread_id)}>
+                  <Button size="sm" href={chatThreadHref(session.thread_id)}>
                     <ExternalLink size={13} />
                     Open
-                  </A>
+                  </Button>
                   <Button
                     variant="danger"
                     size="sm"

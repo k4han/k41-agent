@@ -8,6 +8,7 @@ import {
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import { X } from "lucide-solid";
+import { Button } from "@/components/Button";
 import { iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
 import type { Tone } from "@/components/tone";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
@@ -117,15 +118,17 @@ export function Dialog(props: DialogProps) {
                 </div>
               </div>
               <Show when={props.showCloseButton ?? true}>
-                <button
+                <Button
                   class="dialog-close-btn"
-                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
                   onClick={props.onClose}
                   aria-label="Close dialog"
                   title="Close"
                 >
                   <X size={15} />
-                </button>
+                </Button>
               </Show>
             </header>
             <div class={`dialog-body ${props.bodyClass || ""}`}>{props.children}</div>

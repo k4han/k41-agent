@@ -1,5 +1,4 @@
 import { Show, createMemo, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
 
 import type { ShortcutAction } from "@/lib/keyboardShortcuts";
 import { Button } from "@/components/Button";
@@ -33,9 +32,9 @@ export function EmptyState(props: {
       </Show>
       <Show when={cta()}>
         {(ctaValue) => (
-          <A class="btn empty-state-action" data-size="sm" href={ctaValue().href} data-shortcut-action={props.shortcutAction}>
+          <Button class="empty-state-action" size="sm" href={ctaValue().href} data-shortcut-action={props.shortcutAction}>
             {ctaValue().label}
-          </A>
+          </Button>
         )}
       </Show>
       <Show when={!props.href && props.action && props.onAction}>

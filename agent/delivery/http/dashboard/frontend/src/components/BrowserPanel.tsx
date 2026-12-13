@@ -1,6 +1,5 @@
 import { SelectControl } from "@/components/SelectControl";
 import { ArrowLeft, ArrowRight, Camera, ChevronDown, Globe, LoaderCircle, Power, RefreshCw, Settings2, ShieldCheck } from "lucide-solid";
-import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
 import { apiFetch } from "@/lib/api";
 import { browserModifiers, browserPointer, connectBrowserViewer, createBrowserFrameRenderer, createBrowserInputSender,
@@ -305,7 +304,7 @@ export function BrowserPanel(props: {
           </Show>
           <Show when={status()?.tabs.length}>
             <div class="browser-page-tabs" role="tablist" aria-label="Browser pages">
-              <For each={status()?.tabs}>{(tab) => <button type="button" class="browser-page-tab" role="tab"
+              <For each={status()?.tabs}>{(tab) => <button type="button" class="browser-page-tab" role="tab" data-variant="ghost" data-size="sm"
                 aria-selected={selectedTab() === tab.id} title={tab.url} disabled={!connected()}
                 onClick={() => {
                   if (!connected() || !connection) return;
@@ -370,7 +369,7 @@ export function BrowserPanel(props: {
             { value: "", label: "Use project or temporary conversation setting" },
             ...profiles().map((profile) => ({ value: profile.profile_id, label: profile.name })),
           ]} /></label>
-        <A class="btn" data-size="sm" href="/settings/browser#login-profiles">Manage login profiles</A>
+        <Button size="sm" href="/settings/browser#login-profiles">Manage login profiles</Button>
         </div>
         <p class="browser-profile-hint">Current profile: {profiles().find(profile => profile.profile_id === status()?.profile_id)?.name ?? "Default"}. Close the browser before changing this conversation's choice.</p>
       </section></Show>

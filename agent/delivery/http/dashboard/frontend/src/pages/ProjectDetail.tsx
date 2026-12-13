@@ -119,7 +119,7 @@ export function ProjectDetailPage() {
       { label: project()?.label || "Project" },
     ]}
     actions={<Show when={project()}>{(current) => <div class="row-wrap">
-      <A class="btn" href={`/history?workspace=${encodeURIComponent(current().key)}`}>View history</A>
+      <Button href={`/history?workspace=${encodeURIComponent(current().key)}`}>View history</Button>
       <Button type="submit" variant="primary" disabled={opening()} onClick={() => void openChat()}>{opening() ? "Preparing workspace..." : "New chat"}</Button>
     </div>}</Show>}>
     <div class="projects-page project-detail">

@@ -1,4 +1,3 @@
-import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
 import { Button } from "@/components/Button";
@@ -52,7 +51,7 @@ export function WorkspaceRuntimePicker(props: {
       threadId={props.threadId}
       generation={props.payload.workspace?.runtime_generation} disabled={props.busy || props.disabled} />}</Show>
     <Show when={!manual() && !props.payload.host_mirror && props.payload.local_link && props.payload.workspace?.project_id}>
-      <A class="btn" href={`/projects/${props.payload.workspace!.project_id}`}>Manage local synchronization</A>
+      <Button href={`/projects/${props.payload.workspace!.project_id}`}>Manage local synchronization</Button>
     </Show>
     <Show when={manual() && currentBackend() !== "local" && !unavailable()}>
       <p>Cloud changes are saved separately. Local files change only after you preview and apply them.</p>

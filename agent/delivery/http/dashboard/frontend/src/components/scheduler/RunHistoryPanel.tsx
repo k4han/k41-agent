@@ -1,4 +1,3 @@
-import { A } from "@solidjs/router";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { ExternalLink, Eye, History, RefreshCw, Trash2 } from "lucide-solid";
 
@@ -221,7 +220,7 @@ export function RunHistoryPanel(props: {
                 <div>{truncateText(run.task, 120)}</div>
                 <div class="row-wrap scheduler-run-meta-line">
                   <span class="chip">{run.trigger_source === "manual" ? "manual" : "scheduled"}</span>
-                  <span class="badge">{run.platform}</span>
+                  <StatusBadge status={run.platform} variant="default" />
                   <span class="mono hint">{run.user_id}</span>
                 </div>
               </td>
@@ -278,9 +277,9 @@ export function RunHistoryPanel(props: {
           <>
             <Show when={selected()?.thread_id}>
               {(threadId) => (
-                <A class="btn" href={chatThreadHref(threadId())}>
+                <Button href={chatThreadHref(threadId())}>
                   <ExternalLink size={13} /> Open thread
-                </A>
+                </Button>
               )}
             </Show>
             <Button type="button" onClick={() => setSelected(null)}>
@@ -321,7 +320,9 @@ export function RunHistoryPanel(props: {
                 <dt>Finished</dt>
                 <dd class="mono">{formatRunTime(run().finished_at)}</dd>
                 <dt>Target</dt>
-                <dd><span class="badge">{run().platform}</span> <span class="mono">{run().user_id}</span></dd>
+                <dd>
+                  <StatusBadge status={run().platform} variant="default" /> <span class="mono">{run().user_id}</span>
+                </dd>
                 <dt>Job ID</dt>
                 <dd class="mono">{run().job_id || "-"}</dd>
               </dl>

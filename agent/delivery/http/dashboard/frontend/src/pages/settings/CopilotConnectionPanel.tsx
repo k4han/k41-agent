@@ -173,7 +173,7 @@ export function CopilotConnectionPanel(props: {
           <p class="hint">Open the link below and enter this code to authorize k41:</p>
           <p><code>{userCode()}</code></p>
           <div class="row-wrap">
-            <a class="btn" data-variant="primary" href={verificationUrl()} target="_blank" rel="noopener noreferrer">Open GitHub device authorization</a>
+            <Button variant="primary" href={verificationUrl()} target="_blank" rel="noopener noreferrer">Open GitHub device authorization</Button>
             <Button type="button" disabled={busy()} onClick={cancelSignIn}>Cancel sign-in</Button>
           </div>
         </section>

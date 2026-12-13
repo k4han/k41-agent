@@ -1494,6 +1494,8 @@ export function WorkspaceExplorer(props: {
                     class="workspace-tree-menu-item"
                     type="button"
                     role="menuitem"
+                    data-variant="ghost"
+                    data-size="md"
                     onClick={(event) => requestCreate("file", entry().path, event)}
                   >
                     <FilePlus size={14} />
@@ -1503,6 +1505,8 @@ export function WorkspaceExplorer(props: {
                     class="workspace-tree-menu-item"
                     type="button"
                     role="menuitem"
+                    data-variant="ghost"
+                    data-size="md"
                     onClick={(event) => requestCreate("directory", entry().path, event)}
                   >
                     <FolderPlus size={14} />
@@ -1514,6 +1518,8 @@ export function WorkspaceExplorer(props: {
                   class="workspace-tree-menu-item"
                   type="button"
                   role="menuitem"
+                  data-variant="ghost"
+                  data-size="md"
                   onClick={(event) => requestRename(entry(), event)}
                 >
                   <Pencil size={14} />
@@ -1523,6 +1529,8 @@ export function WorkspaceExplorer(props: {
                   class="workspace-tree-menu-item"
                   type="button"
                   role="menuitem"
+                  data-variant="ghost"
+                  data-size="md"
                   onClick={(event) => void copyPath(entry(), event)}
                 >
                   <Clipboard size={14} />
@@ -1532,6 +1540,8 @@ export function WorkspaceExplorer(props: {
                   class="workspace-tree-menu-item workspace-tree-menu-danger"
                   type="button"
                   role="menuitem"
+                  data-variant="ghost"
+                  data-size="md"
                   onClick={(event) => requestDelete(entry(), event)}
                 >
                   <Trash2 size={14} />
@@ -1667,6 +1677,8 @@ export function WorkspaceExplorer(props: {
                     class={`workspace-plus-menu-item ${openTabs().includes("files") ? "is-open" : ""}`}
                     type="button"
                     role="menuitem"
+                    data-variant="ghost"
+                    data-size="md"
                     onClick={() => {
                       openTab("files");
                       setPlusMenuOpen(false);
@@ -1682,6 +1694,8 @@ export function WorkspaceExplorer(props: {
                     class={`workspace-plus-menu-item ${openTabs().includes("git") ? "is-open" : ""}`}
                     type="button"
                     role="menuitem"
+                    data-variant="ghost"
+                    data-size="md"
                     onClick={() => {
                       openTab("git");
                       setPlusMenuOpen(false);
@@ -1698,20 +1712,20 @@ export function WorkspaceExplorer(props: {
                   </button>
                   <Show when={props.onBrowserResume}>
                     <button class={`workspace-plus-menu-item ${openTabs().includes("browser") ? "is-open" : ""}`}
-                      type="button" role="menuitem" onClick={() => { openBrowser(); setPlusMenuOpen(false); }}>
+                      type="button" role="menuitem" data-variant="ghost" data-size="md" onClick={() => { openBrowser(); setPlusMenuOpen(false); }}>
                       <Globe size={15} /><span>Browser</span>
                       <Show when={openTabs().includes("browser")}><span class="workspace-menu-pill">Open</span></Show>
                     </button>
                   </Show>
                   <Show when={desktopLocator()}>
                     <button class={`workspace-plus-menu-item ${openTabs().includes("desktop") ? "is-open" : ""}`}
-                      type="button" role="menuitem" onClick={() => { openTab("desktop"); setPlusMenuOpen(false); }}>
+                      type="button" role="menuitem" data-variant="ghost" data-size="md" onClick={() => { openTab("desktop"); setPlusMenuOpen(false); }}>
                       <Monitor size={15} /><span>Desktop</span>
                       <Show when={openTabs().includes("desktop")}><span class="workspace-menu-pill">Open</span></Show>
                     </button>
                   </Show>
                   <button class={`workspace-plus-menu-item ${openTabs().includes("terminal") ? "is-open" : ""}`}
-                    type="button" role="menuitem" onClick={() => { openTab("terminal"); setPlusMenuOpen(false); }}>
+                    type="button" role="menuitem" data-variant="ghost" data-size="md" onClick={() => { openTab("terminal"); setPlusMenuOpen(false); }}>
                     <Terminal size={15} />
                     <span>Terminal</span>
                     <Show when={openTabs().includes("terminal")}><span class="workspace-menu-pill">Open</span></Show>

@@ -104,7 +104,7 @@ export function WorkspaceProjectSettings(props: {
       <nav class="workspace-settings-sections" role="tablist" aria-label="Project settings sections"
         aria-orientation={props.wide ? "vertical" : "horizontal"} onKeyDown={navigateSections}>
         <For each={SECTIONS}>{(item) => (
-          <button id={tabId(item.id)} class="workspace-settings-section" type="button" role="tab"
+          <button id={tabId(item.id)} class="workspace-settings-section" type="button" role="tab" data-variant="ghost" data-size="md"
             aria-selected={section() === item.id} aria-controls={panelId}
             tabIndex={section() === item.id ? 0 : -1} onClick={() => select(item.id)}>
             <item.icon size={16} aria-hidden="true" />

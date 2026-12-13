@@ -635,6 +635,8 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                     }}
                     aria-selected={source() === src}
                     role="tab"
+                    data-variant="ghost"
+                    data-size="sm"
                   >
                     {sourceIcon(src)}
                     <span>{sourceTitle(src)}</span>

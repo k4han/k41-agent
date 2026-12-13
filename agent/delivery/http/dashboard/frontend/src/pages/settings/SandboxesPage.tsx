@@ -437,6 +437,8 @@ export function SandboxesPage() {
                   class={`sandboxes-filter-chip ${filter() === "all" ? "active" : ""}`}
                   type="button"
                   role="tab"
+                  data-variant="ghost"
+                  data-size="sm"
                   aria-selected={filter() === "all"}
                   onClick={() => void handleBackendChange("all")}
                 >
@@ -452,6 +454,8 @@ export function SandboxesPage() {
                       class={`sandboxes-filter-chip sandboxes-filter-chip-${backend.name} ${filter() === backend.name ? "active" : ""}`}
                       type="button"
                       role="tab"
+                      data-variant="ghost"
+                      data-size="sm"
                       aria-selected={filter() === backend.name}
                       onClick={() => void handleBackendChange(backend.name as SandboxBackendKey)}
                     >
@@ -516,6 +520,8 @@ export function SandboxesPage() {
                     class={`sandboxes-status-chip ${statusFilter() === item.value ? "active" : ""}`}
                     type="button"
                     role="tab"
+                    data-variant="ghost"
+                    data-size="sm"
                     aria-selected={statusFilter() === item.value}
                     onClick={() => setStatusFilter(item.value)}
                   >
@@ -751,27 +757,27 @@ function SandboxRowView(props: {
         <div class="sandbox-actions">
           <Show when={threadHref()}>
             {(href) => (
-              <A
-                class="btn sandbox-action"
-                data-size="sm"
+              <Button
+                class="sandbox-action"
+                size="sm"
                 href={href()}
                 title="Open the chat thread that uses this sandbox"
               >
                 <ExternalLink size={12} />
                 Chat
-              </A>
+              </Button>
             )}
           </Show>
           <Show when={machineControls()}>
-            <A
-              class="btn sandbox-action"
-              data-size="sm"
+            <Button
+              class="sandbox-action"
+              size="sm"
               href={instaboxMachineHref(props.row.sandbox_id)}
               title="Ports, snapshots, desktop and operations"
             >
               <Settings2 size={12} />
               Manage
-            </A>
+            </Button>
           </Show>
           <Show when={machineControls() && (isPaused() || isStopped())}>
             <Button

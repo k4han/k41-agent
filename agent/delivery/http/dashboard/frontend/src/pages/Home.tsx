@@ -1,6 +1,5 @@
 import "@/styles/routes/home.css";
 
-import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 import { AlertCircle, MessageSquarePlus } from "lucide-solid";
 
@@ -112,10 +111,10 @@ export function HomePage() {
       title="Home"
       subtitle="Command center for the Kai Agent runtime."
       actions={
-        <A class="btn" data-variant="primary" href="/chat" data-shortcut-action="new-session">
+        <Button variant="primary" href="/chat" data-shortcut-action="new-session">
           <MessageSquarePlus size={14} />
           New chat
-        </A>
+        </Button>
       }
     >
       <Show when={error() && !data()}>

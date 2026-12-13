@@ -296,9 +296,9 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
                   </Button>
                 </Show>
                 <Show when={pullRequestLink()}>{url => (
-                  <a class="btn" data-size="sm" href={url()} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />
+                  <Button size="sm" href={url()} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />
                     {props.git.receipt()?.number ? "View pull request #" + props.git.receipt()?.number : "Open on GitHub"}
-                  </a>
+                  </Button>
                 )}</Show>
                 <Show when={current().github_app_available && current().pr_mode === "browser"
                     && current().remote === "origin" && current().remote_names.length === 1}>

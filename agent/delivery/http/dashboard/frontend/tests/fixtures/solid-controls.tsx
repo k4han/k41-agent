@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
+import { Route, Router } from "@solidjs/router";
 import { Check } from "lucide-solid";
 
 import { Button } from "@/components/Button";
@@ -8,8 +9,8 @@ import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { FormInput } from "@/components/FormInput";
 import { FormMultiSelect } from "@/components/FormSelect";
-import { FormButton } from "@/components/FormLoading";
 import { SelectControl } from "@/components/SelectControl";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ToastProvider } from "@/components/Toast";
 import { McpInstallDialog } from "@/pages/settings/connections/McpInstallDialog";
 import "@/styles.css";
@@ -39,13 +40,15 @@ function Controls() {
   const [typedOpen, setTypedOpen] = createSignal(false);
   const [confirmed, setConfirmed] = createSignal(0);
   const [loading, setLoading] = createSignal(false);
+  const [linkDisabled, setLinkDisabled] = createSignal(false);
+  const [linkClicks, setLinkClicks] = createSignal(0);
   const [input, setInput] = createSignal("");
   const [selectedServer, setSelectedServer] = createSignal(server);
   const submissions: unknown[] = [];
   Object.assign(window, {
     solidControls: {
       values, setValues, setLimit, submissions,
-      setLoading, setConfirmOpen, confirmed,
+      setLoading, setLinkDisabled, linkClicks, setConfirmOpen, confirmed,
       openMcp: () => setOpen(true),
       replaceServer: () => setSelectedServer({
         ...server, registry_name: "example/replacement", title: "Replacement server", description: "Replacement description",
@@ -59,7 +62,17 @@ function Controls() {
         iconSize={loading() ? 24 : 18} icon={<Check size={12} />} loading={loading()} loadingText="Applying" style="margin-left: 3px">
         Apply
       </Button>
-      <FormButton variant="secondary" size="sm" iconSize={18} loading={loading()}>Save</FormButton>
+      <Button variant="secondary" size="sm" iconSize={18} loading={loading()} fullWidthOnMobile>Save</Button>
+      <Button id="styled-link" href="/__solid-controls?from=button" variant="primary" size="sm"
+        loading={loading()} loadingText="Opening" disabled={linkDisabled()}
+        onClick={() => setLinkClicks((count) => count + 1)}>
+        Open
+      </Button>
+      <Button id="download-link" href="/example.txt" download="example.txt" target="_blank" rel="noopener noreferrer">
+        Download
+      </Button>
+      <StatusBadge class="test-status" status={loading() ? "running" : "completed"}
+        leading={<span class="live-dot" aria-hidden="true" />} />
       <FormInput id="test-validation" value={input()} onChange={setInput} size="sm" iconSize={16}
         required showValidationStatus validateOnChange />
       <CopyButton value="Example" ariaLabel="Copy example" variant="ghost" size="sm" iconSize={18} resetDelayMs={1000} />
@@ -81,4 +94,6 @@ function Controls() {
   );
 }
 
-render(() => <Controls />, document.getElementById("root")!);
+render(() => (
+  <Router><Route path="/*path" component={Controls} /></Router>
+), document.getElementById("root")!);

@@ -120,7 +120,7 @@ export function ProviderDefaults(props: {
         </div>}</Show>
         <Show when={props.sources.decision && !decisionProviders().some((provider) => provider.configured)}><p class="hint">Add and configure a Decision connection to choose it here.</p></Show>
         <div class="row-wrap items-center">
-          <A class="btn" data-size="sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</A>
+          <Button size="sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</Button>
           <Show when={decisionDefault()}><Button size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</Button></Show>
         </div>
       </section>

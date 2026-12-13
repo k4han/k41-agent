@@ -287,6 +287,8 @@ export function UsagePage() {
                       class={`usage-filter-chip ${activeTab() === item.value ? "active" : ""}`}
                       type="button"
                       role="tab"
+                      data-variant="ghost"
+                      data-size="sm"
                       aria-selected={activeTab() === item.value}
                       onClick={() => switchTab(item.value)}
                     >

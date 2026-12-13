@@ -1,7 +1,7 @@
 import { For, JSX, Show } from "solid-js";
 import { Loader2, Check, CircleAlert, RefreshCw } from "lucide-solid";
 
-import { Button, type ButtonProps } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { type ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
 
@@ -29,13 +29,6 @@ export function FormLoading(props: FormLoadingProps) {
       </div>
     </Show>
   );
-}
-
-export type FormButtonProps = ButtonProps & { children: JSX.Element };
-
-/** @deprecated Use Button with an explicit variant. */
-export function FormButton(props: FormButtonProps) {
-  return <Button variant="primary" fullWidthOnMobile {...props} />;
 }
 
 export type FormStateProps = {
@@ -82,15 +75,15 @@ export function FormState(props: FormStateProps) {
         {getIcon()}
         <span class="form-state-text">{getText()}</span>
         <Show when={props.state === "error" && props.onRetry}>
-          <button
-            type="button"
+          <Button
             class="form-state-retry"
+            size="sm"
             onClick={props.onRetry}
             aria-label="Retry"
           >
             <RefreshCw size={14} />
             Retry
-          </button>
+          </Button>
         </Show>
       </div>
     </Show>

@@ -657,9 +657,9 @@ export function SkillsPage() {
                     >
                       {item.enabled ? "Disable" : "Enable"}
                     </Button>
-                    <a class="btn" href={url(`/${item.id}/export`)}>
+                    <Button href={url(`/${item.id}/export`)} download="">
                       <Download size={14} /> Export ZIP
-                    </a>
+                    </Button>
                     <Button
                       type="submit"
                       variant="danger"
@@ -732,6 +732,8 @@ export function SkillsPage() {
                 <button
                   type="button"
                   role="tab"
+                  data-variant="ghost"
+                  data-size="sm"
                   class={`settings-tab ${mode() === "form" ? "active" : ""}`}
                   aria-selected={mode() === "form"}
                   disabled={busy()}
@@ -742,6 +744,8 @@ export function SkillsPage() {
                 <button
                   type="button"
                   role="tab"
+                  data-variant="ghost"
+                  data-size="sm"
                   class={`settings-tab ${mode() === "raw" ? "active" : ""}`}
                   aria-selected={mode() === "raw"}
                   disabled={busy()}
@@ -752,6 +756,8 @@ export function SkillsPage() {
                 <button
                   type="button"
                   role="tab"
+                  data-variant="ghost"
+                  data-size="sm"
                   class={`settings-tab ${mode() === "preview" ? "active" : ""}`}
                   aria-selected={mode() === "preview"}
                   disabled={busy()}
@@ -1127,9 +1133,9 @@ export function SkillsPage() {
                       </Show>
                       <Show when={selected().mime_type !== "directory"}>
                         <div class="row-wrap" style={{ gap: "8px" }}>
-                          <a class="btn" href={fileUrl(selected().path, true)}>
+                          <Button href={fileUrl(selected().path, true)} download="">
                             <Download size={14} /> Download file
-                          </a>
+                          </Button>
                           <label class="btn" style={{ cursor: "pointer" }}>
                             <Upload size={14} /> Replace file
                             <input

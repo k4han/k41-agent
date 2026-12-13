@@ -536,9 +536,9 @@ function ThreadRowActions(props: {
 
   return (
     <div class="thread-row-actions">
-      <A href={chatThreadHref(props.thread.thread_id)} class="btn" data-size="sm">
+      <Button href={chatThreadHref(props.thread.thread_id)} size="sm">
         Chat
-      </A>
+      </Button>
       <Button
         ref={triggerRef}
         size="sm"

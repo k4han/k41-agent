@@ -616,20 +616,7 @@
   }
 
   .topbar .topbar-menu-toggle {
-    display: inline-grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
     margin-right: 2px;
-    flex-shrink: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    color: var(--fg);
-  }
-
-  .topbar .topbar-menu-toggle:hover {
-    background: var(--surface-2);
   }
 
   .topbar .topbar-menu-toggle:focus-visible {
@@ -662,6 +649,10 @@
   .btn:where([data-icon-only=true]) {
     width: 40px;
     min-height: 40px;
+  }
+
+  .brand-version-btn {
+    min-height: 0;
   }
 
   .input,
@@ -764,6 +755,7 @@
   .dialog-close-btn {
     width: 36px;
     height: 36px;
+    min-height: 36px;
     position: relative;
   }
 

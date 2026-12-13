@@ -286,18 +286,17 @@ export function RepositoriesTab() {
               {gh.github()?.enabled ? "enabled" : "disabled"}
             </span>
             <Show when={gh.github()?.install_url && gh.isConfigured()}>
-              <a
-                class="btn"
-                data-size="sm"
+              <Button
+                size="sm"
                 href={gh.github()!.install_url}
                 target="_blank"
                 rel="noreferrer"
                 title="Open GitHub App installation page"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(event: MouseEvent) => event.stopPropagation()}
               >
                 <ExternalLink size={13} />
                 Install App
-              </a>
+              </Button>
             </Show>
           </div>
         </header>
@@ -648,16 +647,15 @@ export function GitHubSettingsPage() {
                     {gh.busy() === "sync" ? "Syncing..." : "Sync Repos"}
                   </Button>
                   <Show when={payload().install_url && payload().configured}>
-                    <a
-                      class="btn"
-                      data-size="sm"
+                    <Button
+                      size="sm"
                       href={payload().install_url}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <ExternalLink size={13} />
                       Install App
-                    </a>
+                    </Button>
                   </Show>
                 </div>
               </div>

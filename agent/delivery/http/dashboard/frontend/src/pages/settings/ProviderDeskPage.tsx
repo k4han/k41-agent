@@ -1,5 +1,5 @@
 import { SelectControl } from "@/components/SelectControl";
-import { A, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
+import { useLocation, useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ArrowRight, Plus, RefreshCw, Search, Sparkles, Star, Trash2 } from "lucide-solid";
 import { Button } from "@/components/Button";
@@ -145,7 +145,7 @@ export function ProviderDeskPage() {
             </Show>
           </Show>
         }>
-          <A class="btn" href="/settings/tools">Tool settings<ArrowRight size={14} /></A>
+          <Button href="/settings/tools">Tool settings<ArrowRight size={14} /></Button>
         </Show>
       }
     >

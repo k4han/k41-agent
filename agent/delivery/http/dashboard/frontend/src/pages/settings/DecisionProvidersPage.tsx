@@ -1,4 +1,4 @@
-import { A, useNavigate, useParams, useSearchParams } from "@solidjs/router";
+import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { ArrowRight, BrainCircuit, RefreshCw, Sparkles } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiFetch, postJson, putJson } from "@/lib/api";
@@ -102,7 +102,7 @@ export function DecisionProvidersPage(props: {
       <DataGate data={data()} error={error()} onRetry={load}>
         {(payload) => (
           <div class="stack settings-page-stack">
-            <Show when={!props.embedded}><div class="decision-signpost-banner"><span class="row-wrap"><BrainCircuit size={16} />Decision credentials and models</span><A href="/settings/decisions" class="btn" data-size="sm">Open Decisions & Routing <ArrowRight size={13} /></A></div></Show>
+            <Show when={!props.embedded}><div class="decision-signpost-banner"><span class="row-wrap"><BrainCircuit size={16} />Decision credentials and models</span><Button href="/settings/decisions" size="sm">Open Decisions & Routing <ArrowRight size={13} /></Button></div></Show>
             <Show when={service()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><Button type="submit" onClick={() => navigate(ROOT)}>Back to Providers</Button></div>}>
               <ProviderFormPanel
                 title={editing() ? "Edit decision provider" : `Add ${service()?.label}`}

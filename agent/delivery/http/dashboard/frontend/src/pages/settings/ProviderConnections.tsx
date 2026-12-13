@@ -20,7 +20,7 @@ export function ProviderEditorTabs<T extends string>(props: {
   onChange: (value: T) => void;
 }) {
   return <div class="provider-editor-tabs" role="tablist" aria-label="Connection configuration"><For each={props.items}>{(item, index) => <button
-    id={`${props.id}-tab-${item.value}`} class="provider-editor-tab" type="button" role="tab"
+    id={`${props.id}-tab-${item.value}`} class="provider-editor-tab" type="button" role="tab" data-variant="ghost" data-size="md"
     data-state={props.value === item.value ? "selected" : "idle"}
     aria-selected={props.value === item.value} aria-controls={`${props.id}-panel-${item.value}`} tabindex={props.value === item.value ? 0 : -1}
     onClick={() => props.onChange(item.value)} onKeyDown={(event) => {

@@ -181,68 +181,6 @@ body.sidebar-resizing * {
   font-size: 0.75rem;
 }
 
-.brand-collapse-btn {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--muted);
-  cursor: pointer;
-  margin-left: auto;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.brand-collapse-btn:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-
-.drawer-close-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  margin-left: auto;
-  flex-shrink: 0;
-  border: 1px solid var(--sidebar-border);
-  border-radius: var(--radius-md);
-  background: var(--sidebar);
-  color: var(--sidebar-muted-foreground);
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.drawer-close-btn:hover {
-  background: var(--sidebar-accent);
-  color: var(--sidebar-accent-foreground);
-}
-
-.drawer-close-btn:focus-visible {
-  outline: 2px solid var(--sidebar-ring);
-  outline-offset: 2px;
-}
-
-.brand-expand-btn {
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  cursor: pointer;
-  position: relative;
-}
-
 .brand-expand-icon,
 .brand-expand-default {
   position: absolute;
@@ -266,11 +204,6 @@ body.sidebar-resizing * {
 
 .brand-expand-btn:is(:hover, :focus-visible) .brand-expand-icon {
   opacity: 1;
-}
-
-.brand-expand-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-3);
 }
 
 .nav {
@@ -1497,30 +1430,6 @@ body.sidebar-resizing * {
 }
 
 /* --- Brand Version & Subtitle ------------------------------------------ */
-.brand-version-btn {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 3px 6px;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-align: center;
-  overflow-wrap: anywhere;
-  transition: opacity 120ms ease;
-  max-width: 100%;
-}
-
-.brand-version-btn:hover {
-  opacity: 0.85;
-}
-
-.brand-version-btn.has-update {
-  color: var(--fg);
-}
-
 .brand-update-badge {
   display: inline-flex;
   max-width: 100%;

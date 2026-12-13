@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
-import { A } from "@solidjs/router";
 import { CalendarClock } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
 import { truncateText } from "@/lib/utils";
 import type { UpcomingJob } from "@/types";
@@ -16,9 +16,9 @@ export function UpcomingJobsPanel(props: { jobs: UpcomingJob[]; timezone: string
             Next scheduled runs ({props.timezone || "local time"}).
           </div>
         </div>
-        <A class="btn" data-size="sm" href="/scheduler">
+        <Button size="sm" href="/scheduler">
           Open scheduler
-        </A>
+        </Button>
       </div>
       <div class="panel-body">
         <Show

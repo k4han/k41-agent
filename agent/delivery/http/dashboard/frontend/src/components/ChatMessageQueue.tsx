@@ -96,7 +96,7 @@ function QueuedMessageRow(props: Omit<ChatMessageQueueProps, "messages" | "pause
                   trigger?.focus();
                 }}
               >
-                <button type="button" role="menuitem" ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })} onClick={() => {
+                <button type="button" role="menuitem" data-variant="ghost" data-size="md" ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })} onClick={() => {
                   setText(props.message.text);
                   setMenuOpen(false);
                   setEditingRevision(props.message.revision);

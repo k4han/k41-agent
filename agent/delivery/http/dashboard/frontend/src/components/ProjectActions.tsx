@@ -80,14 +80,14 @@ export function ProjectActions(props: {
           if (event.key === "Tab") { close(); return; }
           navigation.onKeyDown(event);
         }}>
-        <button role="menuitem" onClick={() => { close(); navigate(`/projects/${props.project.id}`); }}>View project</button>
-        <button role="menuitem" onClick={() => { setName(props.project.label); close(); setRenaming(true); }}>Rename</button>
-        <button role="menuitem" onClick={() => void run({ is_pinned: !props.project.is_pinned })}>
+        <button role="menuitem" data-variant="ghost" data-size="md" onClick={() => { close(); navigate(`/projects/${props.project.id}`); }}>View project</button>
+        <button role="menuitem" data-variant="ghost" data-size="md" onClick={() => { setName(props.project.label); close(); setRenaming(true); }}>Rename</button>
+        <button role="menuitem" data-variant="ghost" data-size="md" onClick={() => void run({ is_pinned: !props.project.is_pinned })}>
           {props.project.is_pinned ? "Unpin project" : "Pin project"}</button>
-        <button role="menuitem" onClick={() => void run({ status: props.project.status === "active" ? "archived" : "active" })}>
+        <button role="menuitem" data-variant="ghost" data-size="md" onClick={() => void run({ status: props.project.status === "active" ? "archived" : "active" })}>
           {props.project.status === "active" ? "Archive project" : "Restore project"}</button>
         <Show when={props.project.status !== "removed"}>
-          <button role="menuitem" class="danger-text" onClick={() => { close(); setRemoving(true); }}>Remove from projects</button>
+          <button role="menuitem" data-variant="danger" data-size="md" class="danger-text" onClick={() => { close(); setRemoving(true); }}>Remove from projects</button>
         </Show>
       </div>
     </Portal></Show>

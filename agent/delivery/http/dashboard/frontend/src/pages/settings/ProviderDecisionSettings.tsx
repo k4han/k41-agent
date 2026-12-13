@@ -72,7 +72,7 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
         <section class="panel panel-body stack">
           <h3>Decision</h3>
           <p class="hint">Decision is available through Google and Cloudflare. This provider can supply Models.</p>
-          <A class="btn" data-size="sm" href="/settings/providers?tab=catalog&kind=decision">Browse Decision providers<ArrowRight size={13} /></A>
+          <Button size="sm" href="/settings/providers?tab=catalog&kind=decision">Browse Decision providers<ArrowRight size={13} /></Button>
         </section>
       }>
         <section class="panel panel-body stack">

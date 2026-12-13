@@ -1,5 +1,4 @@
 import { SelectControl } from "@/components/SelectControl";
-import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { apiFetch, putJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
@@ -81,6 +80,6 @@ export function ProjectBrowserProfiles(props: { projectId: number; compact?: boo
         ]} />
     </label>
     <p class="hint">Effective profile: {profileName(settings()?.effective_profile_id) ?? "Default"}.</p>
-    <Show when={!props.compact}><A class="btn" href="/settings/browser#login-profiles">Manage login profiles</A></Show>
+    <Show when={!props.compact}><Button href="/settings/browser#login-profiles">Manage login profiles</Button></Show>
   </section>;
 }

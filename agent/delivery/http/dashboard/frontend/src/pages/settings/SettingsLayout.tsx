@@ -32,6 +32,7 @@ import {
 } from "lucide-solid";
 import { createMemo, createSignal, For, JSX, onCleanup, onMount, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { CommandPaletteButton, useShortcutAction } from "@/components/KeyboardShortcutsProvider";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { hasOpenDialog, ignoreGlobalShortcut, SHORTCUT_SETTINGS_PATH } from "@/lib/keyboardShortcuts";
@@ -286,16 +287,17 @@ export function SettingsLayout(props: {
           <Show
             when={!collapsed() || isMobileViewport()}
             fallback={
-              <button
+              <Button
                 class="brand-mark brand-expand-btn"
-                type="button"
+                size="lg"
+                iconOnly
                 onClick={toggleSidebar}
                 aria-label="Expand sidebar"
                 data-shortcut-action="toggle-sidebar"
               >
                 <span class="brand-expand-icon"><ChevronsRight size={14} /></span>
                 <span class="brand-expand-default"><Bot size={16} /></span>
-              </button>
+              </Button>
             }
           >
             <div class="brand-mark">
@@ -308,26 +310,28 @@ export function SettingsLayout(props: {
             <Show
               when={isMobileViewport()}
               fallback={
-                <button
+                <Button
                   class="brand-collapse-btn"
-                  type="button"
+                  size="lg"
+                  iconOnly
                   onClick={toggleSidebar}
                   aria-label="Collapse sidebar"
                   data-shortcut-action="toggle-sidebar"
                 >
                   <ChevronsLeft size={14} />
-                </button>
+                </Button>
               }
             >
-              <button
+              <Button
                 class="drawer-close-btn"
-                type="button"
+                size="lg"
+                iconOnly
                 onClick={closeMobileDrawer}
                 aria-label="Close navigation"
                 data-shortcut-action="toggle-sidebar"
               >
                 <X size={18} />
-              </button>
+              </Button>
             </Show>
           </Show>
         </div>
@@ -432,9 +436,10 @@ export function SettingsLayout(props: {
       <main class="main">
         <header class="topbar settings-topbar">
           <Show when={isMobileViewport()}>
-            <button
+            <Button
               class="topbar-menu-toggle"
-              type="button"
+              size="lg"
+              iconOnly
               onClick={(event) => {
                 event.stopPropagation();
                 setMobileDrawerOpen(true);
@@ -445,7 +450,7 @@ export function SettingsLayout(props: {
               aria-controls="settings-layout-sidebar"
             >
               <Menu size={18} />
-            </button>
+            </Button>
           </Show>
           <nav class="settings-breadcrumb" aria-label="Breadcrumb">
             <For each={segments()}>

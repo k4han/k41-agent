@@ -1184,10 +1184,10 @@ function RepositoryActivity(props: { tasks: BackgroundTask[] }) {
                 <StatusBadge status={task.status} />
                 <span class="badge">{task.elapsed_display}</span>
                 <Show when={task.thread_id && !task.thread_deleted}>
-                  <A class="btn" data-size="sm" href={`/c/${encodeURIComponent(task.thread_id)}`}>
+                  <Button size="sm" href={`/c/${encodeURIComponent(task.thread_id)}`}>
                     <MessageSquare size={13} />
                     Open Chat
-                  </A>
+                  </Button>
                 </Show>
               </div>
             </article>

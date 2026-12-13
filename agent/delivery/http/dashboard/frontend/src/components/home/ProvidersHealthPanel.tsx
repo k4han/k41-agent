@@ -1,8 +1,9 @@
-import { For, Show } from "solid-js";
-import { A } from "@solidjs/router";
+import { For, Match, Show, Switch } from "solid-js";
 import { Cpu } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
+import { StatusBadge } from "@/components/StatusBadge";
 import { truncateText } from "@/lib/utils";
 import type { ProviderHealth } from "@/types";
 
@@ -16,9 +17,9 @@ export function ProvidersHealthPanel(props: { providers: ProviderHealth[] }) {
             Configured providers and their default model.
           </div>
         </div>
-        <A class="btn" data-size="sm" href="/settings/providers">
+        <Button size="sm" href="/settings/providers">
           Manage
-        </A>
+        </Button>
       </div>
       <div class="panel-body">
         <Show
@@ -60,14 +61,17 @@ export function ProvidersHealthPanel(props: { providers: ProviderHealth[] }) {
 }
 
 function ProviderStatus(props: { provider: ProviderHealth }) {
-  if (props.provider.ready) {
-    return <span class="badge" data-variant="success">Ready</span>;
-  }
-  if (!props.provider.enabled) {
-    return <span class="badge">Disabled</span>;
-  }
-  if (!props.provider.has_api_key) {
-    return <span class="badge" data-variant="warning">No API key</span>;
-  }
-  return <span class="badge" data-variant="warning">Setup incomplete</span>;
+  return (
+    <Switch fallback={<StatusBadge status="incomplete" variant="warning">Setup incomplete</StatusBadge>}>
+      <Match when={props.provider.ready}>
+        <StatusBadge status="ready" variant="success">Ready</StatusBadge>
+      </Match>
+      <Match when={!props.provider.enabled}>
+        <StatusBadge status="disabled">Disabled</StatusBadge>
+      </Match>
+      <Match when={!props.provider.has_api_key}>
+        <StatusBadge status="missing_api_key" variant="warning">No API key</StatusBadge>
+      </Match>
+    </Switch>
+  );
 }

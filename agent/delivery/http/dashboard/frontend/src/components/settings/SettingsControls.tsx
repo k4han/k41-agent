@@ -449,6 +449,8 @@ export function SettingsTabBar<T extends string>(props: {
             class={`settings-tab ${props.value === item.value ? "active" : ""}`}
             type="button"
             role="tab"
+            data-variant="ghost"
+            data-size="sm"
             aria-selected={props.value === item.value}
             onClick={() => props.onChange(item.value)}
           >

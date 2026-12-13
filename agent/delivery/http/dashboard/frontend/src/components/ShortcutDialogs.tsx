@@ -1,7 +1,7 @@
-import { A } from "@solidjs/router";
 import { Search } from "lucide-solid";
 import { createMemo, createSignal, createUniqueId, For, on, createEffect, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { ErrorPanel, LoadingPanel } from "@/components/State";
 import {
@@ -138,7 +138,7 @@ export function ShortcutHelpDialog(props: {
       open={props.open}
       title="Keyboard shortcuts"
       onClose={props.onClose}
-      footer={<A href={SHORTCUT_SETTINGS_PATH} class="btn" onClick={props.onClose}>Customize shortcuts</A>}
+      footer={<Button href={SHORTCUT_SETTINGS_PATH} onClick={props.onClose}>Customize shortcuts</Button>}
     >
       <Show when={props.ready} fallback={
         <Show when={props.error} fallback={<LoadingPanel />}>

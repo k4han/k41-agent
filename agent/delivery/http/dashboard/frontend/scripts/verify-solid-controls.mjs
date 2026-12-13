@@ -23,6 +23,11 @@ const server = await createServer({
     name: 'solid-controls-test-page',
     configureServer(vite) {
       vite.middlewares.use((req, res, next) => {
+        if (req.url === '/example.txt') {
+          res.setHeader('Content-Type', 'text/plain');
+          res.end('Example download');
+          return;
+        }
         if (req.url !== '/__solid-controls') return next();
         res.setHeader('Content-Type', 'text/html');
         res.end('<!doctype html><html><body><div id="root"></div><script type="module" src="/tests/fixtures/solid-controls.tsx"></script></body></html>');
@@ -94,9 +99,37 @@ try {
   }`);
   assert.deepEqual(await appearance(applyButton), ['warning', 'sm', '18', 'idle', false, null, '18px']);
   assert.equal(await js(`getComputedStyle(${applyButton}).marginLeft`), '3px');
+  const styledLink = 'document.getElementById("styled-link")';
+  const linkAppearance = () => js(`{
+    const link = ${styledLink};
+    [link.tagName, link.dataset.variant, link.dataset.size, link.dataset.state,
+      link.getAttribute("href"), link.getAttribute("aria-disabled"), link.getAttribute("aria-busy"), link.tabIndex]
+  }`);
+  const badge = 'document.querySelector(".test-status")';
+  assert.deepEqual(await linkAppearance(), ['A', 'primary', 'sm', 'idle', '/__solid-controls?from=button', null, null, 0]);
+  assert.deepEqual(await js(`[${badge}.dataset.state, ${badge}.dataset.variant, ${badge}.textContent]`), ['completed', 'success', 'completed']);
+  assert.deepEqual(await js(`{
+    const download = document.getElementById("download-link");
+    [download.download, download.target, download.rel]
+  }`), ['example.txt', '_blank', 'noopener noreferrer']);
+  await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: profile });
+  await js('document.getElementById("download-link").click()');
+  const downloadFile = path.join(profile, 'example.txt');
+  await until(() => fs.existsSync(downloadFile) && fs.readFileSync(downloadFile, 'utf8') === 'Example download', 'file download');
   await js('solidControls.setLoading(true)');
   assert.deepEqual(await appearance(applyButton), ['secondary', 'lg', '24', 'loading', true, 'true', '24px']);
   assert.deepEqual(await appearance(formButton), ['secondary', 'sm', '18', 'loading', true, 'true', '18px']);
+  assert.deepEqual(await linkAppearance(), ['A', 'primary', 'sm', 'loading', null, 'true', 'true', -1]);
+  assert.equal(await js(`${styledLink}.textContent`), 'Opening');
+  assert.deepEqual(await js(`[${badge}.dataset.state, ${badge}.dataset.variant, ${badge}.firstElementChild.getAttribute("aria-hidden")]`), ['running', 'info', 'true']);
+  await js(`${styledLink}.click(); solidControls.setLinkDisabled(true); solidControls.setLoading(false)`);
+  assert.deepEqual(await linkAppearance(), ['A', 'primary', 'sm', 'disabled', null, 'true', null, -1]);
+  await js(`${styledLink}.click()`);
+  assert.equal(await js('solidControls.linkClicks()'), 0);
+  assert.equal(await js('location.search'), '');
+  await js(`solidControls.setLinkDisabled(false); ${styledLink}.click()`);
+  await until(() => js('location.search === "?from=button"'), 'client-side link navigation');
+  assert.equal(await js('solidControls.linkClicks()'), 1);
   await js('solidControls.setLoading(false); solidControls.setConfirmOpen(true)');
   const confirm = 'document.querySelector("[role=dialog][data-state=open][data-variant=danger][data-size=sm]")';
   await until(() => js(`!!${confirm}`), 'confirmation appearance');
