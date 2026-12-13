@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
-from agent.modules.channels.webhooks import (
+from agent.modules.channels import (
     WEBHOOK_PATH_PREFIX,
     WEBHOOK_SECRET_HEADER,
     WebhookTargetUnavailable,

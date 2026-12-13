@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from agent.modules.channels.contracts import InboundMessage
 from agent.modules.channels.models import WebhookChat
-from agent.modules.users.models import User, UserIdentity
+from agent.modules.users import User, UserIdentity
 from agent.shared.infrastructure.db.session import get_async_session_maker
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ async def remember_webhook_chat(message: InboundMessage) -> None:
 async def list_known_webhook_chats(platforms: set[str]) -> dict[tuple[str, str], str]:
     if not platforms:
         return {}
-    from agent.modules.conversations.models import ConversationThread
+    from agent.modules.conversations import ConversationThread
 
     async with get_async_session_maker()() as session:
         history = await session.execute(

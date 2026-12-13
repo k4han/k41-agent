@@ -50,7 +50,24 @@ from agent.modules.channels.service_specs import (
     BUILTIN_CHANNEL_SPECS,
     ChannelDescriptor,
 )
-from agent.modules.channels.models import BotSettings
+from agent.modules.channels.models import BotSettings, CustomWebhook, WebhookChat
+from agent.modules.channels.webhooks import (
+    WEBHOOK_PATH_PREFIX,
+    WEBHOOK_SECRET_HEADER,
+    WebhookDestination,
+    WebhookSettings,
+    WebhookTargetUnavailable,
+    create_webhook,
+    delete_webhook,
+    deliver_webhook_message,
+    get_enabled_webhook,
+    list_webhook_destinations,
+    list_webhooks,
+    rotate_webhook_secret,
+    update_webhook,
+    validate_webhook_message,
+    verify_webhook_secret,
+)
 from agent.modules.channels.zalo import handle_zalo_update
 
 __all__ = [
@@ -59,6 +76,13 @@ __all__ = [
     "BUILTIN_CHANNEL_DESCRIPTORS",
     "BUILTIN_CHANNEL_SPECS",
     "BotSettings",
+    "CustomWebhook",
+    "WEBHOOK_PATH_PREFIX",
+    "WEBHOOK_SECRET_HEADER",
+    "WebhookChat",
+    "WebhookDestination",
+    "WebhookSettings",
+    "WebhookTargetUnavailable",
     "ChannelDescriptor",
     "ChannelManager",
     "ChannelRegistry",
@@ -75,6 +99,16 @@ __all__ = [
     "ParsedCommand",
     "TestResult",
     "build_default_command_registry",
+    "create_webhook",
+    "delete_webhook",
+    "deliver_webhook_message",
+    "get_enabled_webhook",
+    "list_webhook_destinations",
+    "list_webhooks",
+    "rotate_webhook_secret",
+    "update_webhook",
+    "validate_webhook_message",
+    "verify_webhook_secret",
     "get_channel_registry",
     "get_channel_status",
     "get_channel_webhook_runtime",

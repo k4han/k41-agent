@@ -6,8 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from agent.modules.admin_auth import get_current_admin
-from agent.modules.channels.models import CustomWebhook
-from agent.modules.channels.webhooks import (
+from agent.modules.channels import (
+    CustomWebhook,
     WEBHOOK_PATH_PREFIX,
     WebhookDestination,
     WebhookSettings,

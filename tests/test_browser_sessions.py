@@ -1900,7 +1900,7 @@ async def test_legacy_handoff_without_expiry_does_not_permanently_block_thread(b
 
 @pytest.mark.asyncio
 async def test_expired_handoff_can_resume_after_service_restart_and_agent_switch(browser, monkeypatch):
-    from agent.modules.workflows.nodes.tool import _resumed_browser_handoff_targets
+    from agent.modules.workflows.execution.tool_resume import _resumed_browser_handoff_targets
 
     async def node(state):
         return {"result": await browser.container.browser_service.handoff(

@@ -11,8 +11,7 @@ def load_orm_models() -> tuple[type[object], ...]:
     from agent.modules.agent_runtime import (
         SubagentExecutionRecord, SubagentNotificationRecord, SubagentTaskRecord,
     )
-    from agent.modules.channels import BotSettings
-    from agent.modules.channels.models import CustomWebhook, WebhookChat
+    from agent.modules.channels import BotSettings, CustomWebhook, WebhookChat
     from agent.modules.conversations import ConversationRunError, ConversationThread
     from agent.modules.github import (
         GitHubInstallation,

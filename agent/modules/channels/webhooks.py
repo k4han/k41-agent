@@ -10,13 +10,13 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy import delete, select, update
 
-from agent.modules.admin_auth.models import AdminCredential
+from agent.modules.admin_auth import AdminCredential
 from agent.modules.channels.contracts import ChatChannelAdapter
 from agent.modules.channels.destinations import list_known_webhook_chats
 from agent.modules.channels.models import CustomWebhook
 from agent.modules.channels.registry import get_channel_registry
 from agent.modules.channels.telegram.sender import prepare_telegram_chunks
-from agent.modules.notifications.service import send_notification
+from agent.modules.notifications import send_notification
 from agent.shared.config import get_config_service
 from agent.shared.infrastructure.db.session import get_async_session_maker
 from agent.shared.infrastructure.validation import is_placeholder_value

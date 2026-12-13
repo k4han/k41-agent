@@ -138,7 +138,7 @@ def create_app(bootstrap_config: BootstrapConfig | None = None, container=None) 
     from agent.delivery.http.common import LegacyAPIRedirectMiddleware
     from agent.delivery.http.dashboard.auth_router import router as auth_router
     from agent.delivery.http.dashboard.spa import STATIC_DIR, CachedStaticFiles
-    from agent.modules.channels.webhooks import WEBHOOK_PATH_PREFIX
+    from agent.modules.channels import WEBHOOK_PATH_PREFIX
 
     if container is None:
         # create_app_container loads bootstrap config through its own config
