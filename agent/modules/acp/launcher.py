@@ -18,7 +18,7 @@ from agent.modules.acp.native_tools import effective_native_tools, effective_ope
 from agent.modules.acp.process import AgentCommand, build_agent_env
 from agent.shared.infrastructure.subprocess_utils import hidden_subprocess_kwargs
 
-PROMPT_POLICY_VERSION = 3
+PROMPT_POLICY_VERSION = 4
 
 
 def normalize_agent_name(value: str | None) -> str | None:
@@ -202,8 +202,12 @@ def opencode_strip_plugin_content(agent_id: str, system_prompt: str) -> str:
 
     The plugin's context hook runs after OpenCode's internal plugins have
     spliced in the model-info part and appended core instruction parts, so
-    it can drop everything except the card's own system part and restore
-    that part's text to the raw card prompt.
+    it can drop harness additions and restore the card's own system part to
+    the raw card prompt. Core instruction parts (identified by their
+    experimental instructions metadata) are kept on purpose: dropping them
+    makes OpenCode's Zen gateway treat free-model requests as a separate,
+    exhausted free-usage bucket (verified: 429 with them dropped, success
+    with them kept), while the model-info part is safe to drop.
     """
     return (
         'import { Plugin } from "@opencode/plugin"\n'
@@ -217,10 +221,12 @@ def opencode_strip_plugin_content(agent_id: str, system_prompt: str) -> str:
         '    await ctx.session.hook("context", (event) => {\n'
         "      if (event.agent !== AGENT) return\n"
         "      const kept = (event.system ?? []).filter(\n"
-        '        (part) => typeof part.text === "string" && part.text.includes(MARKER),\n'
+        '        (part) => typeof part.text === "string" &&\n'
+        "          (part.text.includes(MARKER) || part.metadata?.experimental?.instructions?.length),\n"
         "      )\n"
         "      if (!kept.length) return\n"
-        "      kept[0].text = SYSTEM_PROMPT\n"
+        "      const marked = kept.find((part) => part.text.includes(MARKER))\n"
+        "      if (marked) marked.text = SYSTEM_PROMPT\n"
         "      event.system.splice(0, event.system.length, ...kept)\n"
         "    })\n"
         "  },\n"

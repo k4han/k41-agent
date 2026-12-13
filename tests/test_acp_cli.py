@@ -159,6 +159,9 @@ def test_opencode_launch_publishes_managed_profile_without_user_files(tmp_path, 
     assert f'const AGENT = "{agent_id}"' in plugin
     assert 'const SYSTEM_PROMPT = "Be brief."' in plugin
     assert "<k41-system-prompt>" in plugin and '"context"' in plugin
+    # Core instruction parts must survive stripping: dropping them routes
+    # free-model requests into OpenCode Zen's exhausted free-usage bucket.
+    assert "part.metadata?.experimental?.instructions?.length" in plugin
     assert not (workspace / ".opencode").exists() and not (workspace / "opencode.jsonc").exists()
 
     again = launcher.resolve_cli_command(
