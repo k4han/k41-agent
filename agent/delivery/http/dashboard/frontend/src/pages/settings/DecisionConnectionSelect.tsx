@@ -1,4 +1,5 @@
-import { createEffect, For, Show } from "solid-js";
+import { createMemo } from "solid-js";
+import { SelectControl, type SelectControlOption } from "@/components/SelectControl";
 import type { DecisionProvidersPayload } from "@/types";
 
 export function DecisionConnectionSelect(props: {
@@ -11,28 +12,25 @@ export function DecisionConnectionSelect(props: {
   configuredOnly?: boolean;
   onChange: (name: string) => void;
 }) {
-  let select: HTMLSelectElement | undefined;
-  const selected = () => props.providers.find((provider) => provider.name.toLowerCase() === props.value.toLowerCase());
-  // Apply the value after asynchronously loaded options have been reconciled.
-  createEffect(() => {
-    const value = selected()?.name || props.value;
-    props.providers;
-    queueMicrotask(() => { if (select?.isConnected) select.value = value; });
+  const selected = createMemo(() => props.providers.find((provider) => provider.name.toLowerCase() === props.value.toLowerCase()));
+  const options = createMemo<SelectControlOption[]>(() => {
+    const items: SelectControlOption[] = [{ value: "", label: props.placeholder, disabled: !props.allowFallback }];
+    if (props.value && !selected()) {
+      items.push({ value: props.value, label: `${props.value} (unavailable)`, disabled: true });
+    }
+    for (const provider of props.providers) {
+      const model = provider.fields.model ? ` / ${provider.fields.model}` : "";
+      const status = provider.configured ? "" : " (incomplete)";
+      items.push({
+        value: provider.name,
+        label: `${provider.name}${model}${status}`,
+        disabled: props.configuredOnly && !provider.configured,
+      });
+    }
+    return items;
   });
   return (
-    <select ref={select} class="input" aria-label={props.label} value={selected()?.name || props.value}
-      disabled={props.disabled} onChange={(event) => {
-        const name = event.currentTarget.value;
-        event.currentTarget.value = selected()?.name || props.value;
-        props.onChange(name);
-      }}>
-      <option value="" disabled={!props.allowFallback}>{props.placeholder}</option>
-      <Show when={props.value && !selected()}><option value={props.value} disabled>{props.value} (unavailable)</option></Show>
-      <For each={props.providers}>{(provider) => (
-        <option value={provider.name} disabled={props.configuredOnly && !provider.configured}>
-          {provider.name}{provider.fields.model ? ` / ${provider.fields.model}` : ""}{!provider.configured ? " (incomplete)" : ""}
-        </option>
-      )}</For>
-    </select>
+    <SelectControl value={selected()?.name || props.value} options={options()} ariaLabel={props.label}
+      disabled={props.disabled} onChange={props.onChange} />
   );
 }

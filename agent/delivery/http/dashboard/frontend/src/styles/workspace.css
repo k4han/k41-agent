@@ -484,6 +484,7 @@ body.workspace-resizing * {
   z-index: var(--z-floating-menu, 550);
   display: flex;
   width: 195px;
+  overflow-y: auto;
   flex-direction: column;
   gap: 1px;
   margin: 0;
@@ -1311,12 +1312,10 @@ body.workspace-row-resizing .workspace-explorer * {
   color: var(--muted);
 }
 
-.workspace-git-remote select {
+.workspace-git-remote .select-control {
+  width: auto;
   max-width: 42%;
   min-width: 0;
-  min-height: 27px;
-  padding-block: 2px;
-  font-size: inherit;
 }
 
 .workspace-git-repository,

@@ -3,6 +3,7 @@ import "@/styles/routes/scheduler.css";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { Bot, CalendarClock, Clock, Edit3, History, Pause, Play, Plus, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
@@ -808,32 +809,32 @@ function JobCard(props: {
           <span class="chip">{props.job.project_id ? `Project #${props.job.project_id}` : "No workspace"}</span>
         </div>
         <div class="scheduler-job-actions">
-          <button
-            class="btn scheduler-job-action-btn"
-            data-variant="ghost"
-            data-size="sm"
+          <Button
+            class="scheduler-job-action-btn"
+            variant="ghost"
+            size="sm"
             type="button"
             title="Edit job"
             aria-label="Edit job"
             onClick={props.onEdit}
           >
             <Edit3 size={14} />
-          </button>
-          <button
-            class="btn scheduler-job-action-btn"
-            data-variant="ghost"
-            data-size="sm"
+          </Button>
+          <Button
+            class="scheduler-job-action-btn"
+            variant="ghost"
+            size="sm"
             type="button"
             title="Run history"
             aria-label="Run history"
             onClick={props.onHistory}
           >
             <History size={14} />
-          </button>
-          <button
-            class="btn scheduler-job-action-btn"
-            data-variant="ghost"
-            data-size="sm"
+          </Button>
+          <Button
+            class="scheduler-job-action-btn"
+            variant="ghost"
+            size="sm"
             type="button"
             title={props.job.paused ? "Resume job" : "Pause job"}
             aria-label={props.job.paused ? "Resume job" : "Pause job"}
@@ -842,18 +843,18 @@ function JobCard(props: {
             <Show when={props.job.paused} fallback={<Pause size={14} />}>
               <Play size={14} />
             </Show>
-          </button>
-          <button
-            class="btn scheduler-job-delete scheduler-job-action-btn"
-            data-variant="ghost"
-            data-size="sm"
+          </Button>
+          <Button
+            class="scheduler-job-delete scheduler-job-action-btn"
+            variant="ghost"
+            size="sm"
             type="button"
             title="Delete job"
             aria-label="Delete job"
             onClick={props.onDelete}
           >
             <Trash2 size={14} />
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -890,10 +891,10 @@ function JobCard(props: {
             <span class="mono hint" title={props.job.user_id}>{props.job.user_id}</span>
           </div>
         </div>
-        <button class="btn" data-size="sm" type="button" disabled={props.running} onClick={props.onRun}>
+        <Button size="sm" type="button" disabled={props.running} onClick={props.onRun}>
           <Play size={13} />
           Run now
-        </button>
+        </Button>
       </footer>
     </article>
   );
@@ -1153,10 +1154,10 @@ export function SchedulerPage() {
         </>
       }
       actions={
-        <button class="btn" data-variant="primary" type="button" disabled={!data()} onClick={openCreate}>
+        <Button variant="primary" type="button" disabled={!data()} onClick={openCreate}>
           <Plus size={14} />
           New job
-        </button>
+        </Button>
       }
     >
       <DataGate data={data()} error={error()} onRetry={load}>
@@ -1214,10 +1215,10 @@ export function SchedulerPage() {
                       <div class="empty-state-hint">
                         Run the agent on a schedule and deliver the result to a channel.
                       </div>
-                      <button class="btn empty-state-action" data-variant="primary" data-size="sm" type="button" onClick={openCreate}>
+                      <Button class="empty-state-action" variant="primary" size="sm" type="button" onClick={openCreate}>
                         <Plus size={13} />
                         New job
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 }
@@ -1257,13 +1258,13 @@ export function SchedulerPage() {
               onClose={() => setCreateOpen(false)}
               footer={
                 <>
-                  <button class="btn" type="button" onClick={() => setCreateOpen(false)}>
+                  <Button type="button" onClick={() => setCreateOpen(false)}>
                     Cancel
-                  </button>
-                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={createJob}>
+                  </Button>
+                  <Button variant="primary" type="button" disabled={saving()} onClick={createJob}>
                     <Plus size={14} />
                     Create job
-                  </button>
+                  </Button>
                 </>
               }
             >
@@ -1282,12 +1283,12 @@ export function SchedulerPage() {
               onClose={() => setEditJob(null)}
               footer={
                 <>
-                  <button class="btn" type="button" onClick={() => setEditJob(null)}>
+                  <Button type="button" onClick={() => setEditJob(null)}>
                     Close
-                  </button>
-                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={updateJob}>
+                  </Button>
+                  <Button variant="primary" type="button" disabled={saving()} onClick={updateJob}>
                     Save Changes
-                  </button>
+                  </Button>
                 </>
               }
             >

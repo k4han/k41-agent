@@ -3,6 +3,7 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { useBeforeLeave, useNavigate } from "@solidjs/router";
 import { ArrowLeft, Bot, Save } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ErrorPanel } from "@/components/State";
 import { useToast } from "@/components/Toast";
@@ -385,16 +386,15 @@ export function AgentEditPage(props: { agentName?: string }) {
             <Show when={isDirty()}>
               <span class="badge" data-variant="warning">Unsaved changes</span>
             </Show>
-            <button
-              class="btn"
-              data-variant="primary"
+            <Button
+              variant="primary"
               type="button"
               onClick={saveAgent}
               disabled={saving() || !isDirty()}
             >
               <Save size={14} />
               {saving() ? "Saving..." : "Save"}
-            </button>
+            </Button>
           </div>
         </Show>
       }
@@ -416,10 +416,10 @@ export function AgentEditPage(props: { agentName?: string }) {
                 title={`Agent "${props.agentName}" was not found`}
                 description="The agent may have been deleted or renamed."
                 actions={
-                  <button class="btn" type="button" onClick={() => navigate(listHref())}>
+                  <Button type="button" onClick={() => navigate(listHref())}>
                     <ArrowLeft size={14} />
                     Back to agents
-                  </button>
+                  </Button>
                 }
               />
             }

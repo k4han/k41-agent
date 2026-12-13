@@ -5,12 +5,16 @@ import { useNavigate } from "@solidjs/router";
 import { createEffect, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { useToast } from "@/components/Toast";
 import { deleteJson, patchJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
 import { notifyProjectsChanged } from "@/lib/projects";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
+import { useListboxNav } from "@/lib/useListbox";
 import type { ProjectSummary } from "@/types";
 
 type ActionProject = Pick<ProjectSummary, "id" | "label" | "is_pinned" | "status">;
@@ -21,7 +25,6 @@ export function ProjectActions(props: {
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = createSignal(false);
-  const [position, setPosition] = createSignal({ top: 0, left: 0 });
   const [renaming, setRenaming] = createSignal(false);
   const [removing, setRemoving] = createSignal(false);
   const [name, setName] = createSignal("");
@@ -31,7 +34,10 @@ export function ProjectActions(props: {
   let trigger: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
 
-  const close = () => { setOpen(false); trigger?.focus({ preventScroll: true }); };
+  const close = (restoreFocus = true) => {
+    setOpen(false);
+    if (restoreFocus) trigger?.focus({ preventScroll: true });
+  };
   const run = async (changes?: Partial<ActionProject>) => {
     close();
     setBusy(true);
@@ -48,57 +54,31 @@ export function ProjectActions(props: {
     } finally { setBusy(false); }
   };
 
+  const { style } = useFloatingMenu({
+    open, anchor: () => trigger, position: () => ({ align: "right", minWidth: 200, defaultMaxHeight: 220 }),
+  });
+  const navigation = useListboxNav(() => menu, "button:not(:disabled)");
+  useDismiss({ open, refs: [() => trigger, () => menu], onDismiss: (reason) => close(reason === "escape") });
   createEffect(() => {
     if (!open()) return;
     const notifyMenuOpenChange = props.onMenuOpenChange;
     notifyMenuOpenChange?.(menuId, true);
-    queueMicrotask(() => menu?.querySelector<HTMLButtonElement>("button")?.focus());
-    const outside = (event: PointerEvent) => {
-      if (!menu?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) setOpen(false);
-    };
-    const dismiss = () => setOpen(false);
-    document.addEventListener("pointerdown", outside);
-    window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", dismiss, true);
-    onCleanup(() => {
-      notifyMenuOpenChange?.(menuId, false);
-      document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", dismiss, true);
-    });
+    queueMicrotask(() => { if (open()) navigation.focusEdge(); });
+    onCleanup(() => notifyMenuOpenChange?.(menuId, false));
   });
 
   return <>
-    <button ref={trigger} class="btn project-actions-trigger" data-icon-only="true" type="button"
+    <Button ref={trigger} class="project-actions-trigger" iconOnly type="button"
       aria-label={`Manage ${props.project.label}`} title={`Manage ${props.project.label}`}
       aria-haspopup="menu" aria-expanded={open()} disabled={busy()}
       aria-controls={open() ? menuId : undefined}
-      onClick={() => {
-        if (open()) { close(); return; }
-        const rect = trigger!.getBoundingClientRect();
-        const menuWidth = 200;
-        const menuHeight = 220;
-        const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
-        const top = rect.bottom + 4 + menuHeight > window.innerHeight
-          ? Math.max(8, rect.top - menuHeight - 4)
-          : rect.bottom + 4;
-        setPosition({ top, left });
-        setOpen(true);
-      }}><MoreVertical size={15} /></button>
+      onClick={() => open() ? close() : setOpen(true)}><MoreVertical size={15} /></Button>
     <Show when={open()}><Portal>
       <div ref={menu} id={menuId} role="menu" aria-label={`Actions for ${props.project.label}`} class="project-menu"
-        style={{ top: `${position().top}px`, left: `${position().left}px` }}
+        style={style()}
         onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); close(); }
-          if (event.key === "Tab") setOpen(false);
-          if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-            event.preventDefault();
-            const buttons = Array.from(menu!.querySelectorAll<HTMLButtonElement>("button"));
-            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-              : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-            buttons[next]?.focus();
-          }
+          if (event.key === "Tab") { close(); return; }
+          navigation.onKeyDown(event);
         }}>
         <button role="menuitem" onClick={() => { close(); navigate(`/projects/${props.project.id}`); }}>View project</button>
         <button role="menuitem" onClick={() => { setName(props.project.label); close(); setRenaming(true); }}>Rename</button>
@@ -115,7 +95,7 @@ export function ProjectActions(props: {
       <form class="project-form" onSubmit={(event) => { event.preventDefault(); if (name().trim() && !busy()) void run({ label: name().trim() }); }}>
         <label class="field">Project name<input class="input" value={name()} maxLength={255} required
           disabled={busy()} onInput={(event) => setName(event.currentTarget.value)} /></label>
-        <button class="btn" data-variant="primary" type="submit" disabled={busy() || !name().trim()}>{busy() ? "Saving..." : "Save"}</button>
+        <Button variant="primary" type="submit" disabled={!name().trim()} loading={busy()} loadingText="Saving...">Save</Button>
       </form>
     </Dialog>
     <ConfirmDialog open={removing()} title="Remove project?" confirmLabel="Remove project" loading={busy()}

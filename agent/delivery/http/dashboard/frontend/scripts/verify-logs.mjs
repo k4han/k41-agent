@@ -103,7 +103,11 @@ try {
   };
   const text = () => js('document.querySelector(".logs-output")?.textContent || ""');
   const atBottom = () => js('(() => { const v = document.querySelector(".logs-viewport"); return v.scrollHeight - v.clientHeight - v.scrollTop < 2; })()');
-  const choose = id => js(`(() => { const s = document.querySelector('#log-source'); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const choose = id => js(`{
+    const trigger = document.querySelector("#log-source"); trigger.click();
+    const menu = document.getElementById(trigger.getAttribute("aria-controls"));
+    [...menu.querySelectorAll("[role=option]")].find(option => option.dataset.value === ${JSON.stringify(id)}).click();
+  }`);
   const latest = () => js('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Latest logs").click()');
   await call('Page.navigate', { url: base + '/settings/logs' });
   await until(async () => (await text()).includes('LATEST OUTPUT'), 'initial tail');

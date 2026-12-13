@@ -9,6 +9,9 @@ const source = readFileSync(new URL('../src/lib/useLogViewer.ts', import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
+const visibleInterval = ts.transpileModule(readFileSync(new URL('../src/lib/useVisibleInterval.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const page = (text, options = {}) => ({
   source: 'server', text, bytes: Buffer.byteLength(text), before: 'start', after: 'end', has_older: false, has_newer: false, ...options,
@@ -51,10 +54,17 @@ function fixture(t, { hidden = false } = {}) {
     exports, URLSearchParams, AbortController, document, Error,
     requestAnimationFrame: callback => { const id = ++nextId; frames.set(id, callback); return id; },
     cancelAnimationFrame: id => frames.delete(id),
-    setInterval: callback => { const id = ++nextId; timers.set(id, callback); return id; },
-    clearInterval: id => timers.delete(id),
+    window: {
+      setInterval: callback => { const id = ++nextId; timers.set(id, callback); return id; },
+      clearInterval: id => timers.delete(id),
+    },
     require(name) {
       if (name === 'solid-js') return { ...solid, onMount: callback => mounts.push(callback), onCleanup: callback => cleanups.push(callback) };
+      if (name === '@/lib/useVisibleInterval') {
+        const context = { ...globals, exports: {} };
+        compileFunction(visibleInterval, Object.keys(context))(...Object.values(context));
+        return context.exports;
+      }
       if (name === './endpoints') return { API_PATHS: { logs: '/logs', logContent: id => `/logs/${id}` } };
       if (name === './api') return { apiFetch(url, init) {
         if (url === '/logs') return Promise.resolve({ sources: [] });

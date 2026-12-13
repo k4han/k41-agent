@@ -5,6 +5,7 @@ import { Check } from "lucide-solid";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
+import { Dialog } from "@/components/Dialog";
 import { FormInput } from "@/components/FormInput";
 import { FormMultiSelect } from "@/components/FormSelect";
 import { FormButton } from "@/components/FormLoading";
@@ -34,6 +35,9 @@ function Controls() {
   const [limit, setLimit] = createSignal(1);
   const [open, setOpen] = createSignal(false);
   const [confirmOpen, setConfirmOpen] = createSignal(false);
+  const [parentOpen, setParentOpen] = createSignal(false);
+  const [typedOpen, setTypedOpen] = createSignal(false);
+  const [confirmed, setConfirmed] = createSignal(0);
   const [loading, setLoading] = createSignal(false);
   const [input, setInput] = createSignal("");
   const [selectedServer, setSelectedServer] = createSignal(server);
@@ -41,7 +45,7 @@ function Controls() {
   Object.assign(window, {
     solidControls: {
       values, setValues, setLimit, submissions,
-      setLoading, setConfirmOpen,
+      setLoading, setConfirmOpen, confirmed,
       openMcp: () => setOpen(true),
       replaceServer: () => setSelectedServer({
         ...server, registry_name: "example/replacement", title: "Replacement server", description: "Replacement description",
@@ -63,6 +67,12 @@ function Controls() {
       <FormMultiSelect values={values()} onChange={setValues} options={options} maxSelections={limit()} size="sm" iconSize={16} ariaLabel="Test choices" />
       <ConfirmDialog open={confirmOpen()} title="Remove item" message="Remove the selected item?" variant="danger"
         size="sm" iconSize={21} loading={loading()} onClose={() => setConfirmOpen(false)} onConfirm={() => setLoading(true)} />
+      <Button id="open-parent" onClick={() => setParentOpen(true)}>Open parent</Button>
+      <Dialog open={parentOpen()} title="Parent" ariaLabel="Parent" onClose={() => setParentOpen(false)}>
+        <Button id="open-typed" onClick={() => setTypedOpen(true)}>Open typed confirmation</Button>
+        <ConfirmDialog open={typedOpen()} title="Typed confirmation" requireTypedText="research"
+          onClose={() => setTypedOpen(false)} onConfirm={() => { setConfirmed(confirmed() + 1); setTypedOpen(false); }} />
+      </Dialog>
       <McpInstallDialog
         open={open()} server={selectedServer()} agentNames={["default"]} onClose={() => setOpen(false)}
         onSubmit={(payload) => { submissions.push(payload); }}

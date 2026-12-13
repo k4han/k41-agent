@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { PromptVariableTextarea } from "@/components/PromptVariableTextarea";
 import type { PromptVariable } from "@/types";
@@ -75,10 +76,9 @@ export function AgentPromptTab(props: {
         >
           <For each={props.variables}>
             {(variable) => (
-              <button
+              <Button
                 type="button"
-                class="btn"
-                data-size="sm"
+                size="sm"
                 style={{
                   "justify-content": "space-between",
                   "text-align": "left",
@@ -124,7 +124,7 @@ export function AgentPromptTab(props: {
                     sys
                   </span>
                 </Show>
-              </button>
+              </Button>
             )}
           </For>
           <Show when={props.variables.length === 0}>

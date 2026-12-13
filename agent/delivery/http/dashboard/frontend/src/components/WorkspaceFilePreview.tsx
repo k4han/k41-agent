@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, on, Show, Switch, type JSX } from "solid-js";
 import { Download, Maximize2, Minimize2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { Markdown } from "@/components/Markdown";
 import { WorkspaceTablePreview } from "@/components/WorkspaceTablePreview";
 import { parseDelimitedPreview, sandboxedWorkspaceHtml, workspacePreviewKind } from "@/lib/workspacePreview";
@@ -32,15 +33,14 @@ export function WorkspaceFilePreview(props: {
         <span>{kind() === "unsupported" ? "File" : kind().toUpperCase()}</span>
         <div class="workspace-preview-actions">
           <Show when={hasSource() && kind() !== "text"}>
-            <button class="btn" data-size="sm" type="button" aria-pressed={source()} onClick={() => setSource(!source())}>
+            <Button size="sm" type="button" aria-pressed={source()} onClick={() => setSource(!source())}>
               {source() ? "Preview" : "Source"}
-            </button>
+            </Button>
           </Show>
           <a class="btn" data-size="sm" href={props.downloadUrl} download="" title="Download file"><Download size={14} />Download</a>
           <Show when={props.onToggleExpand}>
-            <button
-              class="btn"
-              data-size="sm"
+            <Button
+              size="sm"
               type="button"
               title={props.isExpanded ? "Restore split view" : "Expand file view (hide tree)"}
               aria-label={props.isExpanded ? "Restore split view" : "Expand file view"}
@@ -50,7 +50,7 @@ export function WorkspaceFilePreview(props: {
                 <Minimize2 size={13} />
               </Show>
               <span>{props.isExpanded ? "Restore" : "Expand"}</span>
-            </button>
+            </Button>
           </Show>
         </div>
       </div>

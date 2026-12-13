@@ -1,6 +1,8 @@
-import { Download, Loader2 } from "lucide-solid";
+import { SelectControl } from "@/components/SelectControl";
+import { Download } from "lucide-solid";
 import { createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { useToast } from "@/components/Toast";
 import { createChatExport, downloadChatExport, type ChatExportFormat, type ChatExportTarget } from "@/lib/chatExport";
@@ -57,13 +59,11 @@ export function ExportChatDialog(props: { target: ChatExportTarget | null; onClo
       onClose={close}
       footer={
         <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "10px", width: "100%" }}>
-          <button class="btn" type="button" onClick={close}>Cancel</button>
-          <button class="btn" data-variant="primary" type="button" onClick={() => void download()} disabled={exporting()}>
-            <Show when={exporting()} fallback={<Download size={14} />}>
-              <Loader2 size={14} class="spin-icon" />
-            </Show>
-            {exporting() ? "Exporting..." : "Download"}
-          </button>
+          <Button type="button" onClick={close}>Cancel</Button>
+          <Button variant="primary" onClick={() => void download()} loading={exporting()}
+            loadingText="Exporting..." icon={<Download size={14} />}>
+            Download
+          </Button>
         </div>
       }
     >
@@ -71,12 +71,13 @@ export function ExportChatDialog(props: { target: ChatExportTarget | null; onClo
         <p class="muted" style={{ margin: "0", "overflow-wrap": "anywhere" }}>{props.target?.title || props.target?.thread_id}</p>
         <div class="form-field">
           <label class="form-field-label" for={formatId}>File format</label>
-          <select id={formatId} class="input" value={format()} disabled={exporting()}
-            onChange={(event) => setFormat(event.currentTarget.value as ChatExportFormat)}>
-            <option value="markdown">Markdown (.md)</option>
-            <option value="text">Plain text (.txt)</option>
-            <option value="json">JSON (.json)</option>
-          </select>
+          <SelectControl id={formatId} ariaLabel="File format" value={format()} disabled={exporting()}
+            onChange={(value) => setFormat(value as ChatExportFormat)}
+            options={[
+              { value: "markdown", label: "Markdown (.md)" },
+              { value: "text", label: "Plain text (.txt)" },
+              { value: "json", label: "JSON (.json)" },
+            ]} />
         </div>
         <Show when={format() !== "json"}>
           <label class="row-wrap">

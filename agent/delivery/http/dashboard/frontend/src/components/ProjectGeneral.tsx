@@ -1,5 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
+import { Button } from "@/components/Button";
 
 export function ProjectGeneral(props: {
   label: string;
@@ -33,7 +34,7 @@ export function ProjectGeneral(props: {
           maxlength={255} required disabled={props.busy} />
       </label>
       <Show when={error()}><div class="project-error" role="alert">{error()}</div></Show>
-      <button class="btn" data-variant="primary" type="submit" disabled={!canSave()}>Save name</button>
+      <Button variant="primary" type="submit" disabled={!canSave()}>Save name</Button>
     </form>
   </section>;
 }

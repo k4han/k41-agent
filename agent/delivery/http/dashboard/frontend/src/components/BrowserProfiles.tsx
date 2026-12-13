@@ -1,4 +1,6 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { apiFetch, deleteJson, patchJson, postJson, putJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
@@ -95,15 +97,13 @@ export function BrowserProfiles() {
       });
     }
   };
-  const selectProfile = async (select: HTMLSelectElement, temporary = false) => {
-    const profileId = select.value || null;
-    const saved = await mutate(async () => {
+  const selectProfile = async (value: string, temporary = false) => {
+    const profileId = value || null;
+    await mutate(async () => {
       const result = await putJson<{ profile_id: string }>(temporary ? API_PATHS.browserTemporaryProfile : API_PATHS.browserDefaultProfile, { profile_id: profileId });
       if (!disposed) (temporary ? setTemporarySelected : setSelected)(result.profile_id);
       return temporary ? "No workspace login profile updated." : "Account default login profile updated.";
     });
-    // A rejected choice changes no state, so nothing else would restore the saved option.
-    if (!saved) select.value = (temporary ? temporarySelected() : selected()) ?? "";
   };
   const isProfileInUse = (profile: BrowserProfile) =>
     profile.open_thread_ids ? profile.open_thread_ids.length > 0 : Boolean(profile.open_thread_id);
@@ -115,7 +115,7 @@ export function BrowserProfiles() {
   return <section id="login-profiles" class="panel" aria-label="Browser login profiles" aria-busy={busy()}>
     <div class="panel-header">
       <h2 class="panel-title">Login profiles</h2>
-      <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy()} onClick={() => void load()}>Reload profiles</button>
+      <Button variant="secondary" size="sm" type="button" disabled={busy()} onClick={() => void load()}>Reload profiles</Button>
     </div>
     <div class="panel-body stack">
       <Show when={error()}><div class="browser-setup-error" role="alert">{error()}</div></Show>
@@ -123,16 +123,14 @@ export function BrowserProfiles() {
       <Show when={loading()}><p role="status">Loading profiles...</p></Show>
       <div class="browser-profile-defaults">
         <label class="field">Default login profile
-          <select class="input" aria-label="Default login profile" disabled={busy() || !loaded()}
-            onChange={(event) => void selectProfile(event.currentTarget)}>
-            <For each={profiles()}>{(profile) => <option value={profile.profile_id} selected={profile.profile_id === selected()}>{profile.name}</option>}</For>
-          </select>
+          <SelectControl ariaLabel="Default login profile" disabled={busy() || !loaded()}
+            value={selected() ?? profiles()[0]?.profile_id ?? ""} onChange={(value) => void selectProfile(value)}
+            options={profiles().map((profile) => ({ value: profile.profile_id, label: profile.name }))} />
         </label>
         <label class="field">No workspace login profile
-          <select class="input" aria-label="No workspace login profile" disabled={busy() || !loaded()}
-            onChange={(event) => void selectProfile(event.currentTarget, true)}>
-            <For each={profiles()}>{(profile) => <option value={profile.profile_id} selected={profile.profile_id === temporarySelected()}>{profile.name}</option>}</For>
-          </select>
+          <SelectControl ariaLabel="No workspace login profile" disabled={busy() || !loaded()}
+            value={temporarySelected() ?? profiles()[0]?.profile_id ?? ""} onChange={(value) => void selectProfile(value, true)}
+            options={profiles().map((profile) => ({ value: profile.profile_id, label: profile.name }))} />
         </label>
       </div>
       <form class="browser-profile-create" autocomplete="off" onSubmit={(event) => void create(event)}>
@@ -140,7 +138,7 @@ export function BrowserProfiles() {
           <input class="input" aria-label="New profile name" maxlength={100} value={newName()} disabled={busy()}
             onInput={(event) => setNewName(event.currentTarget.value)} />
         </label>
-        <button class="btn" data-variant="primary" type="submit" disabled={busy() || !newName().trim()}>Create profile</button>
+        <Button variant="primary" type="submit" disabled={busy() || !newName().trim()}>Create profile</Button>
       </form>
       <Show when={loaded() && !loading() && !profiles().length}><p class="empty compact">You have no login profiles.</p></Show>
       <Show when={profiles().length}>
@@ -150,25 +148,25 @@ export function BrowserProfiles() {
               <strong class="browser-profile-name">{profile.name}{profile.is_builtin ? " (built-in)" : ""}</strong>
               <div class="row-wrap">
                 <Show when={!profile.is_builtin}>
-                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy()} aria-label={`Rename ${profile.name}`} onClick={() => {
+                  <Button variant="secondary" size="sm" type="button" disabled={busy()} aria-label={`Rename ${profile.name}`} onClick={() => {
                     setRenamed(profile.name); setRenaming(profile.profile_id); setError("");
-                  }}>Rename</button>
+                  }}>Rename</Button>
                 </Show>
-                <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Reset data for ${profile.name}`}
+                <Button variant="secondary" size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Reset data for ${profile.name}`}
                   title={isProfileInUse(profile) ? "Close every browser session using this profile before resetting its data." : undefined}
-                  onClick={() => resetData(profile)}>Reset data</button>
+                  onClick={() => resetData(profile)}>Reset data</Button>
                 <Show when={!profile.is_builtin}>
-                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Delete ${profile.name}`}
+                  <Button variant="secondary" size="sm" type="button" disabled={busy() || isProfileInUse(profile)} aria-label={`Delete ${profile.name}`}
                     title={isProfileInUse(profile) ? "Close every conversation using this profile before deleting it." : undefined}
-                    onClick={() => remove(profile)}>Delete</button>
+                    onClick={() => remove(profile)}>Delete</Button>
                 </Show>
               </div>
             </>}>
               <form class="row-wrap" autocomplete="off" onSubmit={(event) => void rename(event, profile)}>
                 <input class="input" aria-label={`New name for ${profile.name}`} maxlength={100} value={renamed()} disabled={saving()}
                   onInput={(event) => setRenamed(event.currentTarget.value)} />
-                <button class="btn" data-variant="primary" type="submit" disabled={saving() || !renamed().trim()}>Save name</button>
-                <button class="btn" type="button" disabled={saving()} onClick={() => setRenaming(null)}>Cancel</button>
+                <Button variant="primary" type="submit" disabled={saving() || !renamed().trim()}>Save name</Button>
+                <Button type="button" disabled={saving()} onClick={() => setRenaming(null)}>Cancel</Button>
               </form>
             </Show>
           </div>}</For>

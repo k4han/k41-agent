@@ -1,9 +1,10 @@
 import { JSX, Show, splitProps } from "solid-js";
 import { Loader2 } from "lucide-solid";
 import { BUTTON_ICON_SIZE, iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
+import type { Tone } from "@/components/tone";
 import { classNames } from "@/lib/utils";
 
-export type ButtonVariant = "default" | "primary" | "secondary" | "danger" | "warning" | "ghost";
+export type ButtonVariant = Extract<Tone, "default" | "danger" | "warning"> | "primary" | "secondary" | "ghost";
 export type ButtonSize = ControlSize;
 
 export type ButtonAppearanceProps = {
@@ -17,6 +18,8 @@ export type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "siz
   loading?: boolean;
   loadingText?: string;
   icon?: JSX.Element;
+  fullWidthOnMobile?: boolean;
+  "data-state"?: string;
 };
 
 export function Button(props: ButtonProps) {
@@ -33,6 +36,8 @@ export function Button(props: ButtonProps) {
     "class",
     "style",
     "type",
+    "fullWidthOnMobile",
+    "data-state",
   ]);
 
   return (
@@ -46,13 +51,14 @@ export function Button(props: ButtonProps) {
       data-size={local.size ?? "md"}
       data-icon-size={local.iconSize}
       data-icon-only={local.iconOnly ? "true" : undefined}
-      data-state={local.loading ? "loading" : local.disabled ? "disabled" : "idle"}
+      data-state={local["data-state"] ?? (local.loading ? "loading" : local.disabled ? "disabled" : "idle")}
+      data-full-width-on-mobile={local.fullWidthOnMobile ? "true" : undefined}
       style={iconSizeStyle(local.iconSize, local.style)}
     >
       <Show when={local.loading} fallback={local.icon}>
         <Loader2 class="spin-icon" size={local.iconSize ?? BUTTON_ICON_SIZE[local.size ?? "md"]} />
       </Show>
-      <Show when={local.loading && local.loadingText} fallback={local.children}>
+      <Show when={local.loading && local.loadingText} fallback={local.loading && local.iconOnly ? undefined : local.children}>
         <span>{local.loadingText}</span>
       </Show>
     </button>

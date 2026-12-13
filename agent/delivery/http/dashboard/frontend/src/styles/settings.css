@@ -5,7 +5,7 @@
   gap: 12px;
 }
 
-.logs-toolbar select {
+.log-source-control {
   width: auto;
   min-width: 130px;
 }
@@ -886,7 +886,7 @@
   gap: 16px;
 }
 
-.settings-section-body {
+.settings-group .form-section-body {
   display: grid;
   gap: 0;
 }
@@ -896,28 +896,25 @@
 .settings-group {
   display: grid;
   gap: 6px;
+  margin: 0;
 }
 
-.settings-group--collapsed .settings-section-body {
+.settings-group .form-section-body[hidden] {
   display: none;
 }
 
-.settings-section-header {
+.settings-section-header,
+.settings-group .form-section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 2px 2px 4px;
+  border: 0;
 }
 
-.settings-section-header-text {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.settings-section-title {
+.settings-section-title,
+.settings-group .form-section-title {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -943,39 +940,11 @@
   line-height: 1;
 }
 
-.settings-section-header-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  padding: 0;
-}
-
-.settings-section-chevron {
-  color: var(--muted-2);
-  transition: transform 160ms ease;
-  flex-shrink: 0;
-}
-
-.settings-section-chevron.open {
-  transform: rotate(0deg);
-}
-
-.settings-section-chevron:not(.open) {
-  transform: rotate(-90deg);
-}
-
 .settings-section-actions {
   flex-shrink: 0;
 }
 
 /* Compact Table & Rows */
-.panel,
 .settings-list,
 .settings-table,
 .form-card {
@@ -1081,6 +1050,10 @@
   max-width: 580px;
 }
 
+.setting-row-main.form-field {
+  margin-bottom: 0;
+}
+
 .setting-title-row {
   display: flex;
   flex-wrap: wrap;
@@ -1112,7 +1085,7 @@
   white-space: nowrap;
 }
 
-.setting-required {
+.setting-title-row .form-field-required {
   color: var(--danger);
   font-weight: 800;
   margin-left: 2px;
@@ -2122,36 +2095,4 @@
   justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
-}
-
-/* ── Unified Empty State ── */
-.settings-empty-state {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  padding: 36px 20px;
-  text-align: center;
-  color: var(--muted);
-}
-
-.settings-empty-state-icon {
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.settings-empty-state-title {
-  font-weight: 650;
-  color: var(--fg);
-  font-size: 0.875rem;
-}
-
-.settings-empty-state-hint {
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
-.settings-empty-state-actions {
-  margin-top: 4px;
 }

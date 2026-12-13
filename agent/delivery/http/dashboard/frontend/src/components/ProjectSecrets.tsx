@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import { apiFetch } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
+import { Button } from "@/components/Button";
 
 type ProjectSecret = { name: string; enabled: boolean; created_at: string; updated_at: string };
 
@@ -69,10 +70,10 @@ export function ProjectSecrets(props: { projectId: number; compact?: boolean; on
     <div class="project-resource-toolbar">
       <h2>Secrets</h2>
       <div class="row-wrap">
-        <button class="btn" disabled={loading() || saving()} onClick={() => void load()}>Reload secrets</button>
-        <button class="btn" data-variant="primary" disabled={saving() || formOpen()} onClick={() => {
+        <Button type="submit" disabled={loading() || saving()} onClick={() => void load()}>Reload secrets</Button>
+        <Button type="submit" variant="primary" disabled={saving() || formOpen()} onClick={() => {
           closeForm(); setError(""); setNotice(""); setFormOpen(true);
-        }}>Add secret</button>
+        }}>Add secret</Button>
       </div>
     </div>
     <Show when={props.compact} fallback={<>
@@ -98,8 +99,8 @@ export function ProjectSecrets(props: { projectId: number; compact?: boolean; on
         </label>
         <Show when={editing()}><p class="hint">Leave the value empty to keep the stored secret.</p></Show>
         <div class="row-wrap">
-          <button class="btn" data-variant="primary" type="submit" disabled={saving()}>{saving() ? "Saving..." : "Save secret"}</button>
-          <button class="btn" type="button" disabled={saving()} onClick={closeForm}>Cancel</button>
+          <Button variant="primary" type="submit" loading={saving()} loadingText={"Saving..."}>Save secret</Button>
+          <Button type="button" disabled={saving()} onClick={closeForm}>Cancel</Button>
         </div>
       </form>
     </Show>
@@ -110,18 +111,18 @@ export function ProjectSecrets(props: { projectId: number; compact?: boolean; on
           <span>{secret.enabled ? "Enabled" : "Disabled"} · Updated {new Date(secret.updated_at).toLocaleString()}</span>
         </div>
         <div class="row-wrap">
-          <button class="btn" disabled={saving() || loading()} aria-label={`${secret.enabled ? "Disable" : "Enable"} ${secret.name}`}
+          <Button type="submit" disabled={saving() || loading()} aria-label={`${secret.enabled ? "Disable" : "Enable"} ${secret.name}`}
             onClick={() => void mutate("PATCH", `/${encodeURIComponent(secret.name)}`, { enabled: !secret.enabled })}>
             {secret.enabled ? "Disable" : "Enable"}
-          </button>
-          <button class="btn" disabled={saving() || loading() || formOpen()} aria-label={`Edit ${secret.name}`} onClick={() => {
+          </Button>
+          <Button type="submit" disabled={saving() || loading() || formOpen()} aria-label={`Edit ${secret.name}`} onClick={() => {
             closeForm(); setEditing(secret.name); setName(secret.name); setFormOpen(true); setError("");
-          }}>Edit</button>
-          <button class="btn" disabled={saving() || loading()} aria-label={`Delete ${secret.name}`} onClick={() => {
+          }}>Edit</Button>
+          <Button type="submit" disabled={saving() || loading()} aria-label={`Delete ${secret.name}`} onClick={() => {
             if (window.confirm(`Delete ${secret.name}? Newly started commands will no longer receive it.`)) {
               void mutate("DELETE", `/${encodeURIComponent(secret.name)}`, undefined, editing() === secret.name);
             }
-          }}>Delete</button>
+          }}>Delete</Button>
         </div>
       </div>}</For>
     </div>

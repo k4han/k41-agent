@@ -1,3 +1,5 @@
+import { STORAGE_KEYS } from "./storage";
+
 export type PermissionMode = "ask" | "auto" | "full_access";
 
 export const PERMISSION_OPTIONS = [
@@ -14,7 +16,7 @@ export const PERMISSION_OPTIONS_WITH_INHERIT = [
 export const ACP_PERMISSION_LIMIT = "K41 enforces permissions on its own tools and native approval requests forwarded by the ACP provider. Native operations without a forwarded request are outside K41 enforcement; these modes do not sandbox the external agent.";
 export const FULL_ACCESS_NOTICE = "Full access removes approval prompts for K41 tools and forwarded ACP requests. Explicit deny rules and hard blocks still apply within K41 enforcement.";
 
-export const LAST_PERMISSION_MODE_STORAGE_KEY = "k41.dashboard.lastPermissionMode";
+export const LAST_PERMISSION_MODE_STORAGE_KEY = STORAGE_KEYS.LAST_PERMISSION_MODE;
 
 export function readChatPermissionPreference(storage?: Pick<Storage, "getItem">): PermissionMode | null {
   try {
@@ -40,7 +42,7 @@ export function writeChatPermissionPreference(mode: PermissionMode, storage?: Pi
 
 export function readPermissionMode(storage: Pick<Storage, "getItem">, scope: string): PermissionMode | undefined {
   try {
-    const value = storage.getItem(`k41-permission-mode:${scope}`);
+    const value = storage.getItem(STORAGE_KEYS.permissionMode(scope));
     return value === "ask" || value === "auto" || value === "full_access" ? value : undefined;
   } catch {
     return undefined;
@@ -49,7 +51,7 @@ export function readPermissionMode(storage: Pick<Storage, "getItem">, scope: str
 
 export function savePermissionMode(storage: Pick<Storage, "setItem" | "removeItem">, scope: string, mode: PermissionMode | undefined): void {
   try {
-    const key = `k41-permission-mode:${scope}`;
+    const key = STORAGE_KEYS.permissionMode(scope);
     if (mode) storage.setItem(key, mode);
     else storage.removeItem(key);
   } catch {

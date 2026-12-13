@@ -1,9 +1,11 @@
+import { SelectControl } from "@/components/SelectControl";
 import {
   ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ExternalLink, GitBranch, GitCommitHorizontal,
   GitPullRequest, Globe, Link2, LockKeyhole, Plus, RefreshCw, Upload,
 } from "lucide-solid";
 import { createEffect, createSignal, createUniqueId, For, Match, on, onCleanup, Show, Switch } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import type { GitCommitAttribution, GitHubOwners, WorkspaceGit, WorkspaceGitAction } from "@/lib/useWorkspaceGit";
 
@@ -178,11 +180,11 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
   };
 
   const refreshButton = () => (
-    <button class="btn workspace-git-refresh" data-size="sm" type="button" title="Refresh Git status" aria-label="Refresh Git status"
+    <Button class="workspace-git-refresh" size="sm" type="button" title="Refresh Git status" aria-label="Refresh Git status"
       disabled={props.git.loading() || props.git.writing() || props.git.blocked()}
       onClick={() => { props.git.clearError(); void props.git.refresh(); props.onChanged(); }}>
       <RefreshCw size={14} />
-    </button>
+    </Button>
   );
 
   return (
@@ -195,9 +197,9 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
               <Match when={props.git.canInit()}>
                 <strong>Start tracking your workspace</strong>
                 <p class="hint">Initialize a Git repository to review and commit changes.</p>
-                <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={() => void apply({ action: "init" })}>
+                <Button variant="primary" size="sm" type="button" disabled={disabled()} onClick={() => void apply({ action: "init" })}>
                   <Plus size={14} /> Initialize Git
-                </button>
+                </Button>
               </Match>
               <Match when={props.git.readOnlyReason()}><strong>Git is read-only</strong></Match>
               <Match when={props.git.error()}><strong>Git status unavailable</strong></Match>
@@ -224,11 +226,12 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
           <Show when={current().remote_names.length}>
             <div class="workspace-git-remote">
               <Link2 size={14} class="workspace-git-remote-icon" />
-              <select aria-label="Git remote" value={current().remote} disabled={disabled()}
-                onChange={event => void props.git.refresh(event.currentTarget.value)}>
-                <Show when={!current().remote}><option value="" disabled>Select remote</option></Show>
-                <For each={current().remote_names}>{remote => <option value={remote}>{remote}</option>}</For>
-              </select>
+              <SelectControl ariaLabel="Git remote" size="sm" value={current().remote} disabled={disabled()}
+                onChange={(remote) => void props.git.refresh(remote)}
+                options={[
+                  ...(!current().remote ? [{ value: "", label: "Select remote", disabled: true }] : []),
+                  ...current().remote_names.map((remote) => ({ value: remote, label: remote })),
+                ]} />
               <Show when={repoWebUrl()}>
                 <a class="workspace-git-repository" title={current().repository} href={repoWebUrl()} target="_blank" rel="noopener noreferrer">
                   <span>{current().repository}</span><ExternalLink size={12} />
@@ -249,48 +252,48 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
           <Show when={!props.git.readOnlyReason()}>
             <div class="workspace-git-toolbar">
               <Show when={current().can_commit} fallback={
-                <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={openBranch}>
+                <Button variant="primary" size="sm" type="button" disabled={disabled()} onClick={openBranch}>
                   <Plus size={14} /> Create branch
-                </button>
+                </Button>
               }>
-                <button class="btn" data-variant={canCommit() ? "primary" : "default"} data-size="sm" type="button"
+                <Button variant={canCommit() ? "primary" : "default"} size="sm" type="button"
                   disabled={disabled() || !canCommit()} title="Commit staged files" onClick={() => openDialog("commit")}>
                   <GitCommitHorizontal size={14} /> Commit
-                </button>
+                </Button>
               </Show>
               <Show when={current().remote_names.length} fallback={
                 <>
-                  <button class="btn" data-variant={!canCommit() && current().can_commit ? "primary" : "default"} data-size="sm" type="button"
+                  <Button variant={!canCommit() && current().can_commit ? "primary" : "default"} size="sm" type="button"
                     disabled={disabled()} onClick={() => openDialog("create_repo")}>
                     <Upload size={14} /> Create GitHub repository
-                  </button>
-                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => connectRepository()}>
+                  </Button>
+                  <Button size="sm" type="button" disabled={disabled()} onClick={() => connectRepository()}>
                     <Link2 size={14} /> Connect repository
-                  </button>
+                  </Button>
                 </>
               }>
-                <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_fetch}
-                  onClick={() => void apply({ action: "fetch" })}><ArrowDownToLine size={14} /> Fetch</button>
-                <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_pull || !!(current().staged_count || current().unstaged_count)}
+                <Button size="sm" type="button" disabled={disabled() || !current().can_fetch}
+                  onClick={() => void apply({ action: "fetch" })}><ArrowDownToLine size={14} /> Fetch</Button>
+                <Button size="sm" type="button" disabled={disabled() || !current().can_pull || !!(current().staged_count || current().unstaged_count)}
                   title={current().can_pull ? "Pull with fast-forward only. Requires a clean working tree." : "Pull requires an upstream branch on this remote."}
-                  onClick={() => void apply({ action: "pull" })}><ArrowDown size={14} /> Pull</button>
-                <button class="btn" data-variant={current().can_push && !canCommit() && !published() ? "primary" : "default"} data-size="sm" type="button"
+                  onClick={() => void apply({ action: "pull" })}><ArrowDown size={14} /> Pull</Button>
+                <Button variant={current().can_push && !canCommit() && !published() ? "primary" : "default"} size="sm" type="button"
                   disabled={disabled() || !current().can_push} onClick={() => void apply({ action: "push" })}>
                   <ArrowUp size={14} /> Push
-                </button>
+                </Button>
               </Show>
             </div>
             <Show when={current().repository}>
               <div class="workspace-git-links">
                 <Show when={current().pr_mode === "app" && !props.git.receipt()?.number && hasPullRequestBase()}>
-                  <button class="btn" data-size="sm" type="button" disabled={disabled() || !current().can_push} onClick={openPullRequest}>
+                  <Button size="sm" type="button" disabled={disabled() || !current().can_push} onClick={openPullRequest}>
                     <GitPullRequest size={14} /> Create pull request
-                  </button>
+                  </Button>
                 </Show>
                 <Show when={current().pr_mode === "browser" && current().can_push && !pullRequestLink()}>
-                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => void props.git.refresh(undefined, true)}>
+                  <Button size="sm" type="button" disabled={disabled()} onClick={() => void props.git.refresh(undefined, true)}>
                     Check remote
-                  </button>
+                  </Button>
                 </Show>
                 <Show when={pullRequestLink()}>{url => (
                   <a class="btn" data-size="sm" href={url()} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />
@@ -299,9 +302,9 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
                 )}</Show>
                 <Show when={current().github_app_available && current().pr_mode === "browser"
                     && current().remote === "origin" && current().remote_names.length === 1}>
-                  <button class="btn" data-size="sm" type="button" disabled={disabled()} onClick={() => connectRepository(repoWebUrl() + ".git")}>
+                  <Button size="sm" type="button" disabled={disabled()} onClick={() => connectRepository(repoWebUrl() + ".git")}>
                     Connect GitHub App
-                  </button>
+                  </Button>
                 </Show>
               </div>
             </Show>
@@ -359,11 +362,9 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
                   <label>Author email<input type="email" required value={authorEmail()} onInput={event => setAuthorEmail(event.currentTarget.value)} /></label>
                 </Show>
                 <label>Commit attribution
-                  <select value={commitAttribution()} onChange={event =>
-                    setAttribution(event.currentTarget.value === "user_and_bot" ? "user_and_bot" : "user_only")}>
-                    <option value="user_only">User only</option>
-                    <option value="user_and_bot">User + bot</option>
-                  </select>
+                  <SelectControl ariaLabel="Commit attribution" value={commitAttribution()}
+                    onChange={(value) => setAttribution(value === "user_and_bot" ? "user_and_bot" : "user_only")}
+                    options={[{ value: "user_only", label: "User only" }, { value: "user_and_bot", label: "User + bot" }]} />
                 </label>
                 <Show when={commitAttribution() === "user_and_bot" && status()?.bot_coauthor}>
                   {coauthor => <p class="hint workspace-git-note">Co-author · {coauthor()}</p>}
@@ -427,12 +428,12 @@ export function WorkspaceGitControls(props: { git: WorkspaceGit; threadId: strin
           <Show when={props.git.error()}><p class="workspace-git-note workspace-git-error" role="alert">{props.git.error()}</p></Show>
           <div class="workspace-git-form-actions">
             <Show when={dialog() === "switch_branch"}>
-              <button class="btn workspace-git-create-branch" type="button" disabled={disabled()} onClick={openBranch}>
+              <Button class="workspace-git-create-branch" type="button" disabled={disabled()} onClick={openBranch}>
                 <Plus size={14} /> Create branch
-              </button>
+              </Button>
             </Show>
-            <button type="button" class="btn" disabled={props.git.writing()} onClick={close}>Cancel</button>
-            <button type="submit" class="btn" data-variant="primary" disabled={submitDisabled()}>{caption()}</button>
+            <Button type="button"  disabled={props.git.writing()} onClick={close}>Cancel</Button>
+            <Button type="submit"  variant="primary" disabled={submitDisabled()}>{caption()}</Button>
           </div>
         </form>
       </Dialog>

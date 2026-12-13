@@ -1,3 +1,4 @@
+import { useSettingsList } from "@/lib/useSettingsList";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import {
   Code,
@@ -8,6 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { SettingsResourceToolbar } from "@/components/SettingsResourceToolbar";
 import { DataGate } from "@/components/State";
 import { checkForUpdates, openUpdateDialog, versionInfo, versionLoading } from "@/lib/versionStore";
@@ -24,7 +26,6 @@ import {
   SettingsEmptyState,
   SettingsPendingBar,
   SettingsSection,
-  useSettingsData,
 } from "./shared";
 
 export function ConfigPage() {
@@ -37,14 +38,11 @@ export function ConfigPage() {
     setDraft,
     restoreDraft,
     discardAll,
-    saveChanges,
-  } = useSettingsData("/dashboard-api/config");
+    search, setSearch, matchesSearch, confirmOpen, setConfirmOpen, saving, handleSave,
+  } = useSettingsList("/dashboard-api/config");
 
-  const [search, setSearch] = createSignal("");
   const [selectedCategory, setSelectedCategory] = createSignal("all");
   const [showKeys, setShowKeys] = createSignal(false);
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
 
   onMount(() => {
     load();
@@ -69,7 +67,6 @@ export function ConfigPage() {
   );
 
   const filteredCategories = createMemo(() => {
-    const needle = search().trim().toLowerCase();
     const catFilter = selectedCategory();
 
     return runtimeCategories()
@@ -77,10 +74,7 @@ export function ConfigPage() {
       .map(([category, settings]) => ({
         category,
         settings: Object.entries(settings).filter(([key, info]) =>
-          [key, info.label, info.description, info.category]
-            .join(" ")
-            .toLowerCase()
-            .includes(needle),
+          matchesSearch(key, info.label, info.description, info.category),
         ),
       }))
       .filter((group) => group.settings.length > 0);
@@ -98,15 +92,6 @@ export function ConfigPage() {
     );
   });
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await saveChanges(() => setConfirmOpen(false));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <SettingsLayout
       title="Server Runtime Configuration"
@@ -121,27 +106,25 @@ export function ConfigPage() {
               <div class="panel-header split">
                 <div class="panel-title">Agent Runtime Version</div>
                 <div class="row-wrap">
-                  <button
+                  <Button
                     type="button"
-                    class="btn"
-                    data-variant="secondary"
-                    data-size="sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => void checkForUpdates(true)}
                     disabled={versionLoading()}
                   >
                     <RefreshCw size={13} class={versionLoading() ? "spinner-animate" : ""} />
                     <span>Check for updates</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    class="btn"
-                    data-variant={versionInfo()?.has_update ? "primary" : "secondary"}
-                    data-size="sm"
+                    variant={versionInfo()?.has_update ? "primary" : "secondary"}
+                    size="sm"
                     onClick={openUpdateDialog}
                   >
                     <Sparkles size={13} />
                     <span>{versionInfo()?.has_update ? `Update to v${versionInfo()?.latest_version}` : "Version Details"}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div class="panel-body">
@@ -206,17 +189,17 @@ export function ConfigPage() {
                   </Show>
                 }
                 actions={
-                  <button
+                  <Button
                     type="button"
-                    class="btn settings-toolbar-action-btn"
-                    data-variant={showKeys() ? "secondary" : "ghost"}
-                    data-size="sm"
+                    class="settings-toolbar-action-btn"
+                    variant={showKeys() ? "secondary" : "ghost"}
+                    size="sm"
                     onClick={() => setShowKeys(!showKeys())}
                     title={showKeys() ? "Hide technical keys" : "Show technical keys"}
                   >
                     <Code size={13} />
                     <span>{showKeys() ? "Hide Keys" : "Show Keys"}</span>
-                  </button>
+                  </Button>
                 }
               />
 
@@ -249,9 +232,9 @@ export function ConfigPage() {
                   title="No settings match your search"
                   hint="Try a different term or clear the search."
                   action={
-                    <button class="btn" data-size="sm" type="button" onClick={() => { setSearch(""); setSelectedCategory("all"); }}>
+                    <Button size="sm" type="button" onClick={() => { setSearch(""); setSelectedCategory("all"); }}>
                       <RotateCcw size={13} /> Clear filters
-                    </button>
+                    </Button>
                   }
                 />
               }

@@ -1,4 +1,4 @@
-import "@/styles/notifications.css";
+import "@/styles/routes/notifications.css";
 
 import { A } from "@solidjs/router";
 import {
@@ -7,6 +7,7 @@ import {
 } from "lucide-solid";
 import { batch, createMemo, createResource, createSignal, For, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch, putJson } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
@@ -275,8 +276,8 @@ export function NotificationsPage() {
                   {saving() ? "Saving…" : dirty() ? "Unsaved changes" : feedback() || "All changes saved"}
                 </span>
                 <div class="notification-actions">
-                  <button class="btn" type="button" disabled={saving() || !dirty()} onClick={discard}>Discard</button>
-                  <button class="btn" data-variant="primary" type="submit" disabled={saving() || !dirty()}>Save settings</button>
+                  <Button type="button" disabled={saving() || !dirty()} onClick={discard}>Discard</Button>
+                  <Button variant="primary" type="submit" disabled={saving() || !dirty()}>Save settings</Button>
                 </div>
               </footer>
             </form>
@@ -288,9 +289,9 @@ export function NotificationsPage() {
           <div class="notification-error-banner" role="alert">
             <p class="notification-error">{error()}</p>
             <Show when={!settings()}>
-              <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={() => void refetch()}>
+              <Button variant="secondary" size="sm" type="button" onClick={() => void refetch()}>
                 Retry
-              </button>
+              </Button>
             </Show>
           </div>
         </Show>

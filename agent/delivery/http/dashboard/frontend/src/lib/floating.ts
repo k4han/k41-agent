@@ -21,6 +21,8 @@ export function computeFloatingPosition(
     defaultMaxHeight?: number;
     minWidth?: number;
     align?: "left" | "right";
+    gap?: number;
+    viewportMargin?: number;
   },
 ): FloatingRect {
   const rect = trigger.getBoundingClientRect();
@@ -28,8 +30,10 @@ export function computeFloatingPosition(
   const viewportWidth = window.innerWidth;
   const defaultMax = options?.defaultMaxHeight ?? DEFAULT_MAX_HEIGHT;
   const preferred = options?.preferred ?? "bottom";
-  const spaceBelow = viewportHeight - rect.bottom - VIEWPORT_MARGIN;
-  const spaceAbove = rect.top - VIEWPORT_MARGIN;
+  const gap = options?.gap ?? GAP;
+  const margin = options?.viewportMargin ?? VIEWPORT_MARGIN;
+  const spaceBelow = viewportHeight - rect.bottom - margin;
+  const spaceAbove = rect.top - margin;
 
   let placement: FloatingPlacement = preferred;
   if (preferred === "bottom" && spaceBelow < 140 && spaceAbove > spaceBelow) {
@@ -39,31 +43,31 @@ export function computeFloatingPosition(
   }
 
   let maxHeight = defaultMax;
-  let top = rect.bottom + GAP;
+  let top = rect.bottom + gap;
   let bottom: number | undefined;
   if (placement === "top") {
-    maxHeight = Math.min(defaultMax, Math.max(MIN_MENU_HEIGHT, spaceAbove - GAP));
-    bottom = viewportHeight - rect.top + GAP;
-    top = rect.top - maxHeight - GAP;
-    if (top < VIEWPORT_MARGIN) {
-      top = VIEWPORT_MARGIN;
-      maxHeight = Math.max(MIN_MENU_HEIGHT, rect.top - VIEWPORT_MARGIN * 2);
+    maxHeight = Math.min(defaultMax, Math.max(MIN_MENU_HEIGHT, spaceAbove - gap));
+    bottom = viewportHeight - rect.top + gap;
+    top = rect.top - maxHeight - gap;
+    if (top < margin) {
+      top = margin;
+      maxHeight = Math.max(MIN_MENU_HEIGHT, rect.top - margin * 2);
     }
   } else {
-    maxHeight = Math.min(defaultMax, Math.max(MIN_MENU_HEIGHT, spaceBelow - GAP));
+    maxHeight = Math.min(defaultMax, Math.max(MIN_MENU_HEIGHT, spaceBelow - gap));
   }
 
   const minWidth = options?.minWidth ?? rect.width;
   let width = Math.max(rect.width, minWidth);
-  const maxAllowedWidth = viewportWidth - VIEWPORT_MARGIN * 2;
+  const maxAllowedWidth = Math.max(0, viewportWidth - margin * 2);
   width = Math.min(width, maxAllowedWidth);
 
   let left = options?.align === "right" ? rect.right - width : rect.left;
-  if (left + width > viewportWidth - VIEWPORT_MARGIN) {
-    left = Math.max(VIEWPORT_MARGIN, viewportWidth - width - VIEWPORT_MARGIN);
+  if (left + width > viewportWidth - margin) {
+    left = Math.max(margin, viewportWidth - width - margin);
   }
-  if (left < VIEWPORT_MARGIN) {
-    left = VIEWPORT_MARGIN;
+  if (left < margin) {
+    left = margin;
   }
 
   return { top, left, width, maxHeight, placement, bottom };

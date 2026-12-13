@@ -1,10 +1,13 @@
+import { SelectControl } from "@/components/SelectControl";
 import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { RefreshCw, Sparkles } from "lucide-solid";
 import { apiFetch, postJson, putJson } from "@/lib/api";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { DataGate } from "@/components/State";
 import { InfoTooltip } from "@/components/InfoTooltip";
+import { useConnectionForm } from "@/lib/useConnectionForm";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 import { connectionReturnTo, providerCreateReturnTo } from "@/lib/providerRoutes";
 import type { WebConnectionsPayload } from "@/types";
@@ -24,21 +27,15 @@ export function WebConnectionsPage() {
   const { showToast } = useToast();
   const [data, setData] = createSignal<WebConnectionsPayload>();
   const [error, setError] = createSignal("");
-  const [form, setForm] = createSignal(emptyForm(query.new));
-  const [initial, setInitial] = createSignal(emptyForm(query.new));
+  const {
+    form, setForm, initial, setInitial, isDirty, busy, setBusy,
+    verifyingForm, formTestResult, resetVerification, verify,
+  } = useConnectionForm(emptyForm(query.new));
   const [changeKey, setChangeKey] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [verifyingForm, setVerifyingForm] = createSignal(false);
-  const [formTestResult, setFormTestResult] = createSignal<{
-    ok: boolean;
-    latency_ms: number;
-    message: string;
-    error_code?: string;
-  } | null>(null);
   const isEditing = () => Boolean(params.connectionName);
   const showForm = () => isEditing() || Boolean(query.new);
-  const dirty = () => showForm() && (JSON.stringify(form()) !== JSON.stringify(initial()) || changeKey());
-  const discard = () => { setForm(initial()); setChangeKey(false); setFormTestResult(null); };
+  const dirty = () => showForm() && (isDirty() || changeKey());
+  const discard = () => { setForm(initial()); setChangeKey(false); resetVerification(); };
   useUnsavedChanges(dirty, discard);
   const service = createMemo(() => data()?.services.find((item) => item.type === form().type));
   const current = () => {
@@ -48,48 +45,27 @@ export function WebConnectionsPage() {
   };
   const returnTo = () => connectionReturnTo(String(query.returnTo || ""));
 
-  const testCurrentConnection = async () => {
-    if (verifyingForm() || busy()) return;
-    setVerifyingForm(true);
-    setFormTestResult(null);
-    try {
-      const body: Record<string, unknown> = {
-        type: form().type,
-      };
-      if (isEditing()) {
-        body.name = form().name;
-      }
-      if (form().api_key) {
-        body.api_key = form().api_key;
-      }
-      if (form().cse_id) {
-        body.cse_id = form().cse_id;
-      }
-      if (form().base_url) {
-        body.base_url = form().base_url;
-      }
-      const res = await postJson<{
-        ok: boolean;
-        message: string;
-        latency_ms: number;
-        error_code?: string;
-      }>(`${API}/verify`, body);
-      setFormTestResult(res);
-      if (res.ok) {
-        showToast(res.message || `Connected (⚡ ${res.latency_ms}ms)`);
-      } else {
-        showToast(res.message || "Connection verification failed.", "error");
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Verification request failed.";
-      setFormTestResult({ ok: false, latency_ms: 0, message: msg, error_code: "REQUEST_FAILED" });
-      showToast(msg, "error");
-    } finally {
-      setVerifyingForm(false);
+  const testCurrentConnection = () => verify(() => {
+    const body: Record<string, unknown> = {
+      type: form().type,
+    };
+    if (isEditing()) {
+      body.name = form().name;
     }
-  };
+    if (form().api_key) {
+      body.api_key = form().api_key;
+    }
+    if (form().cse_id) {
+      body.cse_id = form().cse_id;
+    }
+    if (form().base_url) {
+      body.base_url = form().base_url;
+    }
+    return postJson(`${API}/verify`, body);
+  });
 
   const load = async () => {
+    resetVerification();
     setError("");
     try {
       const payload = await apiFetch<WebConnectionsPayload>(API);
@@ -105,7 +81,6 @@ export function WebConnectionsPage() {
         setForm(next); setInitial(next);
       }
       setChangeKey(false);
-      setFormTestResult(null);
     } catch (err) { setData(undefined); setError(err instanceof Error ? err.message : "Failed to load connections."); }
   };
   createEffect(() => {
@@ -150,7 +125,7 @@ export function WebConnectionsPage() {
       <DataGate data={data()} error={error()} onRetry={load}>
         {(payload) => (
           <div class="stack settings-page-stack">
-            <Show when={service()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><button class="btn" onClick={() => navigate(ROOT)}>Back to Providers</button></div>}>
+            <Show when={service()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><Button type="submit" onClick={() => navigate(ROOT)}>Back to Providers</Button></div>}>
             <ProviderFormPanel
               title={isEditing() ? "Edit connection" : `Add ${service()?.label || "connection"}`}
               busy={busy()}
@@ -158,10 +133,9 @@ export function WebConnectionsPage() {
               editing={isEditing()} dirty={dirty()} onDiscard={discard}
               onBack={() => navigate(isEditing() ? returnTo() : providerCreateReturnTo(location.search))}
               actions={
-                <div class="row-wrap items-center">
-                  <button
-                    class="btn"
-                    data-variant="secondary"
+                <div class="row-wrap">
+                  <Button
+                    variant="secondary"
                     type="button"
                     disabled={verifyingForm() || busy()}
                     onClick={testCurrentConnection}
@@ -171,7 +145,7 @@ export function WebConnectionsPage() {
                       <RefreshCw size={14} class="spin" />
                     </Show>
                     {verifyingForm() ? "Testing..." : "Test Connection"}
-                  </button>
+                  </Button>
                   <Show when={formTestResult()}>
                     <Show
                       when={formTestResult()!.ok}
@@ -190,9 +164,9 @@ export function WebConnectionsPage() {
               }
             >
               <label class="stack">Name<input class="input" required pattern="[A-Za-z0-9_-]+" disabled={isEditing() || busy()} value={form().name} onInput={(event) => setForm({ ...form(), name: event.currentTarget.value })} /></label>
-              <label class="stack">Service<select class="input" disabled={isEditing() || busy()} value={form().type} onChange={(event) => setForm({ ...emptyForm(event.currentTarget.value), name: suggestProviderName(event.currentTarget.value, payload().connections.map((item) => item.name)) })}>
-                <For each={payload().services}>{(item) => <option value={item.type}>{item.label}</option>}</For>
-              </select></label>
+              <label class="stack">Service<SelectControl ariaLabel="Service" disabled={isEditing() || busy()} value={form().type}
+                onChange={(type) => setForm({ ...emptyForm(type), name: suggestProviderName(type, payload().connections.map((item) => item.name)) })}
+                options={payload().services.map((item) => ({ value: item.type, label: item.label }))} /></label>
               <Show when={isEditing()}>
                 <p class="hint">API key: {current()?.has_api_key ? "Stored" : "Not stored"}. Effective source: {current()?.sources.api_key || "default"}.</p>
                 <label><input type="checkbox" checked={changeKey()} onChange={(event) => setChangeKey(event.currentTarget.checked)} /> Replace or clear the API key</label>
@@ -203,7 +177,7 @@ export function WebConnectionsPage() {
               )}</For>
               <Show when={formTestResult() && !formTestResult()!.ok}>
                 <div class="connection-error-alert" role="alert">
-                  <div class="row-wrap items-center gap-2">
+                  <div class="row-wrap connection-form-actions">
                     <span class="badge" data-variant="danger">
                       {formTestResult()!.error_code || "FAILED"}
                     </span>

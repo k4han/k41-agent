@@ -1,8 +1,9 @@
 import { ArrowUp, Ellipsis, Pencil, Trash2 } from "lucide-solid";
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
-import { computeFloatingPosition, floatingMenuStyle } from "@/lib/floating";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
 import type { QueuedMessage } from "@/lib/useChatMessageQueue";
 
 export interface ChatMessageQueueProps {
@@ -20,10 +21,9 @@ function QueuedMessageRow(props: Omit<ChatMessageQueueProps, "messages" | "pause
   const [text, setText] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const [menuOpen, setMenuOpen] = createSignal(false);
-  const [menuStyle, setMenuStyle] = createSignal<Record<string, string>>({});
   const menuId = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
-  let editButton: HTMLButtonElement | undefined;
+  let menuRef: HTMLDivElement | undefined;
 
   const disabled = () => Boolean(props.message.saving);
   const sendLabel = () => {
@@ -43,24 +43,13 @@ function QueuedMessageRow(props: Omit<ChatMessageQueueProps, "messages" | "pause
     }
   };
 
-  const positionMenu = () => {
-    if (trigger) setMenuStyle(floatingMenuStyle(computeFloatingPosition(trigger, { align: "right", minWidth: 116 })));
-  };
-
-  createEffect(() => {
-    if (!menuOpen()) return;
-    const dismiss = (event: PointerEvent) => {
-      if (!trigger?.contains(event.target as Node) && !editButton?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    window.addEventListener("resize", positionMenu);
-    window.addEventListener("scroll", positionMenu, true);
-    document.addEventListener("pointerdown", dismiss);
-    onCleanup(() => {
-      window.removeEventListener("resize", positionMenu);
-      window.removeEventListener("scroll", positionMenu, true);
-      document.removeEventListener("pointerdown", dismiss);
-    });
+  const { style: menuStyle } = useFloatingMenu({
+    open: menuOpen, anchor: () => trigger, position: () => ({ align: "right", minWidth: 116 }),
   });
+  useDismiss({ open: menuOpen, refs: [() => trigger, () => menuRef], onDismiss: (reason) => {
+    setMenuOpen(false);
+    if (reason === "escape") trigger?.focus({ preventScroll: true });
+  } });
 
   return (
     <li class="chat-queue-row">
@@ -94,29 +83,20 @@ function QueuedMessageRow(props: Omit<ChatMessageQueueProps, "messages" | "pause
               type="button" ref={trigger} class="chat-queue-action" title="Queued message actions" aria-label="Queued message actions"
               aria-haspopup="menu" aria-expanded={menuOpen()} aria-controls={menuOpen() ? menuId : undefined}
               disabled={disabled()}
-              onClick={() => {
-                if (menuOpen()) setMenuOpen(false);
-                else {
-                  positionMenu();
-                  setMenuOpen(true);
-                }
-              }}
+              onClick={() => setMenuOpen(!menuOpen())}
             ><Ellipsis size={17} /></button>
           </div>
           <Show when={menuOpen()}>
             <Portal>
               <div
-                id={menuId} class="chat-actions-menu" style={menuStyle()} role="menu" aria-label="Queued message actions"
+                id={menuId} ref={menuRef} class="chat-actions-menu" style={menuStyle()} role="menu" aria-label="Queued message actions"
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape" && event.key !== "Tab") return;
+                  if (event.key !== "Tab") return;
                   setMenuOpen(false);
                   trigger?.focus();
                 }}
               >
-                <button type="button" role="menuitem" ref={(button) => {
-                  editButton = button;
-                  button.focus();
-                }} onClick={() => {
+                <button type="button" role="menuitem" ref={(button) => queueMicrotask(() => { if (button.isConnected) button.focus(); })} onClick={() => {
                   setText(props.message.text);
                   setMenuOpen(false);
                   setEditingRevision(props.message.revision);

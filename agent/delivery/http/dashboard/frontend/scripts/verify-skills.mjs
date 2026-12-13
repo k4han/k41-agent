@@ -190,7 +190,8 @@ try {
   await call('Page.navigate', { url: base + '/settings/skills' });
   await until(() => js(`!!document.querySelector('#local-skill-execution') && !(${button('Save sources')}).disabled`), 'execution settings');
   assert.equal(await js(`document.querySelector('#local-skill-execution').value`), 'snapshot');
-  await js(`(() => { const input = document.querySelector('#local-skill-execution'); input.value = 'source'; input.dispatchEvent(new Event('change', { bubbles: true })); const cache = document.querySelector('#skill-cache-root'); cache.value = 'D:/skill-cache'; cache.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await js(`document.querySelector("#local-skill-execution").click(); document.querySelector('[role=option][data-value=source]').click()`);
+  await js(`(() => { const cache = document.querySelector('#skill-cache-root'); cache.value = 'D:/skill-cache'; cache.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await click('Save sources'); await until(() => Boolean(savedSettings), 'execution settings saved');
   assert.equal(savedSettings['skills.local_execution_mode'], 'source'); assert.equal(savedSettings['skills.cache_root'], 'D:/skill-cache');
   await until(() => js(`document.body.textContent.includes('Sources saved.') && !(${button('Save sources')}).disabled`), 'execution settings settled');
@@ -210,7 +211,7 @@ try {
   fileVersion = 'externally-changed'; await click('Save file'); await until(() => js(`document.body.textContent.includes('File changed; reload before saving.')`), 'stale version warning');
   await click('Parent directory'); await click('template.bin'); await until(() => js(`document.body.textContent.includes('Binary or large resource')`), 'binary handling');
   await js(`document.querySelector('[role="dialog"] .dialog-close-btn').click()`); await click('Disable'); await until(() => !enabled, 'disable');
-  await click('Import'); await js(`(() => { const input = document.querySelector('[aria-label="Import source"]'); input.value = 'directory'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await click('Import'); await js(`document.querySelector('button[aria-label="Import source"]').click(); document.querySelector('[role=option][data-value=directory]').click()`);
   await js(`(() => { const input = document.querySelector('[aria-label="Import location"]'); input.value = 'D:/example'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await click('Preview import'); await click('Import 1 packages'); await until(() => imported, 'import commit');
   await click('Delete package'); await until(() => js(`document.querySelectorAll('[role="dialog"] button').length > 0`), 'delete confirmation');

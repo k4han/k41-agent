@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { postJson } from "@/lib/api";
 import type { ProjectLocalLink, ProjectLocalSyncPreview } from "@/types";
+import { Button } from "@/components/Button";
 
 export function ProjectLocalSync(props: {
   projectId?: number;
@@ -61,8 +62,8 @@ export function ProjectLocalSync(props: {
       <strong>Sync sandbox changes to local</strong>
       <p><code>{props.localLink?.path || preview()?.path || "A managed local directory will be used."}</code></p>
       <p>Preview compares project changes with the last local baseline. Conflicting local edits must be resolved before applying.</p>
-      <button class="btn" disabled={props.disabled || busy() || props.localLink?.status === "baseline_missing"}
-        onClick={() => void synchronize(false)}>{busy() ? "Checking files..." : "Sync to local"}</button>
+      <Button type="submit" disabled={props.disabled || busy() || props.localLink?.status === "baseline_missing"}
+        onClick={() => void synchronize(false)}>{busy() ? "Checking files..." : "Sync to local"}</Button>
       <Show when={preview()}>{(result) => <>
         <p role="status">{result().applied ? "Changes applied." : `${result().changes.length} changes · ${result().conflicts.length} conflicts`}</p>
         <ul><For each={result().changes.slice(0, 100)}>{(change) => <li>{change.action}: <code>{change.path}</code></li>}</For></ul>
@@ -70,12 +71,12 @@ export function ProjectLocalSync(props: {
         <Show when={result().conflicts.length}><p role="alert">Local conflicts:</p>
           <ul><For each={result().conflicts.slice(0, 100)}>{(path) => <li><code>{path}</code></li>}</For></ul>
         </Show>
-        <Show when={!result().applied && !props.onContinue}><button class="btn" data-variant="primary"
+        <Show when={!result().applied && !props.onContinue}><Button type="submit" variant="primary"
           disabled={props.disabled || busy() || result().conflicts.length > 0}
-          onClick={() => void synchronize(true)}>Apply previewed changes</button></Show>
-        <Show when={props.onContinue}><button class="btn" data-variant="primary"
+          onClick={() => void synchronize(true)}>Apply previewed changes</Button></Show>
+        <Show when={props.onContinue}><Button type="submit" variant="primary"
           disabled={props.disabled || busy() || result().conflicts.length > 0}
-          onClick={() => void continueLocally()}>Apply and continue locally</button></Show>
+          onClick={() => void continueLocally()}>Apply and continue locally</Button></Show>
       </>}</Show>
       <Show when={error()}><p role="alert">{error()}</p></Show>
     </div>

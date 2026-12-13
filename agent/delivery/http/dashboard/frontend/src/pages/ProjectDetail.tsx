@@ -2,6 +2,7 @@ import "@/styles/routes/projects.css";
 
 import { A, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { ProjectGeneral } from "@/components/ProjectGeneral";
 import { ProjectInstructions } from "@/components/ProjectInstructions";
@@ -119,11 +120,11 @@ export function ProjectDetailPage() {
     ]}
     actions={<Show when={project()}>{(current) => <div class="row-wrap">
       <A class="btn" href={`/history?workspace=${encodeURIComponent(current().key)}`}>View history</A>
-      <button class="btn" data-variant="primary" disabled={opening()} onClick={() => void openChat()}>{opening() ? "Preparing workspace..." : "New chat"}</button>
+      <Button type="submit" variant="primary" disabled={opening()} onClick={() => void openChat()}>{opening() ? "Preparing workspace..." : "New chat"}</Button>
     </div>}</Show>}>
     <div class="projects-page project-detail">
       <Show when={loading()}><p role="status">Loading project...</p></Show>
-      <Show when={error()}><div class="project-error" role="alert">{error()} <button class="btn" onClick={() => void load()}>Retry project</button></div></Show>
+      <Show when={error()}><div class="project-error" role="alert">{error()} <Button type="submit" onClick={() => void load()}>Retry project</Button></div></Show>
       <Show when={project()}>{(current) => <>
         <p class="project-status">{current().workspace.execution.backend} · {current().status}</p>
         <WorkspaceStorageStatus name={current().workspace_name} execution={current().workspace.execution}
@@ -132,7 +133,7 @@ export function ProjectDetailPage() {
           <strong>{current().runtime?.status === "restoring" ? "Restoring files" : saved().status === "clean" ? "Saved" : saved().status === "error" ? "Save failed" : "Unsaved changes"}</strong>
           <Show when={saved().last_saved_at}><span>Last saved: {new Date(saved().last_saved_at!).toLocaleString()}</span></Show>
           <Show when={saved().last_error}><p role="alert">{saved().last_error}</p></Show>
-          <button class="btn" disabled={saving()} onClick={() => void projectAction("checkpoint")}>{saving() ? "Saving..." : saved().status === "error" ? "Retry save" : "Save now"}</button>
+          <Button type="submit" disabled={saving()} onClick={() => void projectAction("checkpoint")}>{saving() ? "Saving..." : saved().status === "error" ? "Retry save" : "Save now"}</Button>
         </div>}</Show>
         <Show when={current().sync_policy !== "manual_apply" && current().host_mirror}>{(state) => <WorkspaceHostMirror state={state()} projectId={current().id}
           workspaceId={current().workspace.project_workspace_id} generation={current().runtime?.generation}
@@ -148,12 +149,12 @@ export function ProjectDetailPage() {
           <section class="project-storage-status" aria-label="Workspace migration">
             <h2>Choose the main workspace</h2>
             <p>Existing workspace copies are preserved separately. Select the files all project conversations should share.</p>
-            <button class="btn" disabled={saving()} onClick={() => void projectAction("runtime/ensure")}>{current().workspaces?.length ? "Retry inspecting files" : "Inspect existing workspaces"}</button>
+            <Button type="submit" disabled={saving()} onClick={() => void projectAction("runtime/ensure")}>{current().workspaces?.length ? "Retry inspecting files" : "Inspect existing workspaces"}</Button>
             <For each={current().workspaces?.filter((item) => item.kind === "legacy")}>{(source) => <div class="project-migration-source">
               <span>{source.source.label || source.source.locator}</span><code>{source.source.locator}</code>
               <Show when={source.persistence.last_error}><p>{source.persistence.last_error}</p></Show>
-              <button class="btn" disabled={saving() || !source.persistence.revision}
-                onClick={() => void projectAction("migration/select", { source_id: source.id })}>Use these files</button>
+              <Button type="submit" disabled={saving() || !source.persistence.revision}
+                onClick={() => void projectAction("migration/select", { source_id: source.id })}>Use these files</Button>
             </div>}</For>
           </section>
         </Show>

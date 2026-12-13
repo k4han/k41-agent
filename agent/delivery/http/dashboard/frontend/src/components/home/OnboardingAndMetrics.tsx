@@ -1,3 +1,4 @@
+import { MetricCard } from "@/components/Metrics";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { ChevronDown } from "lucide-solid";
@@ -7,6 +8,7 @@ import type {
   HomeCounters,
 } from "@/types";
 import { STORAGE_KEYS } from "@/lib/uiConstants";
+import { Button } from "@/components/Button";
 
 export function OnboardingChecklist(props: { state: OnboardingState }) {
   const [collapsed, setCollapsed] = createSignal(
@@ -51,10 +53,10 @@ export function OnboardingChecklist(props: { state: OnboardingState }) {
               Complete these steps to unlock the full agent experience.
             </div>
           </div>
-          <button
-            class="btn onboarding-collapse-btn"
-            data-size="sm"
-            data-icon-only="true"
+          <Button
+            class="onboarding-collapse-btn"
+            size="sm"
+            iconOnly
             type="button"
             title={collapsed() ? "Expand checklist" : "Collapse checklist"}
             aria-label={collapsed() ? "Expand checklist" : "Collapse checklist"}
@@ -72,7 +74,7 @@ export function OnboardingChecklist(props: { state: OnboardingState }) {
               size={14}
               classList={{ "onboarding-collapse-caret": true, collapsed: collapsed() }}
             />
-          </button>
+          </Button>
         </div>
         <div class="onboarding-progress-row">
           <div
@@ -154,23 +156,4 @@ export function HomeMetrics(props: { counters: HomeCounters }) {
       />
     </div>
   );
-}
-
-function MetricCard(props: {
-  value: string;
-  label: string;
-  tone?: "neutral" | "info" | "warning" | "danger";
-  href?: string;
-}) {
-  const tone = () => props.tone || "neutral";
-  const inner = (
-    <div class={`panel metric metric-card metric-${tone()}`}>
-      <div class="metric-value">{props.value}</div>
-      <div class="metric-label">{props.label}</div>
-    </div>
-  );
-  if (props.href) {
-    return <A class="metric-link" href={props.href}>{inner}</A>;
-  }
-  return inner;
 }

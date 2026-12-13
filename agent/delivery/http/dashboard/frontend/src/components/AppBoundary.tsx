@@ -1,5 +1,6 @@
 import { ErrorBoundary, Suspense, type ParentProps } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { ErrorPanel, LoadingPanel } from "@/components/State";
 import { KeyboardShortcutsProvider } from "@/components/KeyboardShortcutsProvider";
 
@@ -11,9 +12,9 @@ export function AppBoundary(props: ParentProps) {
           message={error instanceof Error ? error.message : "The page could not be loaded."}
           onRetry={reset}
         />
-        <button class="btn" type="button" onClick={() => window.location.reload()}>
+        <Button type="button" onClick={() => window.location.reload()}>
           Reload page
-        </button>
+        </Button>
       </div>
     )}>
       <KeyboardShortcutsProvider>

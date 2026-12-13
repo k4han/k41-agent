@@ -11,6 +11,7 @@ import {
 import { batch, createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ChatActionsMenu } from "@/components/ChatActionsMenu";
@@ -2559,16 +2560,16 @@ export function ChatPage() {
                 <Show when={asyncTasks.count() > 0}>
                   <span class="async-task-count">
                     {asyncTasks.count()} background task(s)
-                    <button
-                      class="btn async-task-stop-btn"
-                      data-variant="danger"
-                      data-size="sm"
+                    <Button
+                      class="async-task-stop-btn"
+                      variant="danger"
+                      size="sm"
                       type="button"
                       aria-label="Stop background tasks"
                       onClick={() => void stopChat()}
                     >
                       Stop
-                    </button>
+                    </Button>
                   </span>
                 </Show>
               </div>
@@ -2642,15 +2643,15 @@ export function ChatPage() {
               <span>{runtimeRecoverMessage()}</span>
               <div class="thread-banner-actions">
                 <Show when={decisionBackendEnabled()}>
-                  <button class="btn" data-variant="primary" type="button" disabled={workspaceRuntime.busy()}
+                  <Button variant="primary" type="button" disabled={workspaceRuntime.busy()}
                     onClick={() => void workspaceRuntime.confirmRecovery("restore")}>
                     {`Restore on ${decisionBackendLabel()}`}
-                  </button>
+                  </Button>
                 </Show>
-                <Show when={workspaceRuntime.payload().sync_policy !== "manual_apply"}><button class="btn" type="button" disabled={workspaceRuntime.busy()}
+                <Show when={workspaceRuntime.payload().sync_policy !== "manual_apply"}><Button type="button" disabled={workspaceRuntime.busy()}
                   onClick={() => void workspaceRuntime.confirmRecovery("local")}>
                   Move to local workspace
-                </button></Show>
+                </Button></Show>
               </div>
               <Show when={workspaceRuntime.payload().sync_policy === "manual_apply"}>
                 <ProjectLocalSync projectId={workspaceRuntime.payload().workspace?.project_id || undefined}

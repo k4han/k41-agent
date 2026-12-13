@@ -1,3 +1,4 @@
+import { resolveTone } from "@/components/tone";
 import { createMemo, For, JSX, Show } from "solid-js";
 import { CircleAlert, CheckCircle, Info, TriangleAlert } from "lucide-solid";
 
@@ -63,7 +64,7 @@ export function FormValidation(props: FormValidationProps) {
         <div class="form-validation-messages">
           <For each={props.messages}>
             {(message, index) => (
-              <div class="form-validation-message" data-variant={message.type === "error" ? "danger" : message.type}>
+              <div class="form-validation-message" data-variant={resolveTone(message.type)}>
                 <div class="form-validation-message-icon">
                   {getIcon(message.type)}
                 </div>

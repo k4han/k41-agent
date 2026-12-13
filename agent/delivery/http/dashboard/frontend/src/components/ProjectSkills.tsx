@@ -1,5 +1,8 @@
+import { SelectControl } from "@/components/SelectControl";
+import { Switch } from "@/components/Switch";
 import { RefreshCw, Search } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { Markdown } from "@/components/Markdown";
 import { apiFetch, putJson } from "@/lib/api";
@@ -78,11 +81,11 @@ export function ProjectSkills(props: { projectId: number; compact?: boolean; act
         <input class="input" aria-label="Search skills" placeholder={props.compact ? "Search skills" : "Search skills by name, description, or path"}
           value={search()} onInput={(event) => setSearch(event.currentTarget.value)} />
       </div>
-      <button class="btn" type="button" title="Refresh skills" aria-label="Refresh skills" disabled={busy()} onClick={() => void load()}>
+      <Button type="button" title="Refresh skills" aria-label="Refresh skills" disabled={busy()} onClick={() => void load()}>
         <Show when={props.compact} fallback="Refresh skills"><RefreshCw size={15} /></Show>
-      </button>
+      </Button>
     </div>
-    <Show when={error()}><div class="project-error" role="alert">{error()} <button class="btn" disabled={busy()} onClick={() => void load()}>Retry skills</button></div></Show>
+    <Show when={error()}><div class="project-error" role="alert">{error()} <Button type="submit" disabled={busy()} onClick={() => void load()}>Retry skills</Button></div></Show>
     <Show when={scanError()}><p class="project-error" role="alert">Could not scan project skills. {scanError()}</p></Show>
     <Show when={busy()} fallback={<Show when={notice()}><p role="status">{notice()}</p></Show>}>
       <p role="status">{saving() ? "Saving skill availability..." : "Loading skills..."}</p>
@@ -107,11 +110,12 @@ export function ProjectSkills(props: { projectId: number; compact?: boolean; act
                 <Show when={!props.compact && item.shadowed}><span class="badge">Shadowed</span></Show>
               </div>
               <Show when={props.compact}>
-                <button class="toggle-control" data-state={item.enabled ? "checked" : "unchecked"} type="button" role="switch"
-                  aria-checked={item.enabled} aria-label={availabilityLabel} disabled={busy() || invalid}
-                  onClick={() => void save(item, item.enabled ? "disabled" : "enabled")}>
-                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb" /></span>
-                </button>
+                <Switch
+                  checked={item.enabled}
+                  ariaLabel={availabilityLabel}
+                  disabled={busy() || invalid}
+                  onChange={() => void save(item, item.enabled ? "disabled" : "enabled")}
+                />
               </Show>
             </div>
             <p>{item.description}</p>
@@ -120,24 +124,21 @@ export function ProjectSkills(props: { projectId: number; compact?: boolean; act
           </div>
           <Show when={!props.compact}>
             <div class="row-wrap">
-              <select class="input project-skill-mode" aria-label={availabilityLabel} disabled={busy()} onChange={(event) => {
-                const select = event.currentTarget;
-                const mode = select.value as ProjectSkillMode;
-                select.value = item.mode;
-                void save(item, mode);
-              }}>
-                <option value="inherit" selected={item.mode === "inherit"}>Inherit ({item.default_enabled ? "enabled" : "disabled"})</option>
-                <option value="enabled" selected={item.mode === "enabled"} disabled={invalid}>Enable in project</option>
-                <option value="disabled" selected={item.mode === "disabled"}>Disable in project</option>
-              </select>
-              <button class="btn" type="button" onClick={() => setSelected(item)}>View skill</button>
+              <SelectControl class="project-skill-mode" ariaLabel={availabilityLabel} disabled={busy()} value={item.mode}
+                onChange={(mode) => void save(item, mode as ProjectSkillMode)}
+                options={[
+                  { value: "inherit", label: `Inherit (${item.default_enabled ? "enabled" : "disabled"})` },
+                  { value: "enabled", label: "Enable in project", disabled: invalid },
+                  { value: "disabled", label: "Disable in project" },
+                ]} />
+              <Button type="button" onClick={() => setSelected(item)}>View skill</Button>
             </div>
           </Show>
           <Show when={props.compact && item.mode !== "inherit"}>
             <div class="row-wrap">
-              <button class="btn" type="button" disabled={busy()}
+              <Button type="button" disabled={busy()}
                 title={`Default availability is ${item.default_enabled ? "enabled" : "disabled"}`}
-                onClick={() => void save(item, "inherit")}>Use default</button>
+                onClick={() => void save(item, "inherit")}>Use default</Button>
             </div>
           </Show>
         </article>;
@@ -205,10 +206,10 @@ function SkillPackageViewer(props: { workspace?: WorkspaceRef | null; item: Skil
   return <Dialog open title={props.item.name} subtitle="Read-only skill package" size="xl" onClose={props.onClose}>
     <div class="project-skills">
       <Show when={loading()}><p role="status">Loading skill...</p></Show>
-      <Show when={error()}><div class="project-error" role="alert">{error()} <button class="btn" onClick={() => void loadDetail()}>Retry document</button></div></Show>
+      <Show when={error()}><div class="project-error" role="alert">{error()} <Button type="submit" onClick={() => void loadDetail()}>Retry document</Button></div></Show>
       <Show when={detail()}>{(current) => <section aria-label="Skill instructions">
         <div class="project-resource-toolbar"><h3>SKILL.md</h3><div class="row-wrap">
-          <button class="btn" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? "Preview skill" : "Skill source"}</button>
+          <Button type="submit" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? "Preview skill" : "Skill source"}</Button>
           <a class="btn" href={downloadUrl("SKILL.md")} download="SKILL.md">Download SKILL.md</a>
         </div></div>
         <Show when={source() || !current().valid} fallback={<Markdown text={current().body} class="message-markdown" />}>
@@ -217,18 +218,18 @@ function SkillPackageViewer(props: { workspace?: WorkspaceRef | null; item: Skil
       </section>}</Show>
       <section aria-label="Skill resources" class="project-skills">
         <div class="project-resource-toolbar"><h3>Resources</h3>
-          <Show when={directory()}><button class="btn" disabled={treeLoading()} onClick={() => void browse(directory().split("/").slice(0, -1).join("/"))}>Parent directory</button></Show>
+          <Show when={directory()}><Button type="submit" disabled={treeLoading()} onClick={() => void browse(directory().split("/").slice(0, -1).join("/"))}>Parent directory</Button></Show>
         </div>
         <p class="project-resource-path mono">/{directory()}</p>
         <Show when={treeLoading()}><p role="status">Loading resources...</p></Show>
-        <Show when={treeError()}><div class="project-error" role="alert">{treeError()} <button class="btn" onClick={() => void browse(directory())}>Retry resources</button></div></Show>
+        <Show when={treeError()}><div class="project-error" role="alert">{treeError()} <Button type="submit" onClick={() => void browse(directory())}>Retry resources</Button></div></Show>
         <div class="project-resource-files">
-          <For each={entries()}>{(entry) => <button class="btn" onClick={() => entry.kind === "directory" ? void browse(entry.path) : void openFile(entry.path)}>{entry.kind === "directory" ? "Folder: " : ""}{entry.name}</button>}</For>
+          <For each={entries()}>{(entry) => <Button type="submit" onClick={() => entry.kind === "directory" ? void browse(entry.path) : void openFile(entry.path)}>{entry.kind === "directory" ? "Folder: " : ""}{entry.name}</Button>}</For>
           <Show when={!treeLoading() && !treeError() && !entries().length}><p class="empty compact">This directory is empty.</p></Show>
         </div>
-        <Show when={nextOffset() !== null}><button class="btn" disabled={treeLoading()} onClick={() => void browse(directory(), nextOffset()!)}>Load more resources</button></Show>
+        <Show when={nextOffset() !== null}><Button type="submit" disabled={treeLoading()} onClick={() => void browse(directory(), nextOffset()!)}>Load more resources</Button></Show>
         <Show when={fileLoading()}><p role="status">Loading file...</p></Show>
-        <Show when={fileError()}><div class="project-error" role="alert">{fileError()} <button class="btn" onClick={() => void openFile(filePath())}>Retry file</button></div></Show>
+        <Show when={fileError()}><div class="project-error" role="alert">{fileError()} <Button type="submit" onClick={() => void openFile(filePath())}>Retry file</Button></div></Show>
         <Show when={file()}>{(current) => <section class="project-resource-file" aria-label="Resource preview">
           <div class="project-resource-toolbar"><h4 class="project-resource-path">{current().path}</h4><a class="btn" href={downloadUrl(current().path)} download={current().path.split("/").pop()}>Download file</a></div>
           <p class="hint">{current().mime_type} · {current().size} bytes</p>

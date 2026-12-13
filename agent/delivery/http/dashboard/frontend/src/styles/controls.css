@@ -550,8 +550,13 @@
   padding: 0;
 }
 
-:is(.btn, .copy-button, .form-button, .badge)[data-icon-size] > svg,
-.form-button[data-icon-size] .form-button-content > svg,
+@media (max-width: 768px) {
+  .btn:where([data-full-width-on-mobile=true]:not([data-icon-only=true])) {
+    width: 100%;
+  }
+}
+
+:is(.btn, .badge)[data-icon-size] > svg,
 .dialog[data-icon-size] .dialog-header-icon > svg,
 :is(.select-control, .select-control-menu)[data-icon-size] .select-control-icon > svg {
   width: var(--control-icon-size);
@@ -1138,6 +1143,18 @@
   color: var(--info);
 }
 
+.badge:where([data-variant=muted]) {
+  background: transparent;
+  color: var(--muted);
+}
+
+.select-control-group-label {
+  padding: 6px 8px 3px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -1389,6 +1406,15 @@
 .confirm-dialog-message {
   margin: 0;
   color: var(--fg);
+}
+
+.confirm-dialog-typed {
+  display: grid;
+  gap: 8px;
+}
+
+.confirm-dialog-typed code {
+  overflow-wrap: anywhere;
 }
 
 .confirm-dialog-warning {
@@ -1990,3 +2016,71 @@
   }
 }
 
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 16px;
+  text-align: center;
+}
+
+.empty-state:where([data-variant=default]) .empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 2px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.empty-state:where([data-variant=default]) .empty-state-message {
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+.empty-state:where([data-variant=default]) .empty-state-hint {
+  max-width: 320px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.empty-state:where([data-variant=default]) .empty-state-action {
+  margin-top: 8px;
+}
+
+.empty-state:where([data-variant=panel]) {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-state:where([data-variant=panel]) .empty-state-icon {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-state:where([data-variant=panel]) .empty-state-message {
+  font-weight: 650;
+  color: var(--fg);
+  font-size: 0.875rem;
+}
+
+.empty-state:where([data-variant=panel]) .empty-state-hint {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.empty-state-actions {
+  margin-top: 4px;
+}

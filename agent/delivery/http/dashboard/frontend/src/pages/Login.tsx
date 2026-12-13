@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { Bot, LogIn } from "lucide-solid";
 
 import { readError } from "@/lib/api";
+import { Button } from "@/components/Button";
 
 export function LoginPage() {
   const query = new URLSearchParams(window.location.search);
@@ -69,10 +70,10 @@ export function LoginPage() {
               />
             </div>
             {error() ? <div class="badge" data-variant="danger">{error()}</div> : null}
-            <button class="btn" data-variant="primary" type="submit" disabled={loading()}>
+            <Button variant="primary" type="submit" disabled={loading()}>
               <LogIn size={14} />
               {loading() ? "Signing in..." : "Sign In"}
-            </button>
+            </Button>
           </form>
         </div>
       </section>

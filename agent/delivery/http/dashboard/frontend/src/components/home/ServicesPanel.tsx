@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 import { Loader2, Play, Square } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -51,27 +52,25 @@ export function ServicesPanel(props: {
           </div>
         </div>
         <div class="row-wrap panel-header-actions">
-          <button
-            class="btn"
-            data-size="sm"
+          <Button
+            size="sm"
             type="button"
             disabled={allActionPending() || props.services.length === 0}
             onClick={() => void handleAllAction("start-all")}
           >
             <Play size={12} />
             Start all
-          </button>
-          <button
-            class="btn"
-            data-variant="warning"
-            data-size="sm"
+          </Button>
+          <Button
+            variant="warning"
+            size="sm"
             type="button"
             disabled={allActionPending() || runningCount() === 0}
             onClick={() => setConfirmStopAll(true)}
           >
             <Square size={12} />
             Stop all
-          </button>
+          </Button>
         </div>
       </div>
       <div class="panel-body">
@@ -95,9 +94,8 @@ export function ServicesPanel(props: {
                   <Show
                     when={service.status === "running"}
                     fallback={
-                      <button
-                        class="btn"
-                        data-size="sm"
+                      <Button
+                        size="sm"
                         type="button"
                         disabled={pendingKey() !== ""}
                         onClick={() => void handleAction(service, "start")}
@@ -109,13 +107,12 @@ export function ServicesPanel(props: {
                           <Loader2 size={12} class="spin-icon" />
                         </Show>
                         Start
-                      </button>
+                      </Button>
                     }
                   >
-                    <button
-                      class="btn"
-                      data-variant="warning"
-                      data-size="sm"
+                    <Button
+                      variant="warning"
+                      size="sm"
                       type="button"
                       disabled={pendingKey() !== ""}
                       onClick={() => void handleAction(service, "stop")}
@@ -127,7 +124,7 @@ export function ServicesPanel(props: {
                         <Loader2 size={12} class="spin-icon" />
                       </Show>
                       Stop
-                    </button>
+                    </Button>
                   </Show>
                 </li>
               )}

@@ -3,7 +3,8 @@ import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-
 
 import { computerApi, computerViewerUrl, type ComputerState } from "@/lib/computers";
 import { errorText } from "@/lib/instabox";
-import "@/styles/workspace-desktop.css";
+import "@/styles/routes/workspace-desktop.css";
+import { Button } from "@/components/Button";
 
 type ConnectionState = "idle" | "starting" | "connecting" | "connected" | "closed";
 type RfbInstance = import("@novnc/novnc").default;
@@ -227,22 +228,22 @@ export function WorkspaceDesktop(props: { backend: string; locator: string; acti
             <Show
               when={controlling()}
               fallback={
-                <button class="btn" data-size="sm" type="button" disabled={working() || Boolean(otherController())} onClick={() => void takeControl()}
+                <Button size="sm" type="button" disabled={working() || Boolean(otherController())} onClick={() => void takeControl()}
                   title="Pause the agent's desktop tools and control the desktop yourself">
                   <Hand size={13} /> Take control
-                </button>
+                </Button>
               }
             >
-              <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={working()} onClick={() => void releaseControl()}>
+              <Button variant="primary" size="sm" type="button" disabled={working()} onClick={() => void releaseControl()}>
                 <MousePointer2 size={13} /> Hand back
-              </button>
+              </Button>
             </Show>
           </Show>
           <Show when={connection() === "closed" || connection() === "idle"}>
-            <button class="btn" data-size="sm" type="button" onClick={() => void connect()}>
+            <Button size="sm" type="button" onClick={() => void connect()}>
               <Show when={connection() === "idle"} fallback={<RefreshCw size={13} />}><Power size={13} /></Show>
               {connection() === "idle" ? "Open desktop" : "Reconnect"}
-            </button>
+            </Button>
           </Show>
         </div>
       </div>

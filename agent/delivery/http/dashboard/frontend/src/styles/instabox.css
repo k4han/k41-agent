@@ -7,7 +7,7 @@
 .instabox-panel { display: grid; gap: 12px; min-width: 0; }
 .instabox-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .instabox-form label { display: grid; gap: 4px; color: var(--fg-muted); font-size: 12px; }
-.instabox-form input, .instabox-form select, .instabox-confirm input { min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); font: inherit; font-size: 13px; }
+.instabox-form input, .instabox-form select { min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); font: inherit; font-size: 13px; }
 .instabox-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .instabox-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .instabox-table th, .instabox-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
@@ -15,8 +15,6 @@
 .instabox-table tr:last-child td { border-bottom: 0; }
 .instabox-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .instabox-hint { margin: 0; color: var(--fg-muted); font-size: 12px; }
-.instabox-confirm { display: grid; gap: 8px; }
-.instabox-confirm code { overflow-wrap: anywhere; }
 .instabox-desktop-page { display: flex; height: min(70vh, 720px); min-height: 320px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
 .instabox-op-status { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); font-size: 11px; }
 .instabox-op-status[data-status="succeeded"] { color: var(--success); }

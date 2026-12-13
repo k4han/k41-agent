@@ -1,3 +1,4 @@
+import { useVisibleInterval } from "@/lib/useVisibleInterval";
 import { createSignal, onCleanup, onMount } from "solid-js";
 
 import { apiFetch } from "./api";
@@ -186,26 +187,10 @@ export function useLogViewer(viewport: () => HTMLDivElement | undefined) {
       .then(payload => { if (!disposed) setSources(payload.sources); })
       .catch(() => { /* Content requests report actionable file errors. */ });
     void load("latest");
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const poll = () => {
-      if (document.visibilityState !== "hidden" && !error()) {
-        void load(chunks().length || boundary ? "after" : "latest", true);
-      }
-    };
-    const updatePolling = () => {
-      if (timer !== undefined) clearInterval(timer);
-      timer = undefined;
-      if (document.visibilityState === "hidden") return;
-      poll();
-      timer = setInterval(poll, LOG_POLL_MS);
-    };
-    updatePolling();
-    document.addEventListener("visibilitychange", updatePolling);
-    onCleanup(() => {
-      if (timer !== undefined) clearInterval(timer);
-      document.removeEventListener("visibilitychange", updatePolling);
-    });
   });
+  useVisibleInterval(() => {
+    if (!error()) void load(chunks().length || boundary ? "after" : "latest", true);
+  }, LOG_POLL_MS);
 
   onCleanup(() => {
     disposed = true;

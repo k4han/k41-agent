@@ -1,6 +1,8 @@
+import { SelectControl } from "@/components/SelectControl";
 import { ChevronDown, ClipboardList, FileDiff, Undo2 } from "lucide-solid";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { ToolCallDiff } from "@/components/ToolCallDiff";
 import { apiFetch } from "@/lib/api";
@@ -91,15 +93,15 @@ export function WorkspaceRunEvidence(props: { evidence: Evidence; threadId: stri
             </div>
           </div>
           <div class="workspace-run-actions">
-            <button type="button" class="btn" data-variant="ghost" data-size="sm" disabled title="Undo is unavailable for workspace results">
+            <Button type="button"  variant="ghost" size="sm" disabled title="Undo is unavailable for workspace results">
               Undo <Undo2 size={14} aria-hidden="true" />
-            </button>
-            <button type="button" class="btn" data-size="sm" onClick={(event) => {
+            </Button>
+            <Button type="button"  size="sm" onClick={(event) => {
               pauseTranscriptFollowing(event.currentTarget);
               setSelectedPath(files()[0].path);
             }}>
               View changes
-            </button>
+            </Button>
           </div>
         </div>
         <ul id={fileListId} class="workspace-run-files" aria-label="Changed files">
@@ -161,9 +163,8 @@ export function WorkspaceRunEvidence(props: { evidence: Evidence; threadId: stri
           {(file) => (
             <div class="workspace-run-review">
               <label for={fileSelectId}>Changed file</label>
-              <select id={fileSelectId} class="input" value={file().path} onChange={(event) => setSelectedPath(event.currentTarget.value)}>
-                <For each={files()}>{(option) => <option value={option.path}>{option.path}</option>}</For>
-              </select>
+              <SelectControl id={fileSelectId} ariaLabel="Changed file" value={file().path} onChange={setSelectedPath}
+                options={files().map((option) => ({ value: option.path, label: option.path }))} />
               <For each={file().edits}>
                 {(edit) => <WorkspaceEditDiff edit={edit} path={file().path} threadId={props.threadId} />}
               </For>

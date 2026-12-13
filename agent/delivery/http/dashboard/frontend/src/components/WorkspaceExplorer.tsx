@@ -1,3 +1,9 @@
+import { STORAGE_KEYS } from "@/lib/storage";
+import { createRefreshDebounce } from "@/lib/useRefreshable";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
+import { useListboxNav } from "@/lib/useListbox";
+import { useDocumentVisibility } from "@/lib/useVisiblePolling";
 import "@/styles/routes/workspace.css";
 
 import {
@@ -33,6 +39,7 @@ import { batch, createEffect, createMemo, createResource, createSelector, create
 import { createStore, reconcile } from "solid-js/store";
 import { Portal } from "solid-js/web";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { WorkspaceFilePreview } from "@/components/WorkspaceFilePreview";
 import { WorkspaceGitControls } from "@/components/WorkspaceGitControls";
@@ -46,7 +53,7 @@ import { useBrowserSession, type BrowserSession } from "@/lib/useBrowserSession"
 import { useComputerSession } from "@/lib/useComputerSession";
 import { useWorkspaceTerminals } from "@/lib/terminals";
 import type { WorkspaceGit } from "@/lib/useWorkspaceGit";
-import { matchesWorkspaceEvent, singleFlight, visibleWorkspaceDirectories, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, WORKSPACE_REFRESH_DELAY_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
+import { matchesWorkspaceEvent, singleFlight, visibleWorkspaceDirectories, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { createDarkMode } from "@/lib/theme";
 import { localWorkspaceRef } from "@/lib/workspace";
@@ -343,8 +350,6 @@ export function WorkspaceExplorer(props: {
   const fileCollapsed = () => fileView() === "collapsed";
   const toggleFileExpanded = () => setFileView(fileExpanded() ? "split" : "expanded");
   const showCollapsedFile = () => { if (fileCollapsed()) setFileView("split"); };
-  const WORKSPACE_SIDEBAR_WIDTH_KEY = "k41-workspace-sidebar-width";
-  const WORKSPACE_TREE_HEIGHT_KEY = "k41-workspace-tree-height";
   const [sidebarWidth, setSidebarWidth] = createSignal(220);
   const [treeHeight, setTreeHeight] = createSignal(220);
   const [innerResizing, setInnerResizing] = createSignal(false);
@@ -403,9 +408,9 @@ export function WorkspaceExplorer(props: {
       document.body.classList.remove("workspace-row-resizing", "workspace-col-resizing");
 
       if (compactMode) {
-        window.localStorage.setItem(WORKSPACE_TREE_HEIGHT_KEY, String(treeHeight()));
+        window.localStorage.setItem(STORAGE_KEYS.WORKSPACE_TREE_HEIGHT, String(treeHeight()));
       } else {
-        window.localStorage.setItem(WORKSPACE_SIDEBAR_WIDTH_KEY, String(sidebarWidth()));
+        window.localStorage.setItem(STORAGE_KEYS.WORKSPACE_SIDEBAR_WIDTH, String(sidebarWidth()));
       }
     };
 
@@ -415,11 +420,11 @@ export function WorkspaceExplorer(props: {
   };
 
   onMount(() => {
-    const savedSidebarWidth = Number(window.localStorage.getItem(WORKSPACE_SIDEBAR_WIDTH_KEY));
+    const savedSidebarWidth = Number(window.localStorage.getItem(STORAGE_KEYS.WORKSPACE_SIDEBAR_WIDTH));
     if (Number.isFinite(savedSidebarWidth) && savedSidebarWidth >= 160 && savedSidebarWidth <= 800) {
       setSidebarWidth(savedSidebarWidth);
     }
-    const savedTreeHeight = Number(window.localStorage.getItem(WORKSPACE_TREE_HEIGHT_KEY));
+    const savedTreeHeight = Number(window.localStorage.getItem(STORAGE_KEYS.WORKSPACE_TREE_HEIGHT));
     if (Number.isFinite(savedTreeHeight) && savedTreeHeight >= 80 && savedTreeHeight <= 1000) {
       setTreeHeight(savedTreeHeight);
     }
@@ -475,7 +480,7 @@ export function WorkspaceExplorer(props: {
   const [plusMenuOpen, setPlusMenuOpen] = createSignal(false);
   let plusBtnRef: HTMLButtonElement | undefined;
   let plusMenuRef: HTMLDivElement | undefined;
-  const [plusMenuPos, setPlusMenuPos] = createSignal({ top: 0, left: 0 });
+  let treeActionButton: HTMLButtonElement | undefined;
   const [filePayloads, setFilePayloads] = createStore<Partial<Record<string, WorkspaceFilePayload>>>({});
   const [fileLoadingByPath, setFileLoadingByPath] = createStore<Record<string, boolean>>({});
   const [fileErrorByPath, setFileErrorByPath] = createStore<Record<string, string>>({});
@@ -514,15 +519,12 @@ export function WorkspaceExplorer(props: {
   let changesRequestId = 0;
   let diffRequestId = 0;
   let disposed = false;
-  let refreshTimer: number | undefined;
   let pollTimer: number | undefined;
   let refreshRunning = false;
   let refreshPending = false;
   type RefreshReason = "activate" | "poll" | "event" | "manual";
   let queuedReason: RefreshReason = "activate";
-  const [documentVisible, setDocumentVisible] = createSignal(
-    typeof document !== "undefined" && document.visibilityState !== "hidden",
-  );
+  const documentVisible = useDocumentVisibility();
   const canAutoRefresh = () => props.visible !== false && documentVisible();
   const pollInterval = () => props.running ? WORKSPACE_RUNNING_POLL_MS : WORKSPACE_IDLE_POLL_MS;
   const treeVisible = () => openTabs().includes("files") && lastPrimaryTab() === "files"
@@ -825,8 +827,7 @@ export function WorkspaceExplorer(props: {
     workspaceVersion += 1;
     diffVersion = -1;
     lastRefreshAt = 0;
-    window.clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    deferredRefresh.clear();
     refreshRunning = false;
     refreshPending = false;
     batch(() => {
@@ -883,15 +884,13 @@ export function WorkspaceExplorer(props: {
       refreshPending = true;
       return;
     }
-    // Keep a bounded delay even when tool results arrive continuously.
-    if (refreshTimer !== undefined) return;
-    refreshTimer = window.setTimeout(() => {
-      refreshTimer = undefined;
-      const nextReason = queuedReason;
-      queuedReason = "activate";
-      void softRefresh(nextReason);
-    }, WORKSPACE_REFRESH_DELAY_MS);
+    deferredRefresh.schedule();
   };
+  const deferredRefresh = createRefreshDebounce(() => {
+    const reason = queuedReason;
+    queuedReason = "activate";
+    void softRefresh(reason);
+  });
 
   const softRefresh = async (reason: RefreshReason = "event") => {
     if (!canQuery() || disposed || !canAutoRefresh()) return;
@@ -900,8 +899,7 @@ export function WorkspaceExplorer(props: {
       if (reason !== "activate" || queuedReason === "activate") queuedReason = reason;
       return;
     }
-    window.clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    deferredRefresh.clear();
     window.clearTimeout(pollTimer);
     pollTimer = undefined;
     refreshRunning = true;
@@ -1161,7 +1159,10 @@ export function WorkspaceExplorer(props: {
   const toggleActionMenu = (path: string, event: MouseEvent) => {
     event.stopPropagation();
     event.preventDefault();
-    setActionMenuPath(actionMenuPath() === path ? null : path);
+    treeActionButton = event.currentTarget as HTMLButtonElement;
+    const next = actionMenuPath() === path ? null : path;
+    setActionMenuPath(next);
+    if (next !== null && event.detail === 0) queueMicrotask(() => treeMenuNav.focusEdge());
   };
 
   const closeActionMenu = () => setActionMenuPath(null);
@@ -1309,51 +1310,25 @@ export function WorkspaceExplorer(props: {
     }
   };
 
-  const updatePlusMenuPosition = () => {
-    if (!plusBtnRef) return;
-    const rect = plusBtnRef.getBoundingClientRect();
-    const menuWidth = 195;
-    let left = rect.left;
-    if (left + menuWidth > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - menuWidth - 8);
-    }
-    const spaceBelow = window.innerHeight - rect.bottom;
-    let top = rect.bottom + 4;
-    if (spaceBelow < 150 && rect.top > spaceBelow) {
-      top = Math.max(8, rect.top - 140);
-    }
-    setPlusMenuPos({ top, left });
-  };
-
-  createEffect(() => {
-    if (!plusMenuOpen()) return;
-    updatePlusMenuPosition();
-    const handler = () => updatePlusMenuPosition();
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
+  const { style: plusMenuStyle } = useFloatingMenu({
+    open: plusMenuOpen, anchor: () => plusBtnRef,
+    position: () => ({ minWidth: 195, defaultMaxHeight: 320 }),
   });
-
-  const handleDocumentClick = (event: MouseEvent) => {
-    const target = event.target as HTMLElement | null;
-    if (actionMenuPath() && !target?.closest(".workspace-tree-actions")) {
+  const treeActions = () => treeActionButton?.closest<HTMLElement>(".workspace-tree-actions") ?? undefined;
+  const treeMenuNav = useListboxNav(treeActions, '[role="menuitem"]:not(:disabled)');
+  const plusMenuNav = useListboxNav(() => plusMenuRef, '[role="menuitem"]:not(:disabled)');
+  useDismiss({
+    open: () => actionMenuPath() !== null, refs: [treeActions], onDismiss: (reason) => {
       closeActionMenu();
-    }
-    if (plusMenuOpen()) {
-      if (plusBtnRef?.contains(target as Node) || plusMenuRef?.contains(target as Node)) {
-        return;
-      }
+      if (reason === "escape") treeActionButton?.focus({ preventScroll: true });
+    },
+  });
+  useDismiss({
+    open: plusMenuOpen, refs: [() => plusBtnRef, () => plusMenuRef], onDismiss: (reason) => {
       setPlusMenuOpen(false);
-    }
-  };
-
-  if (typeof document !== "undefined") {
-    document.addEventListener("click", handleDocumentClick);
-    onCleanup(() => document.removeEventListener("click", handleDocumentClick));
-  }
+      if (reason === "escape") plusBtnRef?.focus({ preventScroll: true });
+    },
+  });
 
   // Tool completion is the primary signal; polling covers external writes.
   if (typeof window !== "undefined") {
@@ -1368,17 +1343,14 @@ export function WorkspaceExplorer(props: {
     window.addEventListener(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, handleWorkspaceRefreshEvent);
     window.addEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_CHANGED, handleWorkspaceRefreshEvent);
     window.addEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_FILES_CHANGED, handleWorkspaceRefreshEvent);
-    const handleVisibilityChange = () => setDocumentVisible(document.visibilityState !== "hidden");
     const handleFocus = () => {
       if (Date.now() - lastRefreshAt >= pollInterval()) scheduleRefresh("activate");
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleFocus);
     onCleanup(() => {
       window.removeEventListener(CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, handleWorkspaceRefreshEvent);
       window.removeEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_CHANGED, handleWorkspaceRefreshEvent);
       window.removeEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_FILES_CHANGED, handleWorkspaceRefreshEvent);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
     });
   }
@@ -1387,8 +1359,7 @@ export function WorkspaceExplorer(props: {
     if (visible) {
       scheduleRefresh();
     } else {
-      window.clearTimeout(refreshTimer);
-      refreshTimer = undefined;
+      deferredRefresh.clear();
       window.clearTimeout(pollTimer);
       pollTimer = undefined;
     }
@@ -1461,7 +1432,6 @@ export function WorkspaceExplorer(props: {
     disposed = true;
     generation += 1;
     requestController.abort();
-    window.clearTimeout(refreshTimer);
     window.clearTimeout(pollTimer);
   });
 
@@ -1518,7 +1488,7 @@ export function WorkspaceExplorer(props: {
               <MoreHorizontal size={14} />
             </button>
             <Show when={isMenuOpen()}>
-              <div class="workspace-tree-menu" role="menu">
+              <div class="workspace-tree-menu" role="menu" onKeyDown={treeMenuNav.onKeyDown}>
                 <Show when={isDirectory()}>
                   <button
                     class="workspace-tree-menu-item"
@@ -1676,12 +1646,8 @@ export function WorkspaceExplorer(props: {
               aria-expanded={plusMenuOpen()}
               onClick={(event) => {
                 event.stopPropagation();
-                if (!plusMenuOpen()) {
-                  updatePlusMenuPosition();
-                  setPlusMenuOpen(true);
-                } else {
-                  setPlusMenuOpen(false);
-                }
+                setPlusMenuOpen(!plusMenuOpen());
+                if (plusMenuOpen() && event.detail === 0) queueMicrotask(() => plusMenuNav.focusEdge());
               }}
             >
               <Plus size={15} />
@@ -1692,11 +1658,8 @@ export function WorkspaceExplorer(props: {
                 <div
                   ref={plusMenuRef}
                   class="workspace-plus-menu"
-                  style={{
-                    position: "fixed",
-                    top: `${plusMenuPos().top}px`,
-                    left: `${plusMenuPos().left}px`,
-                  }}
+                  style={plusMenuStyle()}
+                  onKeyDown={plusMenuNav.onKeyDown}
                   role="menu"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -1942,19 +1905,17 @@ export function WorkspaceExplorer(props: {
               Open a workspace tab to get started.
             </div>
             <div class="workspace-empty-actions">
-              <button
-                class="btn"
-                data-variant="primary"
-                data-size="sm"
+              <Button
+                variant="primary"
+                size="sm"
                 type="button"
                 onClick={() => openTab("files")}
               >
                 <Folder size={14} />
                 <span>Files Explorer</span>
-              </button>
-              <button
-                class="btn"
-                data-size="sm"
+              </Button>
+              <Button
+                size="sm"
                 type="button"
                 onClick={() => openTab("git")}
               >
@@ -1963,9 +1924,9 @@ export function WorkspaceExplorer(props: {
                 <Show when={changes().length > 0}>
                   <span class="workspace-tab-count">{changes().length}</span>
                 </Show>
-              </button>
+              </Button>
               <Show when={props.onBrowserResume}>
-                <button class="btn" data-size="sm" type="button" onClick={openBrowser}><Globe size={14} /><span>Browser</span></button>
+                <Button size="sm" type="button" onClick={openBrowser}><Globe size={14} /><span>Browser</span></Button>
               </Show>
             </div>
           </div>
@@ -2031,8 +1992,8 @@ export function WorkspaceExplorer(props: {
                         onChange={event => setSelectedChanges(event.currentTarget.checked ? new Set(changePaths()) : new Set<string>())} />
                       Select all
                     </label>
-                    <button type="button" class="btn" data-size="sm" disabled={props.git?.disabled() || !selectionReady() || !selectedPaths().length || tooManyPaths()}
-                      onClick={() => void stageSelected()}>{selectionLabel()}</button>
+                    <Button type="button"  size="sm" disabled={props.git?.disabled() || !selectionReady() || !selectedPaths().length || tooManyPaths()}
+                      onClick={() => void stageSelected()}>{selectionLabel()}</Button>
                   </div>
                   <Show when={tooManyPaths()}>
                     <p class="hint workspace-git-note">Select up to {MAX_SELECTED_GIT_PATHS} files at once or choose Select all.</p>
@@ -2241,25 +2202,23 @@ export function WorkspaceExplorer(props: {
                     <div class="empty compact">
                       <span>No files in workspace.</span>
                       <div class="workspace-empty-tree-actions">
-                        <button
-                          class="btn"
-                          data-variant="primary"
-                          data-size="sm"
+                        <Button
+                          variant="primary"
+                          size="sm"
                           type="button"
                           onClick={(event) => requestCreate("file", "", event)}
                         >
                           <FilePlus size={14} />
                           <span>New file</span>
-                        </button>
-                        <button
-                          class="btn"
-                          data-size="sm"
+                        </Button>
+                        <Button
+                          size="sm"
                           type="button"
                           onClick={(event) => requestCreate("directory", "", event)}
                         >
                           <FolderPlus size={14} />
                           <span>New folder</span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </Show>
@@ -2363,23 +2322,21 @@ export function WorkspaceExplorer(props: {
         }}
         footer={
           <div class="row-wrap">
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={cancelRename}
               disabled={renaming()}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="primary"
+            </Button>
+            <Button
+              variant="primary"
               type="button"
               onClick={() => void confirmRename()}
-              disabled={renaming() || !renameDraft().trim()}
+              disabled={!renameDraft().trim()} loading={renaming()} loadingText={"Renaming..."}
             >
-              {renaming() ? "Renaming..." : "Rename"}
-            </button>
+              Rename
+            </Button>
           </div>
         }
       >
@@ -2418,24 +2375,22 @@ export function WorkspaceExplorer(props: {
         }}
         footer={
           <div class="row-wrap">
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={cancelDelete}
               disabled={deleting()}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="danger"
+            </Button>
+            <Button
+              variant="danger"
               type="button"
               onClick={() => void confirmDelete()}
               disabled={deleting()}
             >
               <Trash2 size={15} />
               {deleting() ? "Deleting..." : "Delete"}
-            </button>
+            </Button>
           </div>
         }
       >
@@ -2462,17 +2417,15 @@ export function WorkspaceExplorer(props: {
         }}
         footer={
           <div class="row-wrap">
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={cancelCreate}
               disabled={creating()}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="primary"
+            </Button>
+            <Button
+              variant="primary"
               type="button"
               onClick={() => void confirmCreate()}
               disabled={creating() || !createName().trim()}
@@ -2482,7 +2435,7 @@ export function WorkspaceExplorer(props: {
                 : createTarget()?.kind === "directory"
                 ? "Create folder"
                 : "Create file"}
-            </button>
+            </Button>
           </div>
         }
       >

@@ -1,3 +1,5 @@
+import { STORAGE_KEYS } from "./storage";
+
 // Shared rules for agent cards that run an external agent over ACP.
 
 export const ACP_GRAPH_TYPE = "acp_agent";
@@ -66,11 +68,10 @@ export function resolveAcpOptionValues(
   return values;
 }
 
-const ACP_OPTIONS_STORAGE_KEY = "k41.dashboard.acpOptions";
 
 function readAcpOptionStore(): Record<string, AcpOptionValues> {
   try {
-    const value = JSON.parse(window.localStorage.getItem(ACP_OPTIONS_STORAGE_KEY) || "null");
+    const value = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.ACP_OPTIONS) || "null");
     return value && typeof value === "object" && !Array.isArray(value) ? value : {};
   } catch {
     return {};
@@ -89,7 +90,7 @@ export function readAcpOptionChoices(scope: string, legacyCardName?: string): Ac
 
 export function writeAcpOptionChoices(cardName: string, choices: AcpOptionValues): void {
   try {
-    window.localStorage.setItem(ACP_OPTIONS_STORAGE_KEY, JSON.stringify({ ...readAcpOptionStore(), [cardName]: choices }));
+    window.localStorage.setItem(STORAGE_KEYS.ACP_OPTIONS, JSON.stringify({ ...readAcpOptionStore(), [cardName]: choices }));
   } catch {
     // Chat remains usable when browser storage is unavailable.
   }

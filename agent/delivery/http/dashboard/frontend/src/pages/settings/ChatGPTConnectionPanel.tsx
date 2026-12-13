@@ -1,6 +1,9 @@
+import { SelectControl } from "@/components/SelectControl";
+import { STORAGE_KEYS } from "@/lib/storage";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
 import { apiFetch, postJson, putJson } from "@/lib/api";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { Dialog } from "@/components/Dialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
@@ -29,7 +32,7 @@ export function ChatGPTConnectionPanel(props: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   const endpoint = () => `/dashboard-api/providers/${encodeURIComponent(props.name)}/chatgpt`;
-  const noticeKey = () => `k41.chatgpt-plan-notice.${props.name}`;
+  const noticeKey = () => STORAGE_KEYS.chatGptPlanNotice(props.name);
   const dismissWelcome = () => {
     setWelcome(false);
     try { localStorage.setItem(noticeKey(), "seen"); } catch { /* The notice still works when storage is unavailable. */ }
@@ -194,14 +197,14 @@ export function ChatGPTConnectionPanel(props: {
       <Show when={session().email}><span>{session().email}</span></Show>
       <p role="status">{session().sharing ? "Using ChatGPT plan" : session().connected ? "Connected. ChatGPT plan usage is not enabled; enable access in ChatGPT Settings and sign in again." : "ChatGPT is not connected."}</p>
       <Dialog open={welcome()} title="You're using your ChatGPT plan" size="sm" onClose={dismissWelcome}
-        footer={<button class="btn" data-variant="primary" type="button" onClick={dismissWelcome}>Got it</button>}>
+        footer={<Button variant="primary" type="button" onClick={dismissWelcome}>Got it</Button>}>
         <p>Eligible requests in k41 use your plan allowance. Manage usage and limits in ChatGPT Settings.</p>
       </Dialog>
       <div class="row-wrap">
-        <button class="btn" data-variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with ChatGPT"}</button>
+        <Button variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with ChatGPT"}</Button>
         <a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
-        <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={signOut}>Sign out</button></Show>
-        <Show when={session().sharing}><button class="btn" type="button" disabled={busy()} onClick={refreshModels}>Refresh ChatGPT models</button></Show>
+        <Show when={session().connected}><Button type="button" disabled={busy()} onClick={signOut}>Sign out</Button></Show>
+        <Show when={session().sharing}><Button type="button" disabled={busy()} onClick={refreshModels}>Refresh ChatGPT models</Button></Show>
       </div>
       <Show when={authorizationUrl()}><a href={authorizationUrl()} target="_blank" rel="noopener noreferrer">Open ChatGPT sign-in</a></Show>
       <Show when={attemptId()}>
@@ -213,8 +216,8 @@ export function ChatGPTConnectionPanel(props: {
               onInput={(event) => setCallbackUrl(event.currentTarget.value)} />
           </label>
           <div class="row-wrap">
-            <button class="btn" data-variant="primary" type="button" disabled={completing() || !callbackUrl().trim()} onClick={completeRemoteSignIn}>{completing() ? "Please wait..." : "Complete sign-in"}</button>
-            <button class="btn" type="button" disabled={completing()} onClick={cancelSignIn}>Cancel sign-in</button>
+            <Button variant="primary" type="button" disabled={completing() || !callbackUrl().trim()} onClick={completeRemoteSignIn}>{completing() ? "Please wait..." : "Complete sign-in"}</Button>
+            <Button type="button" disabled={completing()} onClick={cancelSignIn}>Cancel sign-in</Button>
           </div>
         </section>
       </Show>
@@ -230,9 +233,9 @@ export function ChatGPTConnectionPanel(props: {
       </details>
       <Show when={session().sharing && models().length}>
         <label class="stack">ChatGPT model
-          <select class="input" value={props.defaultModel} disabled={busy()} onChange={(event) => void selectModel(event.currentTarget.value)}>
-            <For each={models()}>{(model) => <option value={model}>{modelLabels()[model] || model}</option>}</For>
-          </select>
+          <SelectControl ariaLabel="ChatGPT model" value={props.defaultModel} disabled={busy()}
+            onChange={(model) => void selectModel(model)}
+            options={models().map((model) => ({ value: model, label: modelLabels()[model] || model }))} />
         </label>
       </Show>
     </section>

@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { createStore, reconcile } from "solid-js/store";
 import { Bot, Download, RefreshCw, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { ErrorPanel } from "@/components/State";
@@ -164,9 +165,9 @@ export function AcpAgentsPage() {
                 title="No ACP agents available"
                 hint="No external ACP agent CLIs are configured for this installation."
                 action={
-                  <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
+                  <Button variant="secondary" size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
                     <RefreshCw size={13} class={refreshing() ? "spin" : ""} /> Refresh
-                  </button>
+                  </Button>
                 }
               />
             }
@@ -229,9 +230,9 @@ function AcpAgentPanel(props: {
         <div class="panel-title">
           <Bot size={17} /> {props.agent.display_name}
         </div>
-        <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={disabled()} onClick={() => void props.onRefresh()}>
+        <Button variant="secondary" size="sm" type="button" disabled={disabled()} onClick={() => void props.onRefresh()}>
           <RefreshCw size={13} class={props.refreshing ? "spinner-animate" : ""} /> Refresh
-        </button>
+        </Button>
       </div>
       <div class="panel-body stack">
         <div class="settings-label-row">
@@ -256,19 +257,19 @@ function AcpAgentPanel(props: {
         <Show when={props.agent.executable_path}><p class="hint">Executable: <code>{props.agent.executable_path}</code></p></Show>
         <div class="row-wrap">
           <Show when={props.agent.actions.install}>
-            <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("install")}>
+            <Button variant="primary" size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("install")}>
               <Download size={14} /> Download and install
-            </button>
+            </Button>
           </Show>
           <Show when={props.agent.actions.update}>
-            <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("update")}>
+            <Button variant="secondary" size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("update")}>
               <Download size={14} /> Update
-            </button>
+            </Button>
           </Show>
           <Show when={props.agent.actions.uninstall}>
-            <button class="btn" data-variant="danger" data-size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("uninstall")}>
+            <Button variant="danger" size="sm" type="button" disabled={disabled()} onClick={() => props.onManage("uninstall")}>
               <Trash2 size={14} /> Uninstall
-            </button>
+            </Button>
           </Show>
         </div>
         <Show when={props.error}><p class="hint" role="alert">{props.error}</p></Show>

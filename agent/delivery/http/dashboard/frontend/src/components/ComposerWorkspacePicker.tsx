@@ -9,6 +9,8 @@ import { WorkspaceRuntimePicker } from "@/components/WorkspaceRuntimePicker";
 import { workspaceSaveLabel } from "@/components/WorkspaceStorageStatus";
 import type { ThreadRuntimePayload, WorkspaceBackendKey } from "@/types";
 import { getBackendDisplayName } from "@/lib/catalogStore";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingUpdates } from "@/lib/useFloatingMenu";
 import { isTempWorkspace, workspaceDisplayLabel, workspaceDisplayLabelFromValues } from "@/lib/workspace";
 
 export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
@@ -67,21 +69,12 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
     });
   };
 
+  useFloatingUpdates({ open, update: updatePosition, visualViewport: true });
+  useDismiss({ open, refs: [() => triggerRef, () => panelRef], enabled: () => !nestedDialogOpen(), onDismiss: close });
   createEffect(() => {
     if (!open()) return;
-    updatePosition();
-    const onPointerDown = (event: PointerEvent) => {
-      if (nestedDialogOpen()) return;
-      const target = event.target as Node | null;
-      if (target && (triggerRef?.contains(target) || panelRef?.contains(target))) return;
-      close();
-    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (nestedDialogOpen() || event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      }
       if (event.key === "Tab" && panelRef) {
         const controls = Array.from(panelRef.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
@@ -98,20 +91,10 @@ export function ComposerWorkspacePicker(props: WorkspaceSelectorProps & {
       }
     };
     const focusTimer = window.setTimeout(() => panelRef?.querySelector<HTMLElement>("button:not(:disabled)")?.focus(), 0);
-    document.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    window.visualViewport?.addEventListener("resize", updatePosition);
-    window.visualViewport?.addEventListener("scroll", updatePosition);
     onCleanup(() => {
       window.clearTimeout(focusTimer);
-      document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      window.visualViewport?.removeEventListener("resize", updatePosition);
-      window.visualViewport?.removeEventListener("scroll", updatePosition);
     });
   });
 

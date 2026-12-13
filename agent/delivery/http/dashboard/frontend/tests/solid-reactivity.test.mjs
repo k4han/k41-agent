@@ -17,6 +17,9 @@ function loadModule(path, dependencies = {}, globals = {}) {
     require: name => {
       if (name === 'solid-js') return solid;
       if (name === 'solid-js/store') return store;
+      if (name === './storage') return loadModule('../src/lib/storage.ts');
+      if (name === '@/lib/useVisiblePolling') return loadModule('../src/lib/useVisiblePolling.ts', dependencies, globals);
+      if (name === '@/lib/useRefreshable') return loadModule('../src/lib/useRefreshable.ts', dependencies, globals);
       if (name === '@/lib/toolCallStatus') return toolCallStatus;
       if (name === '@/lib/transcriptActivity') return transcriptActivity;
       assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
@@ -1701,8 +1704,8 @@ test('a failed catalog request can be retried without reusing a rejected promise
 });
 
 function loadSettingsHook(dashboard) {
-  const source = readFileSync(new URL('../src/pages/settings/shared.tsx', import.meta.url), 'utf8');
-  const ast = ts.createSourceFile('shared.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = readFileSync(new URL('../src/lib/settingsData.ts', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('settingsData.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const functionNames = new Set(['settingDraft', 'useSettingsData']);
   const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && functionNames.has(node.name?.text));
   const { outputText } = ts.transpileModule(functions.map(node => node.getText(ast)).join('\n'), {

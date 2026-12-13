@@ -1,4 +1,4 @@
-import { createMemo, createSignal, JSX, onMount, Show, splitProps } from "solid-js";
+import { createMemo, createSignal, createUniqueId, JSX, Show, splitProps } from "solid-js";
 import { Eye, EyeOff, Check, X } from "lucide-solid";
 
 import type { ControlSize } from "@/components/controlAppearance";
@@ -9,7 +9,32 @@ export type ValidationRule = {
   message: string;
 };
 
+function validateTextLength(value: string, constraints: { required?: boolean; minLength?: number; maxLength?: number }): string {
+  if (constraints.required && !value.trim()) {
+    return "This field is required";
+  }
+
+  if (constraints.minLength && value.length < constraints.minLength) {
+    return `Minimum length is ${constraints.minLength} characters`;
+  }
+
+  if (constraints.maxLength && value.length > constraints.maxLength) {
+    return `Maximum length is ${constraints.maxLength} characters`;
+  }
+  return "";
+}
+
+function validateRules(value: string, rules?: ValidationRule[]): string {
+  for (const rule of rules ?? []) {
+    const result = rule.validate(value);
+    if (result !== true) return typeof result === "string" ? result : rule.message;
+  }
+  return "";
+}
+
 export type FormInputProps = {
+  invalid?: boolean;
+  ariaDescribedBy?: string;
   size?: ControlSize;
   iconSize?: number;
   value: string;
@@ -42,6 +67,8 @@ export type FormInputProps = {
 
 export function FormInput(props: FormInputProps) {
   const [local, others] = splitProps(props, [
+    "invalid",
+    "ariaDescribedBy",
     "size",
     "iconSize",
     "value",
@@ -75,6 +102,10 @@ export function FormInput(props: FormInputProps) {
   const [showPassword, setShowPassword] = createSignal(false);
   const [touched, setTouched] = createSignal(false);
   const [error, setError] = createSignal("");
+  const validId = createUniqueId();
+  const errorId = () => `${local.id || local.name || validId}-error`;
+  const invalid = () => local.invalid ?? Boolean(error());
+  const describedBy = () => [local.ariaDescribedBy, local.invalid === undefined && error() && errorId()].filter(Boolean).join(" ") || undefined;
 
   const inputType = createMemo(() => {
     if (local.type === "password" && showPassword()) {
@@ -84,24 +115,15 @@ export function FormInput(props: FormInputProps) {
   });
 
   const isValid = createMemo(() => {
-    if (!touched() || error()) {
+    if (!touched() || invalid()) {
       return false;
     }
     return local.value.length > 0;
   });
 
   const validate = (value: string): string => {
-    if (local.required && !value.trim()) {
-      return "This field is required";
-    }
-
-    if (local.minLength && value.length < local.minLength) {
-      return `Minimum length is ${local.minLength} characters`;
-    }
-
-    if (local.maxLength && value.length > local.maxLength) {
-      return `Maximum length is ${local.maxLength} characters`;
-    }
+    const message = validateTextLength(value, local);
+    if (message) return message;
 
     if (local.pattern && !new RegExp(local.pattern).test(value)) {
       return "Invalid format";
@@ -117,30 +139,21 @@ export function FormInput(props: FormInputProps) {
       }
     }
 
-    if (local.validation) {
-      for (const rule of local.validation) {
-        const result = rule.validate(value);
-        if (result !== true) {
-          return typeof result === "string" ? result : rule.message;
-        }
-      }
-    }
-
-    return "";
+    return validateRules(value, local.validation);
   };
 
   const handleChange = (event: Event & { currentTarget: HTMLInputElement }) => {
     const newValue = event.currentTarget.value;
     local.onChange(newValue);
 
-    if (local.validateOnChange && touched()) {
+    if (local.invalid === undefined && local.validateOnChange && touched()) {
       setError(validate(newValue));
     }
   };
 
   const handleBlur = (event: FocusEvent) => {
     setTouched(true);
-    setError(validate(local.value));
+    if (local.invalid === undefined && local.validateOnBlur !== false) setError(validate(local.value));
 
     if (local.onBlur) {
       local.onBlur(event);
@@ -174,17 +187,15 @@ export function FormInput(props: FormInputProps) {
           name={local.name}
           id={local.id}
           aria-label={local.ariaLabel}
-          aria-invalid={Boolean(error())}
-          aria-describedby={
-            error() ? `${local.id || local.name}-error` : undefined
-          }
+          aria-invalid={invalid()}
+          aria-describedby={describedBy()}
           autocomplete={local.autoComplete}
           min={local.min}
           max={local.max}
           step={local.step}
           class="input"
           data-size={local.size ?? "md"}
-          data-state={error() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
+          data-state={invalid() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
           ref={(el) => {
             if (typeof local.ref === "function") {
               local.ref(el);
@@ -214,7 +225,7 @@ export function FormInput(props: FormInputProps) {
           </Show>
 
           <Show when={local.showValidationStatus && touched()}>
-            <Show when={error()}>
+            <Show when={invalid()}>
               <div class="form-input-status-icon" data-state="error">
                 <X size={local.iconSize ?? 14} />
               </div>
@@ -228,9 +239,9 @@ export function FormInput(props: FormInputProps) {
         </div>
       </div>
 
-      <Show when={error()}>
+      <Show when={local.invalid === undefined && error()}>
         <div
-          id={`${local.id || local.name}-error`}
+          id={errorId()}
           class="form-input-error"
           role="alert"
         >
@@ -242,6 +253,8 @@ export function FormInput(props: FormInputProps) {
 }
 
 export type FormTextareaProps = {
+  invalid?: boolean;
+  ariaDescribedBy?: string;
   size?: ControlSize;
   iconSize?: number;
   value: string;
@@ -269,6 +282,8 @@ export type FormTextareaProps = {
 
 export function FormTextarea(props: FormTextareaProps) {
   const [local, others] = splitProps(props, [
+    "invalid",
+    "ariaDescribedBy",
     "size",
     "iconSize",
     "value",
@@ -296,51 +311,37 @@ export function FormTextarea(props: FormTextareaProps) {
 
   const [touched, setTouched] = createSignal(false);
   const [error, setError] = createSignal("");
+  const validId = createUniqueId();
+  const errorId = () => `${local.id || local.name || validId}-error`;
+  const invalid = () => local.invalid ?? Boolean(error());
+  const describedBy = () => [local.ariaDescribedBy, local.invalid === undefined && error() && errorId()].filter(Boolean).join(" ") || undefined;
 
   const isValid = createMemo(() => {
-    if (!touched() || error()) {
+    if (!touched() || invalid()) {
       return false;
     }
     return local.value.length > 0;
   });
 
   const validate = (value: string): string => {
-    if (local.required && !value.trim()) {
-      return "This field is required";
-    }
+    const message = validateTextLength(value, local);
+    if (message) return message;
 
-    if (local.minLength && value.length < local.minLength) {
-      return `Minimum length is ${local.minLength} characters`;
-    }
-
-    if (local.maxLength && value.length > local.maxLength) {
-      return `Maximum length is ${local.maxLength} characters`;
-    }
-
-    if (local.validation) {
-      for (const rule of local.validation) {
-        const result = rule.validate(value);
-        if (result !== true) {
-          return typeof result === "string" ? result : rule.message;
-        }
-      }
-    }
-
-    return "";
+    return validateRules(value, local.validation);
   };
 
   const handleChange = (event: Event & { currentTarget: HTMLTextAreaElement }) => {
     const newValue = event.currentTarget.value;
     local.onChange(newValue);
 
-    if (local.validateOnChange && touched()) {
+    if (local.invalid === undefined && local.validateOnChange && touched()) {
       setError(validate(newValue));
     }
   };
 
   const handleBlur = (event: FocusEvent) => {
     setTouched(true);
-    setError(validate(local.value));
+    if (local.invalid === undefined && local.validateOnBlur !== false) setError(validate(local.value));
 
     if (local.onBlur) {
       local.onBlur(event);
@@ -384,13 +385,11 @@ export function FormTextarea(props: FormTextareaProps) {
           name={local.name}
           id={local.id}
           aria-label={local.ariaLabel}
-          aria-invalid={Boolean(error())}
-          aria-describedby={
-            error() ? `${local.id || local.name}-error` : undefined
-          }
+          aria-invalid={invalid()}
+          aria-describedby={describedBy()}
           class="textarea"
           data-size={local.size ?? "md"}
-          data-state={error() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
+          data-state={invalid() ? "error" : isValid() && local.showValidationStatus ? "valid" : local.disabled ? "disabled" : "idle"}
           style={resizeStyle()}
           ref={(el) => {
             if (typeof local.ref === "function") {
@@ -406,7 +405,7 @@ export function FormTextarea(props: FormTextareaProps) {
 
         <Show when={local.showValidationStatus && touched()}>
           <div class="form-textarea-status">
-            <Show when={error()}>
+            <Show when={invalid()}>
               <div class="form-textarea-status-icon" data-state="error">
                 <X size={local.iconSize ?? 14} />
               </div>
@@ -420,9 +419,9 @@ export function FormTextarea(props: FormTextareaProps) {
         </Show>
       </div>
 
-      <Show when={error()}>
+      <Show when={local.invalid === undefined && error()}>
         <div
-          id={`${local.id || local.name}-error`}
+          id={errorId()}
           class="form-textarea-error"
           role="alert"
         >

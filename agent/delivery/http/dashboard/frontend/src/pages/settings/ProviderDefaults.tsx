@@ -1,6 +1,8 @@
+import { SelectControl, type SelectControlOption } from "@/components/SelectControl";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { ArrowRight, BrainCircuit, Plus, Save } from "lucide-solid";
+import { Button } from "@/components/Button";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { apiFetch } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
@@ -23,7 +25,6 @@ export function ProviderDefaults(props: {
   const [poolsLoading, setPoolsLoading] = createSignal(true);
   const [target, setTarget] = createSignal("");
   const [model, setModel] = createSignal("");
-  let targetSelect: HTMLSelectElement | undefined;
   const serverModel = createMemo(() => {
     const payload = props.sources.llm;
     return String(payload?.settings?.["llm.default_model"]?.value
@@ -41,11 +42,18 @@ export function ProviderDefaults(props: {
   const decisionDefault = () => props.sources.decision?.default_provider || "";
   const selectedDecision = createMemo(() => decisionProviders().find((item) => item.name.toLowerCase() === decisionDefault().toLowerCase()));
   const isPool = () => target() === "@pool";
-  createEffect(() => {
-    const value = isPool() ? `@pool/${model()}` : target();
-    candidates(); pools();
-    // Pool options can replace the temporary unavailable option after the value has been applied.
-    queueMicrotask(() => { if (targetSelect?.isConnected) targetSelect.value = value; });
+  const selectedTarget = () => isPool() ? `@pool/${model()}` : target();
+  const targetOptions = createMemo<SelectControlOption[]>(() => {
+    const choices: SelectControlOption[] = [
+      { value: "", label: "Select a connection or pool", disabled: true },
+      ...candidates().map((item) => ({ value: item.name, label: item.name, group: "Connections" })),
+      ...pools().map((pool) => ({ value: `@pool/${pool.name}`, label: `@pool/${pool.name}`, group: "Model pools", disabled: !pool.members.length })),
+    ];
+    const value = selectedTarget();
+    if (value && !choices.some((choice) => choice.value === value)) {
+      choices.splice(1, 0, { value, label: `${value} (unavailable)`, disabled: true });
+    }
+    return choices;
   });
   const selection = () => target() ? `${target()}/${model().trim()}` : "";
   useUnsavedChanges(() => Boolean(props.sources.llm) && selection() !== serverModel(), resetSelection);
@@ -72,19 +80,11 @@ export function ProviderDefaults(props: {
           />
         </div>
         <label class="stack">Connection or model pool
-          <select ref={targetSelect} class="input" aria-label="Global model target" value={isPool() ? `@pool/${model()}` : target()}
-            disabled={props.busy || !props.sources.llm || Boolean(props.unavailable.llm)} onChange={(event) => {
-              const value = event.currentTarget.value;
+          <SelectControl ariaLabel="Global model target" value={selectedTarget()} options={targetOptions()}
+            disabled={props.busy || !props.sources.llm || Boolean(props.unavailable.llm)} onChange={(value) => {
               if (value.startsWith("@pool/")) { setTarget("@pool"); setModel(value.slice(6)); }
               else { setTarget(value); setModel(candidates().find((item) => item.name === value)?.model || ""); }
-            }}>
-            <option value="" disabled>Select a connection or pool</option>
-            <Show when={target() && !selected() && (!isPool() || !pools().some((pool) => pool.name === model()))}>
-              <option value={isPool() ? `@pool/${model()}` : target()} disabled>{isPool() ? `@pool/${model()}` : target()} (unavailable)</option>
-            </Show>
-            <optgroup label="Connections"><For each={candidates()}>{(item) => <option value={item.name}>{item.name}</option>}</For></optgroup>
-            <optgroup label="Model pools"><For each={pools()}>{(pool) => <option value={`@pool/${pool.name}`} disabled={!pool.members.length}>@pool/{pool.name}</option>}</For></optgroup>
-          </select>
+            }} />
         </label>
         <Show when={!isPool()}>
           <label class="stack">Global model ID
@@ -94,8 +94,8 @@ export function ProviderDefaults(props: {
           </label>
         </Show>
         <Show when={poolsLoading()}><p class="hint" role="status">Loading model pools...</p></Show>
-        <Show when={poolError()}><div class="provider-source-error" role="alert"><span>{poolError()}</span><button class="btn" data-size="sm" type="button" onClick={() => void loadPools()}>Retry model pools</button></div></Show>
-        <div><button class="btn" data-variant="primary" type="submit" disabled={props.busy || !valid() || selection() === serverModel() || Boolean(props.unavailable.llm)}><Save size={14} />Save selection</button></div>
+        <Show when={poolError()}><div class="provider-source-error" role="alert"><span>{poolError()}</span><Button size="sm" type="button" onClick={() => void loadPools()}>Retry model pools</Button></div></Show>
+        <div><Button variant="primary" type="submit" disabled={props.busy || !valid() || selection() === serverModel() || Boolean(props.unavailable.llm)}><Save size={14} />Save selection</Button></div>
       </form>
       <section class="panel panel-body stack" data-decision-default>
         <div class="settings-label-row">
@@ -121,7 +121,7 @@ export function ProviderDefaults(props: {
         <Show when={props.sources.decision && !decisionProviders().some((provider) => provider.configured)}><p class="hint">Add and configure a Decision connection to choose it here.</p></Show>
         <div class="row-wrap items-center">
           <A class="btn" data-size="sm" href="/settings/providers?tab=catalog&kind=decision"><Plus size={13} />Add Decision connection</A>
-          <Show when={decisionDefault()}><button class="btn" data-size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</button></Show>
+          <Show when={decisionDefault()}><Button size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.decision)} onClick={() => props.onClear("decision", "Decision")}>Clear default</Button></Show>
         </div>
       </section>
       <section class="panel panel-body stack provider-web-defaults">
@@ -136,19 +136,16 @@ export function ProviderDefaults(props: {
           <For each={props.sources.web?.services || []}>{(service) => (
             <div class="stack">
               <label class="stack">{service.label}
-                <select class="input" aria-label={`${service.label} default connection`} value={props.sources.web?.defaults[service.type] || ""}
-                  disabled={props.busy || Boolean(props.unavailable.web)} onChange={(event) => {
-                    const name = event.currentTarget.value;
-                    event.currentTarget.value = props.sources.web?.defaults[service.type] || "";
-                    void props.onSave("web", `/dashboard-api/web-connections/defaults/${encodeURIComponent(service.type)}`, { name });
-                  }}>
-                  <option value="" disabled>Environment fallback</option>
-                  <For each={props.connections.filter((item) => item.kind === "web" && item.type === service.type)}>
-                    {(item) => <option value={item.name} disabled={!item.configured}>{item.name}</option>}
-                  </For>
-                </select>
+                <SelectControl ariaLabel={`${service.label} default connection`} value={props.sources.web?.defaults[service.type] || ""}
+                  disabled={props.busy || Boolean(props.unavailable.web)}
+                  onChange={(name) => void props.onSave("web", `/dashboard-api/web-connections/defaults/${encodeURIComponent(service.type)}`, { name })}
+                  options={[
+                    { value: "", label: "Environment fallback", disabled: true },
+                    ...props.connections.filter((item) => item.kind === "web" && item.type === service.type)
+                      .map((item) => ({ value: item.name, label: item.name, disabled: !item.configured })),
+                  ]} />
               </label>
-              <Show when={props.sources.web?.defaults[service.type]}><div><button class="btn" data-size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.web)} onClick={() => props.onClear("web", service.label, service.type)}>Clear {service.label} default</button></div></Show>
+              <Show when={props.sources.web?.defaults[service.type]}><div><Button size="sm" type="button" disabled={props.busy || Boolean(props.unavailable.web)} onClick={() => props.onClear("web", service.label, service.type)}>Clear {service.label} default</Button></div></Show>
             </div>
           )}</For>
         </div>

@@ -1,6 +1,8 @@
+import { Switch } from "@/components/Switch";
 import { createMemo, createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { KeyRound, Plus, RefreshCw, Trash2, Webhook } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { DashboardTable } from "@/components/DashboardTable";
@@ -203,9 +205,9 @@ export function CustomWebhooksPanel() {
         <section class="panel">
           <div class="panel-header row-wrap">
             <p class="hint">Send a POST request to deliver a notification to a connected chat or channel.</p>
-            <button type="button" class="btn" data-variant="primary" disabled={busy()} onClick={() => openForm()}>
+            <Button type="button"  variant="primary" disabled={busy()} onClick={() => openForm()}>
               <Plus size={14} /> New webhook
-            </button>
+            </Button>
           </div>
           <DashboardTable
             columns={[{ header: "Name" }, { header: "Destination" }, { header: "Status" }, { header: "Actions" }]}
@@ -220,46 +222,38 @@ export function CustomWebhooksPanel() {
                   <code>{webhook.channel_id}</code>
                 </td>
                 <td>
-                  <button
-                    type="button"
-                    class="toggle-control"
-                    data-state={webhook.enabled ? "checked" : "unchecked"}
-                    role="switch"
-                    aria-label={"Enable " + webhook.name}
-                    aria-checked={webhook.enabled}
+                  <Switch
+                    checked={webhook.enabled}
+                    ariaLabel={"Enable " + webhook.name}
                     disabled={busy()}
-                    onClick={() => void toggle(webhook)}
-                  >
-                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb" /></span>
-                    <span class="toggle-text">{webhook.enabled ? "Enabled" : "Disabled"}</span>
-                  </button>
+                    onChange={() => void toggle(webhook)}
+                    stateText={webhook.enabled ? "Enabled" : "Disabled"}
+                  />
                 </td>
                 <td>
                   <div class="row-wrap">
                     <CopyButton size="sm" value={() => webhookUrl(webhook)} ariaLabel="Copy URL" showIcon>
                       Copy URL
                     </CopyButton>
-                    <button type="button" class="btn" data-size="sm" onClick={() => setSetup({ webhook })}>Example</button>
-                    <button type="button" class="btn" data-size="sm" disabled={busy()} onClick={() => openForm(webhook)}>Edit</button>
-                    <button
+                    <Button type="button"  size="sm" onClick={() => setSetup({ webhook })}>Example</Button>
+                    <Button type="button"  size="sm" disabled={busy()} onClick={() => openForm(webhook)}>Edit</Button>
+                    <Button
                       type="button"
-                      class="btn"
-                      data-size="sm"
+                      size="sm"
                       disabled={busy()}
                       onClick={() => setConfirmation({ action: "rotate", webhook })}
                     >
                       <KeyRound size={13} /> Rotate secret
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
-                      class="btn"
-                      data-variant="danger"
-                      data-size="sm"
+                      variant="danger"
+                      size="sm"
                       disabled={busy()}
                       onClick={() => setConfirmation({ action: "delete", webhook })}
                     >
                       <Trash2 size={13} /> Delete
-                    </button>
+                    </Button>
                   </div>
                 </td>
               </tr>
@@ -272,9 +266,9 @@ export function CustomWebhooksPanel() {
             icon={<Webhook size={16} />}
             onClose={() => { if (!busy()) setForm(undefined); }}
             footer={
-              <button type="submit" form={formId} class="btn" data-variant="primary" disabled={!canSave()}>
+              <Button type="submit" form={formId}  variant="primary" disabled={!canSave()}>
                 {busy() ? "Saving…" : "Save webhook"}
-              </button>
+              </Button>
             }
           >
             <Show when={form()}>
@@ -312,9 +306,9 @@ export function CustomWebhooksPanel() {
                       </For>
                     </select>
                     <div class="row-wrap">
-                      <button type="button" class="btn" data-size="sm" disabled={busy() || loadingDestinations()} onClick={() => void loadDestinations()}>
+                      <Button type="button"  size="sm" disabled={busy() || loadingDestinations()} onClick={() => void loadDestinations()}>
                         <RefreshCw size={13} /> Refresh destinations
-                      </button>
+                      </Button>
                       <Show when={destinationError()}><span role="alert">{destinationError()}</span></Show>
                       <Show when={!loadingDestinations() && !destinationError() && !destinations().length}>
                         <span class="hint">Start the bot in Channels. On Telegram or Zalo, send the bot a message from a paired account, then refresh.</span>

@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 import { createSignal, onCleanup } from "solid-js";
 
 import { useToast } from "@/components/Toast";
@@ -9,7 +10,6 @@ import { SettingsLayout } from "./SettingsLayout";
 import {
   FormField,
   FormInput,
-  FormButton,
   FormSuccess,
   FormCard,
   FormActions,
@@ -180,21 +180,21 @@ export function SecurityPage() {
           </FormField>
 
           <FormActions align="right">
-            <FormButton
+            <Button fullWidthOnMobile
               variant="secondary"
               onClick={handleReset}
               disabled={loading()}
             >
               Reset
-            </FormButton>
-            <FormButton
+            </Button>
+            <Button fullWidthOnMobile
               variant="primary"
               type="submit"
               loading={loading()}
               loadingText="Changing Password..."
             >
               Change Password
-            </FormButton>
+            </Button>
           </FormActions>
         </form>
       </FormCard>

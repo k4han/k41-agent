@@ -1,6 +1,7 @@
 import { Plus, RotateCcw, X } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcutsProvider";
@@ -102,15 +103,14 @@ export function KeyboardShortcutsPage() {
       description="Customize key combinations for this account."
       contentWidth="narrow"
       actions={
-        <button
-          class="btn"
+        <Button
           type="button"
           disabled={shortcuts.saving() || !Object.keys(shortcuts.settings()?.overrides ?? {}).length}
           onClick={() => setConfirmResetAllOpen(true)}
         >
           <RotateCcw size={14} aria-hidden="true" />
           Reset all
-        </button>
+        </Button>
       }
     >
       <DataGate data={shortcuts.settings()} error={shortcuts.loadError()} onRetry={() => void shortcuts.refresh()}>
@@ -125,9 +125,9 @@ export function KeyboardShortcutsPage() {
                       <For each={shortcuts.bindings()[action]} fallback={<span class="muted">Unassigned</span>}>
                         {(binding) => (
                           <span class="shortcut-assignment">
-                            <button
-                              class="btn shortcut-edit"
-                              data-variant="ghost"
+                            <Button
+                              class="shortcut-edit"
+                              variant="ghost"
                               type="button"
                               aria-label={`Edit ${SHORTCUT_LABELS[action]}: ${format(binding)}`}
                               aria-haspopup="dialog"
@@ -136,11 +136,11 @@ export function KeyboardShortcutsPage() {
                               onClick={() => editBinding(action, binding)}
                             >
                               <ShortcutKeys binding={binding} primary={shortcuts.primary} />
-                            </button>
-                            <button
-                              class="btn shortcut-remove"
-                              data-variant="ghost"
-                              data-icon-only="true"
+                            </Button>
+                            <Button
+                              class="shortcut-remove"
+                              variant="ghost"
+                              iconOnly
                               type="button"
                               aria-label={`Remove ${SHORTCUT_LABELS[action]}: ${format(binding)}`}
                               title="Remove shortcut"
@@ -148,16 +148,15 @@ export function KeyboardShortcutsPage() {
                               onClick={() => removeBinding(action, binding)}
                             >
                               <X size={13} aria-hidden="true" />
-                            </button>
+                            </Button>
                           </span>
                         )}
                       </For>
                     </div>
                     <div class="shortcut-row-actions">
-                      <button
-                        class="btn"
-                        data-variant="ghost"
-                        data-icon-only="true"
+                      <Button
+                        variant="ghost"
+                        iconOnly
                         type="button"
                         aria-label={`Add shortcut for ${SHORTCUT_LABELS[action]}`}
                         aria-haspopup="dialog"
@@ -166,12 +165,11 @@ export function KeyboardShortcutsPage() {
                         onClick={() => editBinding(action)}
                       >
                         <Plus size={16} aria-hidden="true" />
-                      </button>
+                      </Button>
                       <Show when={settings().overrides[action] !== undefined}>
-                        <button
-                          class="btn"
-                          data-variant="ghost"
-                          data-icon-only="true"
+                        <Button
+                          variant="ghost"
+                          iconOnly
                           type="button"
                           aria-label={`Reset ${SHORTCUT_LABELS[action]} to default`}
                           title="Reset to default"
@@ -179,7 +177,7 @@ export function KeyboardShortcutsPage() {
                           onClick={() => resetAction(action)}
                         >
                           <RotateCcw size={14} aria-hidden="true" />
-                        </button>
+                        </Button>
                       </Show>
                     </div>
                   </div>
@@ -199,14 +197,13 @@ export function KeyboardShortcutsPage() {
         onClose={closeEditor}
         footer={
           <div class="row-wrap shortcut-editor-actions">
-            <button class="btn" type="button" disabled={shortcuts.saving()} onClick={closeEditor}>Cancel</button>
-            <button
-              class="btn"
-              data-variant="primary"
+            <Button type="button" disabled={shortcuts.saving()} onClick={closeEditor}>Cancel</Button>
+            <Button
+              variant="primary"
               type="button"
-              disabled={!candidate() || candidate() === editor()?.original || Boolean(conflict()) || shortcuts.saving()}
+              disabled={!candidate() || candidate() === editor()?.original || Boolean(conflict())} loading={shortcuts.saving()} loadingText={"Saving..."}
               onClick={() => void saveEdit()}
-            >{shortcuts.saving() ? "Saving..." : "Save"}</button>
+            >Save</Button>
           </div>
         }
       >

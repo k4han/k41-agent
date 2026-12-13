@@ -2,7 +2,9 @@ import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount }
 
 import { apiFetch, postJson } from "@/lib/api";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
-import { createRefreshQueue, matchesWorkspaceEvent, WORKSPACE_REFRESH_DELAY_MS, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
+import { createRefreshQueue, matchesWorkspaceEvent, WORKSPACE_IDLE_POLL_MS, WORKSPACE_RUNNING_POLL_MS, type WorkspaceEventIdentity } from "@/lib/workspaceRefresh";
+import { createRefreshDebounce } from "@/lib/useRefreshable";
+import { useDocumentVisibility, useVisiblePolling } from "@/lib/useVisiblePolling";
 import type { ProjectSummary, ThreadRuntimePayload, WorkspaceBackendKey, WorkspaceBinding } from "@/types";
 
 export function runtimeTransitionBusy(runtime: ThreadRuntimePayload["runtime"]): boolean {
@@ -23,8 +25,7 @@ export function useWorkspaceRuntime(threadId: () => string, applyWorkspace: (bin
   const busy = createMemo(() => requesting() || payloadTransitionBusy(payload()));
   let revision = 0;
   let controller = new AbortController();
-  let refreshTimer: number | undefined;
-  const [documentVisible, setDocumentVisible] = createSignal(document.visibilityState !== "hidden");
+  const documentVisible = useDocumentVisibility();
   const scope = () => threadId() ? `thread:${threadId()}` : projectId() ? `project:${projectId()}` : "";
 
   const readRuntime = async () => {
@@ -57,6 +58,7 @@ export function useWorkspaceRuntime(threadId: () => string, applyWorkspace: (bin
     return currentScope && currentScope === scope() ? payload() : null;
   };
   const refreshQuietly = () => { void refresh(false).catch(() => undefined); };
+  const deferredRefresh = createRefreshDebounce(() => { void refresh(true).catch(() => undefined); });
   const pollInterval = createMemo(() => !scope() || !documentVisible() ? 0 : payloadTransitionBusy(payload()) ? 2000
     : payload().workspace ? visible() ? WORKSPACE_RUNNING_POLL_MS : WORKSPACE_IDLE_POLL_MS : 0);
   createEffect(on(scope, () => {
@@ -65,8 +67,7 @@ export function useWorkspaceRuntime(threadId: () => string, applyWorkspace: (bin
     controller = new AbortController();
     queue.dispose();
     queue = createRefreshQueue(async () => { await readRuntime(); });
-    window.clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    deferredRefresh.clear();
     batch(() => {
       setPayload({ workspace: null, runtime: null });
       setError("");
@@ -74,18 +75,11 @@ export function useWorkspaceRuntime(threadId: () => string, applyWorkspace: (bin
     });
     refreshQuietly();
   }));
-  createEffect(() => {
-    const interval = pollInterval();
-    if (!interval) return;
-    let stopped = false;
-    let timer: number;
-    const poll = async () => {
-      await refresh(false).catch(() => undefined);
-      if (!stopped) timer = window.setTimeout(poll, interval);
-    };
-    timer = window.setTimeout(poll, interval);
-    onCleanup(() => { stopped = true; window.clearTimeout(timer); });
-  });
+  useVisiblePolling({ intervalMs: pollInterval, visible: documentVisible, onTick: () => refresh(false).catch(() => undefined) });
+  createEffect(on(documentVisible, (visible) => {
+    if (visible) void refresh(true).catch(() => undefined);
+    else deferredRefresh.clear();
+  }, { defer: true }));
   onMount(() => {
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<WorkspaceEventIdentity>).detail;
@@ -97,32 +91,19 @@ export function useWorkspaceRuntime(threadId: () => string, applyWorkspace: (bin
         || current.project_workspace_id === undefined && current.project_id !== undefined && detail?.project_id === current.project_id;
       if (!matchesScope && !matchesWorkspaceEvent(detail, current)) return;
       revision++;
-      if (!documentVisible() || refreshTimer !== undefined) return;
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = undefined;
-        void refresh(true).catch(() => undefined);
-      }, WORKSPACE_REFRESH_DELAY_MS);
-    };
-    const visibilityChanged = () => {
-      const next = document.visibilityState !== "hidden";
-      setDocumentVisible(next);
-      if (next) void refresh(true).catch(() => undefined);
-      else { window.clearTimeout(refreshTimer); refreshTimer = undefined; }
+      if (documentVisible()) deferredRefresh.schedule();
     };
     const focused = () => { if (documentVisible()) refreshQuietly(); };
     window.addEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_RUNTIME_CHANGED, changed);
     window.addEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_FILES_CHANGED, changed);
     window.addEventListener("focus", focused);
-    document.addEventListener("visibilitychange", visibilityChanged);
     onCleanup(() => {
       revision += 1;
       controller.abort();
       queue.dispose();
-      window.clearTimeout(refreshTimer);
       window.removeEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_RUNTIME_CHANGED, changed);
       window.removeEventListener(CUSTOM_DOM_EVENTS.WORKSPACE_FILES_CHANGED, changed);
       window.removeEventListener("focus", focused);
-      document.removeEventListener("visibilitychange", visibilityChanged);
     });
   });
 

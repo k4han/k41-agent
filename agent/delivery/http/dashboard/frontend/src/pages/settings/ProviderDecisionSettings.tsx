@@ -1,6 +1,7 @@
 import { A } from "@solidjs/router";
 import { ArrowRight, BrainCircuit, Plus, Star } from "lucide-solid";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
@@ -88,10 +89,10 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
                 </p>
               </InfoTooltip>
             </div>
-            <button class="btn" data-size="sm" type="button" disabled={unavailable() || !data() || creating()} onClick={() => changeEditor(() => setCreating(true))}><Plus size={14} />Add Decision connection</button>
+            <Button size="sm" type="button" disabled={unavailable() || !data() || creating()} onClick={() => changeEditor(() => setCreating(true))}><Plus size={14} />Add Decision connection</Button>
           </div>
           <Show when={loading()}><p class="hint" role="status">Loading Decision connections...</p></Show>
-          <Show when={error()}><div class="provider-source-error" role="alert"><span>{error()}</span><button class="btn" data-size="sm" type="button" disabled={unavailable()} onClick={() => void load(selectedName())}>Retry Decision</button></div></Show>
+          <Show when={error()}><div class="provider-source-error" role="alert"><span>{error()}</span><Button size="sm" type="button" disabled={unavailable()} onClick={() => void load(selectedName())}>Retry Decision</Button></div></Show>
           <label class="stack">Decision connection
             <DecisionConnectionSelect providers={providers()} value={creating() ? "" : selectedName()} label="Provider Decision connection"
               disabled={unavailable() || !data() || Boolean(error())} placeholder={creating() ? "New Decision connection" : "Select a Decision connection"}
@@ -102,7 +103,7 @@ export function ProviderDecisionSettings(props: { name: string; providerType: st
             <div class="row-wrap items-center">
               <span class="badge" data-variant={selected()!.configured ? "success" : "warning"}>{selected()!.configured ? "Configured" : "Incomplete"}</span>
               <Show when={selected()!.is_default} fallback={
-                <button class="btn" data-size="sm" type="button" disabled={unavailable() || dirty() || !selected()?.configured || Boolean(error())} onClick={() => void setDefault()}><Star size={13} />Use as Decision default</button>
+                <Button size="sm" type="button" disabled={unavailable() || dirty() || !selected()?.configured || Boolean(error())} onClick={() => void setDefault()}><Star size={13} />Use as Decision default</Button>
               }><span class="provider-desk-default"><Star size={12} fill="currentColor" />Default Decision connection</span></Show>
             </div>
           </Show>

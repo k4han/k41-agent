@@ -1,7 +1,9 @@
-import { batch, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { useSettingsList } from "@/lib/useSettingsList";
+import { batch, createMemo, For, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { RotateCcw } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { SettingsResourceToolbar } from "@/components/SettingsResourceToolbar";
 import { DataGate } from "@/components/State";
 import type { SettingInfo } from "@/types";
@@ -17,7 +19,6 @@ import {
   SettingsEmptyState,
   SettingsPendingBar,
   SettingsSection,
-  useSettingsData,
 } from "./shared";
 
 function toolNameFromKey(key: string): string {
@@ -37,12 +38,9 @@ export function ToolsPage() {
     setDraft,
     restoreDraft,
     discardAll,
-    saveChanges,
-  } = useSettingsData("/dashboard-api/tools");
+    search, setSearch, matchesSearch, confirmOpen, setConfirmOpen, saving, handleSave,
+  } = useSettingsList("/dashboard-api/tools");
 
-  const [search, setSearch] = createSignal("");
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
 
   const loadWithDraft = async () => {
     await load();
@@ -114,14 +112,12 @@ export function ToolsPage() {
   const toolGroups = createMemo(() => {
     const payload = data();
     if (!payload) return [];
-    const needle = search().trim().toLowerCase();
     const currentDrafts = drafts();
     const grouped: Record<string, [string, SettingInfo][]> = {};
     for (const [key, info] of Object.entries(payload.settings)) {
       const tool = toolNameFromKey(key);
       if (!isSettingVisible(key, payload, currentDrafts)) continue;
-      const haystack = [key, info.label, info.description, tool].join(" ").toLowerCase();
-      if (needle && !haystack.includes(needle)) continue;
+      if (!matchesSearch(key, info.label, info.description, tool)) continue;
       (grouped[tool] ||= []).push([key, info]);
     }
     return Object.entries(grouped)
@@ -148,15 +144,6 @@ export function ToolsPage() {
   const totalVisible = createMemo(() =>
     toolGroups().reduce((acc, group) => acc + group.entries.length, 0),
   );
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await saveChanges(() => setConfirmOpen(false));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <SettingsLayout
@@ -196,9 +183,9 @@ export function ToolsPage() {
                   title="No tool settings match your search"
                   hint="Try a different term or clear the search."
                   action={
-                    <button class="btn" data-size="sm" type="button" onClick={() => setSearch("")}>
+                    <Button size="sm" type="button" onClick={() => setSearch("")}>
                       <RotateCcw size={13} /> Clear filters
-                    </button>
+                    </Button>
                   }
                 />
               }
@@ -226,9 +213,9 @@ export function ToolsPage() {
                         tooltip={sectionTooltip()}
                         actions={
                           <Show when={group.tool === "web_search" || group.tool === "web_fetch"}>
-                            <button class="btn" data-size="sm" type="button" onClick={() => createConnection(group.tool)}>
+                            <Button size="sm" type="button" onClick={() => createConnection(group.tool)}>
                               New connection
-                            </button>
+                            </Button>
                           </Show>
                         }
                       >

@@ -1,9 +1,11 @@
 import { ChartNoAxesCombined, Check, Download, Ellipsis, Globe, Pencil } from "lucide-solid";
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { CHAT_TRANSCRIPT_DISPLAY_OPTIONS, chatTranscriptDisplayMode, setChatTranscriptDisplayMode } from "@/lib/chatTranscriptPreference";
-import { computeFloatingPosition, floatingMenuStyle } from "@/lib/floating";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
+import { useListboxNav } from "@/lib/useListbox";
 import type { ThreadUsagePayload, WorkspaceBackendKey } from "@/types";
 
 export function ChatActionsMenu(props: {
@@ -20,7 +22,6 @@ export function ChatActionsMenu(props: {
   onOpenBrowser: () => void;
 }) {
   const [open, setOpen] = createSignal(false);
-  const [position, setPosition] = createSignal<Record<string, string>>({});
   const menuId = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
@@ -45,41 +46,17 @@ export function ChatActionsMenu(props: {
     setOpen(false);
     if (restoreFocus) trigger?.focus({ preventScroll: true });
   };
-  const updatePosition = () => {
-    if (trigger) setPosition(floatingMenuStyle(computeFloatingPosition(trigger, {
-      align: "right", minWidth: 280, defaultMaxHeight: 340,
-    })));
-  };
+  const { style } = useFloatingMenu({
+    open, anchor: () => trigger, position: () => ({ align: "right", minWidth: 280, defaultMaxHeight: 340 }),
+  });
+  const navigation = useListboxNav(() => menu, "button:not(:disabled)");
   const show = (last = false) => {
-    updatePosition();
     setOpen(true);
     props.onOpen();
-    queueMicrotask(() => {
-      const buttons = menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-      (last ? buttons?.[buttons.length - 1] : buttons?.[0])?.focus();
-    });
+    queueMicrotask(() => { if (open()) navigation.focusEdge(last); });
   };
-
   createEffect(on(() => props.threadId, () => close(false)));
-  createEffect(() => {
-    if (!open()) return;
-    const outside = (event: PointerEvent) => {
-      if (!menu?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) close(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); close(); }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    });
-  });
+  useDismiss({ open, refs: [() => trigger, () => menu], onDismiss: (reason) => close(reason === "escape") });
 
   return <>
     <button ref={trigger} class="chat-header-workspace-btn chat-actions-trigger" classList={{ "is-open": open() }}
@@ -92,16 +69,10 @@ export function ChatActionsMenu(props: {
         }
       }}><Ellipsis size={20} /></button>
     <Show when={open()}><Portal>
-      <div ref={menu} id={menuId} class="chat-actions-menu" role="menu" aria-label="Conversation actions" style={position()}
+      <div ref={menu} id={menuId} class="chat-actions-menu" role="menu" aria-label="Conversation actions" style={style()}
         onKeyDown={(event) => {
           if (event.key === "Tab") { close(); return; }
-          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          const buttons = Array.from(menu!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-            : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-          buttons[next]?.focus();
+          navigation.onKeyDown(event);
         }}>
         <button role="menuitem" type="button" disabled={props.actionsDisabled}
           onClick={() => { close(); props.onRename(); }}><Pencil size={15} />Rename conversation</button>

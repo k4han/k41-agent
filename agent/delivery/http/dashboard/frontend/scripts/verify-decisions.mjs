@@ -124,14 +124,20 @@ try {
     await until(() => js(`Array.from(document.querySelectorAll('[role=option]')).some(option => option.textContent.trim() === ${JSON.stringify(text)})`), `option ${text}`);
     await js(`Array.from(document.querySelectorAll('[role=option]')).find(option => option.textContent.trim() === ${JSON.stringify(text)}).click()`);
   };
-  const decision = name => js(`{ const select = document.querySelector('select[aria-label="Decision Model"]'); select.value = ${JSON.stringify(name)}; select.dispatchEvent(new Event('change', { bubbles: true })); }`);
   const click = text => js(`Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === ${JSON.stringify(text)}).click()`);
   const save = async count => {
     await click('Save Changes');
     await until(() => js('!!document.querySelector("[role=dialog]")'), 'confirmation');
     await click(`Confirm Save (${count})`);
   };
-  const decisionSelect = `document.querySelector('select[aria-label="Decision Model"]')`;
+  const decisionSelect = `document.querySelector('button[aria-label="Decision Model"]')`;
+  const decisionOption = name => `document.querySelector('[role=option][data-value="${name}"]')`;
+  const openDecision = () => js(`${decisionSelect}.click()`);
+  const decision = async name => {
+    await openDecision();
+    await until(() => js(`!!${decisionOption(name)}`), `Decision option ${name}`);
+    await js(`${decisionOption(name)}.click()`);
+  };
   const llmSelect = `document.querySelector('button[aria-label="Router LLM Model"]')`;
   const reload = async () => {
     const previous = await js('performance.timeOrigin');
@@ -141,8 +147,10 @@ try {
   await call('Page.enable');
   await call('Runtime.enable');
   await call('Page.navigate', { url: base + '/__decisions' });
-  await until(() => js(`${decisionSelect}?.value === "team"`), 'saved decision after async load');
-  assert.equal(await js('document.querySelector("option[value=incomplete]").disabled'), true);
+  await until(() => js(`${decisionSelect}?.dataset.value === "team"`), 'saved decision after async load');
+  await openDecision();
+  assert.equal(await js(`${decisionOption('incomplete')}.disabled`), true);
+  await openDecision();
   assert.equal(await js(`${llmSelect}.textContent.trim()`), 'Use current agent model selection');
   await decision('google');
   await pick('Router LLM Model', 'alt / org/router');
@@ -150,11 +158,11 @@ try {
   assert.equal(await js('!!document.querySelector("[data-decision-model-control]")'), false);
   await pick('Router Decision Strategy', 'clef_only');
   assert.equal(await js('!!document.querySelector("[data-router-llm-control]")'), false);
-  assert.equal(await js(`${decisionSelect}.value`), 'google');
+  assert.equal(await js(`${decisionSelect}.dataset.value`), 'google');
   await pick('Router Decision Strategy', 'cascade');
   assert.equal(await js(`${llmSelect}.textContent.trim()`), 'alt / org/router');
   await click('Discard');
-  assert.equal(await js(`${decisionSelect}.value`), 'team');
+  assert.equal(await js(`${decisionSelect}.dataset.value`), 'team');
   assert.equal(await js('!!document.querySelector(".settings-pending-bar")'), false);
 
   await decision('google');
@@ -167,7 +175,7 @@ try {
   await until(() => js('!document.querySelector(".settings-pending-bar") && !document.querySelector("[role=dialog]")'), 'saved changes');
   assert.deepEqual(writes.at(-1), { 'decision.default_provider': 'google', 'decision.router.llm_model': 'alt/org/router' });
   await reload();
-  await until(() => js(`${decisionSelect}?.value === "google"`), 'persisted decision');
+  await until(() => js(`${decisionSelect}?.dataset.value === "google"`), 'persisted decision');
   assert.equal(await js(`${llmSelect}.textContent.trim()`), 'alt / org/router');
   await pick('Router LLM Model', 'Use current agent model selection');
   await pick('Router Decision Strategy', 'llm_only');
@@ -181,7 +189,9 @@ try {
   settings['decision.router.llm_model'].value = 'removed/old-model';
   await reload();
   await until(() => js('document.body.textContent.includes("No configured LLM models available.")'), 'empty configured models');
-  assert.equal(await js(`${decisionSelect}.selectedOptions[0].disabled`), true);
+  await openDecision();
+  assert.equal(await js(`${decisionOption('google')}.disabled`), true);
+  await openDecision();
   assert.equal(await js(`${llmSelect}.textContent.includes("unavailable")`), true);
   assert.equal(await js('document.body.textContent.includes("No configured Decision connections.")'), true);
   assert.equal(await js('!!document.querySelector(".settings-pending-bar")'), false);

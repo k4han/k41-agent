@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createSignal, For, JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { ChevronDown, Check, AlertCircle, Search } from "lucide-solid";
 
 import type { ControlSize } from "@/components/controlAppearance";
-import { computeFloatingPosition } from "@/lib/floating";
+import { filterListboxOptions, useListbox } from "@/lib/useListbox";
 import { classNames } from "@/lib/utils";
 import type { SelectControlOption } from "./SelectControl";
 
@@ -31,179 +31,58 @@ export type FormSelectProps = {
 } & FormSelectAppearanceProps;
 
 export function FormSelect(props: FormSelectProps) {
-  const [local, others] = splitProps(props, [
-    "value",
-    "onChange",
-    "options",
-    "placeholder",
-    "disabled",
-    "required",
-    "error",
-    "helper",
-    "label",
-    "showValidationStatus",
-    "size",
-    "iconSize",
-    "class",
-    "name",
-    "id",
-    "ariaLabel",
-    "ref",
-  ]);
-  const iconSize = () => local.iconSize ?? 14;
+  const iconSize = () => props.iconSize ?? 14;
 
-  const [open, setOpen] = createSignal(false);
   const [touched, setTouched] = createSignal(false);
   const [filter, setFilter] = createSignal("");
-  const [menuPos, setMenuPos] = createSignal({ top: 0, left: 0, width: 0, maxHeight: 240 });
+  const id = createUniqueId();
+  const triggerId = () => props.id || id;
+  const menuId = `${id}-listbox`;
   let controlRef: HTMLDivElement | undefined;
+  let triggerRef: HTMLButtonElement | undefined;
   let filterInputRef: HTMLInputElement | undefined;
   let menuRef: HTMLDivElement | undefined;
 
   const selectedOption = createMemo(() =>
-    local.options.find((option) => option.value === local.value),
+    props.options.find((option) => option.value === props.value),
   );
-  const selectedLabel = createMemo(() => selectedOption()?.label || local.placeholder || "Select...");
-  const hasError = createMemo(() => Boolean(local.error || (local.required && touched() && !local.value)));
-  const isValid = createMemo(() => !hasError() && touched() && local.value);
-  const isSearchable = createMemo(() => local.options.length > 20);
-  const filteredOptions = createMemo(() => {
-    if (!isSearchable()) return local.options;
-    const q = filter().trim().toLowerCase();
-    if (!q) return local.options;
-    return local.options.filter(
-      (opt) => opt.label.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q),
-    );
-  });
-
-  const updateMenuPosition = () => {
-    if (!controlRef || !open()) return;
-    const rect = controlRef.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
-    const viewportWidth = window.innerWidth;
-    const gap = 4;
-    const defaultMax = 240;
-    const spaceBelow = viewportHeight - rect.bottom - 8;
-    const spaceAbove = rect.top - 8;
-    let top = rect.bottom + gap;
-    let maxHeight = defaultMax;
-    // Flip above if not enough space below and more space above
-    if (spaceBelow < 140 && spaceAbove > spaceBelow) {
-      maxHeight = Math.min(defaultMax, Math.max(120, spaceAbove - gap));
-      top = rect.top - maxHeight - gap;
-      // Ensure not off-screen top
-      if (top < 8) {
-        top = 8;
-        maxHeight = rect.top - 16;
-      }
-    } else {
-      maxHeight = Math.min(defaultMax, Math.max(120, spaceBelow - gap));
-    }
-    // Horizontal sizing: searchable lists (timezone) need wider menu
-    const isLarge = isSearchable();
-    const desiredWidth = isLarge ? Math.max(rect.width, 440) : rect.width;
-    const maxAllowedWidth = viewportWidth - 16;
-    const width = Math.min(desiredWidth, maxAllowedWidth);
-    let left = rect.left;
-    // Keep right edge aligned if we expanded width beyond trigger
-    if (isLarge && width > rect.width) {
-      // Prefer left-aligned but ensure it stays inside viewport;
-      // if control is near right edge, shift left to keep width visible
-    }
-    if (left + width > viewportWidth - 8) {
-      left = Math.max(8, viewportWidth - width - 8);
-    }
-    setMenuPos({ top, left, width, maxHeight });
-  };
-
-  createEffect(() => {
-    if (!open()) {
-      setFilter("");
-    } else {
-      // Focus filter input when menu opens and update position
-      setTimeout(() => {
-        filterInputRef?.focus();
-        updateMenuPosition();
-      }, 0);
-    }
-  });
-
-  // Keep position synced on scroll/resize while open
-  createEffect(() => {
-    if (!open()) return;
-    updateMenuPosition();
-    const handler = () => updateMenuPosition();
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
-  });
-
-  const close = () => setOpen(false);
-  const toggle = () => {
-    if (!local.disabled) {
-      setOpen((current) => !current);
+  const selectedLabel = createMemo(() => selectedOption()?.label || props.placeholder || "Select...");
+  const hasError = createMemo(() => Boolean(props.error || (props.required && touched() && !props.value)));
+  const isValid = createMemo(() => !hasError() && touched() && props.value);
+  const isSearchable = createMemo(() => props.options.length > 20);
+  const filteredOptions = createMemo(() => filterListboxOptions(
+    props.options, isSearchable() ? filter() : "", (option) => [option.label, option.value],
+  ));
+  const listbox = useListbox({
+    root: () => controlRef,
+    trigger: () => triggerRef,
+    anchor: () => triggerRef,
+    menu: () => menuRef,
+    disabled: () => props.disabled,
+    position: () => ({ align: "left", defaultMaxHeight: 240, minWidth: isSearchable() ? 440 : undefined }),
+    onOpen: () => {
       setTouched(true);
-    }
-  };
-
+      queueMicrotask(() => { if (listbox.open()) filterInputRef?.focus(); });
+    },
+  });
+  createEffect(() => { if (!listbox.open()) setFilter(""); });
   const selectOption = (option: SelectControlOption) => {
-    if (option.disabled) {
-      return;
-    }
-    local.onChange(option.value);
-    close();
+    if (option.disabled) return;
+    props.onChange(option.value);
+    listbox.close(true);
   };
-
-  const handleDocumentPointerDown = (event: PointerEvent) => {
-    const target = event.target;
-    if (target instanceof Node) {
-      if (controlRef?.contains(target)) return;
-      if (menuRef?.contains(target)) return;
-    }
-    close();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (local.disabled) {
-      return;
-    }
-    if (event.key === "Escape") {
-      close();
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      toggle();
-    }
-  };
-
-  onMount(() => {
-    document.addEventListener("pointerdown", handleDocumentPointerDown);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("pointerdown", handleDocumentPointerDown);
-  });
 
   return (
     <div
       ref={(el) => {
-        controlRef = el;
-        if (typeof local.ref === "function") {
-          local.ref(el);
-        } else if (local.ref) {
-          (local as any).ref = el;
-        }
+        if (typeof props.ref === "function") props.ref(el);
       }}
-      class={classNames("form-select-wrapper", local.class)}
+      class={classNames("form-select-wrapper", props.class)}
     >
-      <Show when={local.label}>
-        <label class="form-select-label" for={local.id}>
-          {local.label}
-          <Show when={local.required}>
+      <Show when={props.label}>
+        <label class="form-select-label" for={triggerId()}>
+          {props.label}
+          <Show when={props.required}>
             <span class="form-field-required" aria-label="required">
               *
             </span>
@@ -214,49 +93,50 @@ export function FormSelect(props: FormSelectProps) {
       <div
         class="form-select"
         data-variant="default"
-        data-size={local.size ?? "md"}
+        data-size={props.size ?? "md"}
         data-icon-size={iconSize()}
-        data-state={open() ? "open" : local.disabled ? "disabled" : "closed"}
-        data-validation={hasError() ? "error" : isValid() && local.showValidationStatus ? "valid" : undefined}
+        data-state={listbox.open() ? "open" : props.disabled ? "disabled" : "closed"}
+        data-validation={hasError() ? "error" : isValid() && props.showValidationStatus ? "valid" : undefined}
         ref={controlRef}
       >
         <button
-          id={local.id}
+          ref={triggerRef}
+          id={triggerId()}
           class="form-select-trigger"
           type="button"
-          disabled={local.disabled}
-          aria-label={local.ariaLabel}
+          disabled={props.disabled}
+          aria-label={props.ariaLabel}
           aria-haspopup="listbox"
-          aria-expanded={open()}
-          onClick={toggle}
-          onKeyDown={handleKeyDown}
+          aria-expanded={listbox.open()}
+          aria-controls={listbox.open() ? menuId : undefined}
+          aria-invalid={hasError() || undefined}
+          aria-describedby={hasError() ? `${triggerId()}-error` : props.helper ? `${triggerId()}-helper` : undefined}
+          onClick={listbox.toggle}
+          onKeyDown={listbox.onTriggerKeyDown}
         >
           <span class="form-select-value">
-            <Show when={!local.value && local.placeholder} fallback={selectedLabel()}>
-              <span class="form-select-placeholder">{local.placeholder}</span>
+            <Show when={!props.value && props.placeholder} fallback={selectedLabel()}>
+              <span class="form-select-placeholder">{props.placeholder}</span>
             </Show>
           </span>
           <ChevronDown class="form-select-caret" size={iconSize()} />
         </button>
 
-        <Show when={open()}>
+        <Show when={listbox.open()}>
           <Portal>
             <div
               ref={menuRef}
+              id={menuId}
               class="form-select-menu"
               data-state="open"
               role="listbox"
-              aria-label={local.ariaLabel || local.label}
-              style={{
-                top: `${menuPos().top}px`,
-                left: `${menuPos().left}px`,
-                width: `${menuPos().width}px`,
-                "max-height": `${menuPos().maxHeight}px`,
-              }}
+              aria-label={props.ariaLabel || props.label}
+              style={listbox.style()}
+              onKeyDown={listbox.onMenuKeyDown}
             >
               <Show when={isSearchable()}>
                 <div class="form-select-search">
-                  <Search size={local.iconSize ?? 13} class="form-select-search-icon" />
+                  <Search size={props.iconSize ?? 13} class="form-select-search-icon" />
                   <input
                     ref={filterInputRef}
                     class="form-select-search-input"
@@ -265,7 +145,10 @@ export function FormSelect(props: FormSelectProps) {
                     value={filter()}
                     onInput={(e) => setFilter(e.currentTarget.value)}
                     onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
+                    aria-label="Search options"
+                    onKeyDown={(event) => {
+                      if (event.key === "Home" || event.key === "End") event.stopPropagation();
+                    }}
                   />
                 </div>
               </Show>
@@ -277,16 +160,16 @@ export function FormSelect(props: FormSelectProps) {
                   {(option) => (
                     <button
                       class="form-select-option"
-                      data-state={option.value === local.value ? "selected" : option.disabled ? "disabled" : "idle"}
+                      data-state={option.value === props.value ? "selected" : option.disabled ? "disabled" : "idle"}
                       type="button"
                       disabled={option.disabled}
                       role="option"
-                      aria-selected={option.value === local.value}
+                      aria-selected={option.value === props.value}
                       title={option.title || option.label}
                       onClick={() => selectOption(option)}
                     >
                       <span class="form-select-option-label">{option.label}</span>
-                      <Show when={option.value === local.value}>
+                      <Show when={option.value === props.value}>
                         <Check size={iconSize()} class="form-select-option-check" />
                       </Show>
                     </button>
@@ -297,7 +180,7 @@ export function FormSelect(props: FormSelectProps) {
           </Portal>
         </Show>
 
-        <Show when={local.showValidationStatus && touched()}>
+        <Show when={props.showValidationStatus && touched()}>
           <div class="form-select-status">
             <Show when={hasError()}>
               <div class="form-select-status-icon" data-state="error">
@@ -315,17 +198,17 @@ export function FormSelect(props: FormSelectProps) {
 
       <Show when={hasError()}>
         <div
-          id={`${local.id || local.name}-error`}
+          id={`${triggerId()}-error`}
           class="form-select-error"
           role="alert"
         >
-          {local.error || (local.required && "This field is required")}
+          {props.error || (props.required && "This field is required")}
         </div>
       </Show>
 
-      <Show when={local.helper && !hasError()}>
-        <div class="form-select-helper">
-          {local.helper}
+      <Show when={props.helper && !hasError()}>
+        <div id={`${triggerId()}-helper`} class="form-select-helper">
+          {props.helper}
         </div>
       </Show>
     </div>
@@ -350,126 +233,57 @@ export type FormMultiSelectProps = {
 } & FormSelectAppearanceProps;
 
 export function FormMultiSelect(props: FormMultiSelectProps) {
-  const [local, others] = splitProps(props, [
-    "values",
-    "onChange",
-    "options",
-    "placeholder",
-    "disabled",
-    "required",
-    "error",
-    "helper",
-    "label",
-    "maxSelections",
-    "size",
-    "iconSize",
-    "class",
-    "name",
-    "id",
-    "ariaLabel",
-  ]);
-  const iconSize = () => local.iconSize ?? 14;
+  const iconSize = () => props.iconSize ?? 14;
 
-  const [open, setOpen] = createSignal(false);
   const [touched, setTouched] = createSignal(false);
-  const [menuPos, setMenuPos] = createSignal({ top: 0, left: 0, width: 0, maxHeight: 240 });
+  const id = createUniqueId();
+  const triggerId = () => props.id || id;
+  const menuId = `${id}-listbox`;
   let controlRef: HTMLDivElement | undefined;
   let triggerBoxRef: HTMLDivElement | undefined;
+  let triggerRef: HTMLButtonElement | undefined;
   let menuRef: HTMLDivElement | undefined;
-
-  const updateMultiMenuPosition = () => {
-    if (!triggerBoxRef || !open()) return;
-    const rect = computeFloatingPosition(triggerBoxRef, {
-      preferred: "bottom",
-      defaultMaxHeight: 240,
-      align: "left",
-    });
-    setMenuPos({ top: rect.top, left: rect.left, width: rect.width, maxHeight: rect.maxHeight });
-  };
-
-  createEffect(() => {
-    if (!open()) return;
-    updateMultiMenuPosition();
-    const handler = () => updateMultiMenuPosition();
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
+  const listbox = useListbox({
+    root: () => controlRef,
+    trigger: () => triggerRef,
+    anchor: () => triggerBoxRef,
+    menu: () => menuRef,
+    disabled: () => props.disabled,
+    position: () => ({ align: "left", defaultMaxHeight: 240 }),
+    onOpen: () => setTouched(true),
   });
 
   const selectedOptions = createMemo(() =>
-    local.options.filter((option) => local.values.includes(option.value)),
+    props.options.filter((option) => props.values.includes(option.value)),
   );
-  const hasError = createMemo(() => Boolean(local.error || (local.required && touched() && local.values.length === 0)));
-  const canSelectMore = createMemo(() => !local.maxSelections || local.values.length < local.maxSelections);
-
-  const close = () => setOpen(false);
-  const toggle = () => {
-    if (!local.disabled) {
-      setOpen((current) => !current);
-      setTouched(true);
-    }
-  };
+  const hasError = createMemo(() => Boolean(props.error || (props.required && touched() && props.values.length === 0)));
+  const canSelectMore = createMemo(() => !props.maxSelections || props.values.length < props.maxSelections);
 
   const toggleOption = (option: SelectControlOption) => {
-    const isSelected = local.values.includes(option.value);
+    const isSelected = props.values.includes(option.value);
     if (option.disabled || (!isSelected && !canSelectMore())) {
       return;
     }
     if (isSelected) {
-      local.onChange(local.values.filter((v) => v !== option.value));
+      props.onChange(props.values.filter((v) => v !== option.value));
     } else {
-      local.onChange([...local.values, option.value]);
+      props.onChange([...props.values, option.value]);
     }
   };
 
-  const removeOption = (optionValue: string, event: Event) => {
-    event.stopPropagation();
-    local.onChange(local.values.filter((v) => v !== optionValue));
+  const removeOption = (optionValue: string) => {
+    props.onChange(props.values.filter((v) => v !== optionValue));
   };
-
-  const handleDocumentPointerDown = (event: PointerEvent) => {
-    const target = event.target;
-    if (target instanceof Node) {
-      if (controlRef?.contains(target)) return;
-      if (menuRef?.contains(target)) return;
-    }
-    close();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (local.disabled) {
-      return;
-    }
-    if (event.key === "Escape") {
-      close();
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      toggle();
-    }
-  };
-
-  onMount(() => {
-    document.addEventListener("pointerdown", handleDocumentPointerDown);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("pointerdown", handleDocumentPointerDown);
-  });
 
   return (
     <div
       ref={controlRef}
-      class={classNames("form-select-wrapper", local.class)}
+      class={classNames("form-select-wrapper", props.class)}
     >
-      <Show when={local.label}>
-        <label class="form-select-label" for={local.id}>
-          {local.label}
-          <Show when={local.required}>
+      <Show when={props.label}>
+        <label class="form-select-label" for={triggerId()}>
+          {props.label}
+          <Show when={props.required}>
             <span class="form-field-required" aria-label="required">
               *
             </span>
@@ -481,104 +295,102 @@ export function FormMultiSelect(props: FormMultiSelectProps) {
         ref={triggerBoxRef}
         class="form-select"
         data-variant="multiple"
-        data-size={local.size ?? "md"}
+        data-size={props.size ?? "md"}
         data-icon-size={iconSize()}
-        data-state={open() ? "open" : local.disabled ? "disabled" : "closed"}
+        data-state={listbox.open() ? "open" : props.disabled ? "disabled" : "closed"}
         data-validation={hasError() ? "error" : undefined}
       >
-        <button
-          class="form-select-trigger"
-          type="button"
-          disabled={local.disabled}
-          aria-label={local.ariaLabel}
-          aria-haspopup="listbox"
-          aria-expanded={open()}
-          onClick={toggle}
-          onKeyDown={handleKeyDown}
-        >
-          <div class="form-select-multi-values">
-            <Show
-              when={selectedOptions().length > 0}
-              fallback={
-                <span class="form-select-placeholder">{local.placeholder || "Select..."}</span>
-              }
-            >
-              <For each={selectedOptions()}>
-                {(option) => (
-                  <span class="form-select-tag">
-                    {option.label}
-                    <button
-                      type="button"
-                      class="form-select-tag-remove"
-                      onClick={(e) => removeOption(option.value, e)}
-                      aria-label={`Remove ${option.label}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                )}
-              </For>
-            </Show>
-          </div>
-          <ChevronDown class="form-select-caret" size={iconSize()} />
-        </button>
-
-        <Show when={open()}>
-          <Portal>
-          <div
-            ref={menuRef}
-            class="form-select-menu"
-            data-state="open"
-            role="listbox"
-            aria-label={local.ariaLabel || local.label}
-            style={{
-              top: `${menuPos().top}px`,
-              left: `${menuPos().left}px`,
-              width: `${menuPos().width}px`,
-              "max-height": `${menuPos().maxHeight}px`,
-            }}
+        <div class="form-select-multi-control">
+          <button
+            ref={triggerRef}
+            id={triggerId()}
+            class="form-select-trigger"
+            type="button"
+            disabled={props.disabled}
+            aria-label={props.ariaLabel}
+            aria-haspopup="listbox"
+            aria-expanded={listbox.open()}
+            aria-controls={listbox.open() ? menuId : undefined}
+            aria-invalid={hasError() || undefined}
+            aria-describedby={hasError() ? `${triggerId()}-error` : props.helper ? `${triggerId()}-helper` : undefined}
+            onClick={listbox.toggle}
+            onKeyDown={listbox.onTriggerKeyDown}
           >
-            <For each={local.options}>
-              {(option) => {
-                const isSelected = createMemo(() => local.values.includes(option.value));
-                const isDisabled = () => option.disabled || (!isSelected() && !canSelectMore());
-                return (
-                  <button
-                    class="form-select-option"
-                    data-state={isSelected() ? "selected" : isDisabled() ? "disabled" : "idle"}
-                    type="button"
-                    disabled={isDisabled()}
-                    role="option"
-                    aria-selected={isSelected()}
-                    title={option.title || option.label}
-                    onClick={() => toggleOption(option)}
-                  >
-                    <span class="form-select-option-label">{option.label}</span>
-                    <Show when={isSelected()}>
-                      <Check size={iconSize()} class="form-select-option-check" />
-                    </Show>
+            <Show when={!selectedOptions().length}>
+              <span class="form-select-placeholder">{props.placeholder || "Select..."}</span>
+            </Show>
+            <ChevronDown class="form-select-caret" size={iconSize()} />
+          </button>
+          <Show when={selectedOptions().length}>
+            <div class="form-select-multi-values" data-disabled={props.disabled ? "true" : undefined}>
+              <For each={selectedOptions()}>{(option) => (
+                <span class="form-select-tag">
+                  {option.label}
+                  <button type="button" class="form-select-tag-remove" disabled={props.disabled}
+                    onClick={() => { removeOption(option.value); triggerRef?.focus({ preventScroll: true }); }}
+                    aria-label={`Remove ${option.label}`}>
+                    ×
                   </button>
-                );
-              }}
+                </span>
+              )}</For>
+            </div>
+          </Show>
+        </div>
+
+        <Show when={listbox.open()}>
+          <Portal>
+            <div
+              ref={menuRef}
+              id={menuId}
+              class="form-select-menu"
+              data-state="open"
+              role="listbox"
+              aria-multiselectable="true"
+              aria-label={props.ariaLabel || props.label}
+              style={listbox.style()}
+              onKeyDown={listbox.onMenuKeyDown}
+            >
+              <For each={props.options}>
+                {(option) => {
+                  const isSelected = createMemo(() => props.values.includes(option.value));
+                  const isDisabled = () => option.disabled || (!isSelected() && !canSelectMore());
+                  return (
+                    <button
+                      class="form-select-option"
+                      data-state={isSelected() ? "selected" : isDisabled() ? "disabled" : "idle"}
+                      type="button"
+                      disabled={isDisabled()}
+                      role="option"
+                      aria-selected={isSelected()}
+                      title={option.title || option.label}
+                      onClick={() => toggleOption(option)}
+                    >
+                      <span class="form-select-option-label">{option.label}</span>
+                      <Show when={isSelected()}>
+                        <Check size={iconSize()} class="form-select-option-check" />
+                      </Show>
+                    </button>
+                  );
+                }}
               </For>
-          </div>
+            </div>
           </Portal>
         </Show>
       </div>
 
       <Show when={hasError()}>
         <div
-          id={`${local.id || local.name}-error`}
+          id={`${triggerId()}-error`}
           class="form-select-error"
           role="alert"
         >
-          {local.error || (local.required && "At least one option must be selected")}
+          {props.error || (props.required && "At least one option must be selected")}
         </div>
       </Show>
 
-      <Show when={local.helper && !hasError()}>
-        <div class="form-select-helper">
-          {local.helper}
+      <Show when={props.helper && !hasError()}>
+        <div id={`${triggerId()}-helper`} class="form-select-helper">
+          {props.helper}
         </div>
       </Show>
     </div>

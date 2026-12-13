@@ -1,8 +1,9 @@
-import "@/styles/browser-settings.css";
+import "@/styles/routes/browser-settings.css";
 
 import { batch, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { ChevronDown, Download, Globe, RefreshCw, RotateCcw, ShieldCheck } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { DataGate } from "@/components/State";
 import { BrowserProfiles } from "@/components/BrowserProfiles";
 import { FormInput } from "@/components/FormInput";
@@ -181,9 +182,9 @@ export function BrowserPage() {
                     label="About Browser setup"
                   />
                 </h2>
-                <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
+                <Button variant="secondary" size="sm" type="button" disabled={refreshing()} onClick={() => void refresh()}>
                   <RefreshCw size={13} class={refreshing() ? "spinner-animate" : ""} /> Refresh
-                </button>
+                </Button>
               </div>
               <div class="panel-body stack">
                 <div class="browser-setup-status" role="status" aria-live="polite">
@@ -197,17 +198,17 @@ export function BrowserPage() {
                 </Show>
                 <Show when={setup()}>{(value) => <>
                   <div class="row-wrap browser-setup-actions">
-                    <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={actionsDisabled()} onClick={() => void start("check")}>
+                    <Button variant="secondary" size="sm" type="button" disabled={actionsDisabled()} onClick={() => void start("check")}>
                       <ShieldCheck size={14} /> Check browser
-                    </button>
+                    </Button>
                     <Show when={!value().installed} fallback={
-                      <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("repair")}>
+                      <Button variant="secondary" size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("repair")}>
                         <RotateCcw size={14} /> Reinstall browser
-                      </button>
+                      </Button>
                     }>
-                      <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("install")}>
+                      <Button variant="primary" size="sm" type="button" disabled={actionsDisabled() || !value().installation_supported} onClick={() => void start("install")}>
                         <Download size={14} /> Install browser
-                      </button>
+                      </Button>
                     </Show>
                   </div>
                   <Show when={!value().installation_supported && value().installation_unavailable_reason}>
@@ -264,10 +265,10 @@ export function BrowserPage() {
               <section class="panel browser-viewer-card">
                 <div class="panel-header">
                   <h2 class="panel-title">Live viewer</h2>
-                  <button class="btn" data-variant="ghost" data-size="sm" type="button" disabled={busy() || saving()}
+                  <Button variant="ghost" size="sm" type="button" disabled={busy() || saving()}
                     onClick={() => batch(() => { setDraft(STREAM_QUALITY, 50); selectStreamSize(2); })}>
                     <RotateCcw size={13} /> Reset viewer defaults
-                  </button>
+                  </Button>
                 </div>
                 <fieldset class="browser-settings-fields" disabled={busy() || saving()}>
                   <Show when={payload().settings[STREAM_QUALITY]}>{info =>

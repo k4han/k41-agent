@@ -1,8 +1,9 @@
 import { Star } from "lucide-solid";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
-import { computeFloatingPosition } from "@/lib/floating";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
 import { classNames } from "@/lib/utils";
 import { resolveModelAndProvider } from "@/lib/modelSelection";
 import { favoriteKey, parseFavoriteKey, useModelFavorites } from "@/lib/useModelFavorites";
@@ -99,33 +100,16 @@ export function ModelPicker(props: ModelPickerProps) {
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const { favorites, isFavorite, toggleFavorite } = useModelFavorites();
-  const [menuPos, setMenuPos] = createSignal({ top: 0, left: 0, width: 0, maxHeight: 320 });
   let rootRef: HTMLDivElement | undefined;
   let inputRef: HTMLInputElement | undefined;
   let controlRef: HTMLDivElement | undefined;
   let menuRef: HTMLDivElement | undefined;
 
-  const updateMenuPosition = () => {
-    if (!controlRef || !open()) return;
-    const rect = computeFloatingPosition(controlRef, {
-      preferred: props.dropdownPlacement === "top" ? "top" : "bottom",
-      defaultMaxHeight: 320,
-      align: "left",
-    });
-    setMenuPos({ top: rect.top, left: rect.left, width: rect.width, maxHeight: rect.maxHeight });
-  };
-
-  createEffect(() => {
-    if (!open()) return;
-    updateMenuPosition();
-    const handler = () => updateMenuPosition();
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
+  const { style: menuStyle } = useFloatingMenu({
+    open, anchor: () => controlRef,
+    position: () => ({ preferred: props.dropdownPlacement === "top" ? "top" : "bottom", defaultMaxHeight: 320, align: "left" }),
   });
+  createEffect(() => { if (props.disabled) setOpen(false); });
 
   const selectedProvider = createMemo(() => {
     if (props.resolveDefault) {
@@ -356,21 +340,7 @@ export function ModelPicker(props: ModelPickerProps) {
     selectChoice(exact || parseModelInput(value, selectedProvider()));
   };
 
-  onMount(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (target && rootRef?.contains(target)) return;
-      if (target && menuRef?.contains(target)) return;
-      if (open()) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    onCleanup(() => {
-      document.removeEventListener("mousedown", handlePointerDown);
-    });
-  });
+  useDismiss({ open, refs: [() => rootRef, () => menuRef], onDismiss: () => { setOpen(false); setQuery(""); } });
 
   return (
     <div
@@ -402,10 +372,6 @@ export function ModelPicker(props: ModelPickerProps) {
               event.preventDefault();
               commitQuery();
             }
-            if (event.key === "Escape") {
-              setOpen(false);
-              setQuery("");
-            }
           }}
         />
         <button
@@ -425,12 +391,7 @@ export function ModelPicker(props: ModelPickerProps) {
         <div
           ref={menuRef}
           class="model-picker-dropdown model-picker-dropdown--portal"
-          style={{
-            top: `${menuPos().top}px`,
-            left: `${menuPos().left}px`,
-            width: `${menuPos().width}px`,
-            "max-height": `${menuPos().maxHeight}px`,
-          }}
+          style={menuStyle()}
         >
           <Show
             when={hasDropdownContent()}

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 
 async function loadModule(path) {
-  const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  const { outputFiles: [bundle] } = buildSync({
+    entryPoints: [fileURLToPath(new URL(path, import.meta.url))],
+    bundle: true, write: false, format: "esm",
   });
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+  return import(`data:text/javascript;base64,${Buffer.from(bundle.text).toString("base64")}`);
 }
 
 const acp = await loadModule("../src/lib/acp.ts");

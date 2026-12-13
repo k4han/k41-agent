@@ -46,6 +46,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
+import { Button } from "@/components/Button";
 import { AgentPicker } from "@/components/AgentPicker";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
@@ -949,9 +950,9 @@ export function PlanReviewView(props: {
               onChange={setTargetAgent}
               ariaLabel="Target agent"
             />
-            <button
-              class="btn plan-review-approve-btn"
-              data-variant="primary"
+            <Button
+              class="plan-review-approve-btn"
+              variant="primary"
               type="button"
               onClick={approve}
               disabled={!canAct() || !targetAgent().trim()}
@@ -960,7 +961,7 @@ export function PlanReviewView(props: {
             >
               <Check size={15} />
               <span>Approve</span>
-            </button>
+            </Button>
           </div>
           <div class="plan-review-feedback-row">
             <textarea
@@ -977,8 +978,8 @@ export function PlanReviewView(props: {
                 }
               }}
             />
-            <button
-              class="btn plan-review-feedback-btn"
+            <Button
+              class="plan-review-feedback-btn"
               type="button"
               onClick={submitFeedback}
               disabled={!canAct() || !feedback().trim()}
@@ -987,7 +988,7 @@ export function PlanReviewView(props: {
             >
               <Pencil size={15} />
               <span>Send input</span>
-            </button>
+            </Button>
           </div>
         </div>
       </Show>
@@ -1212,7 +1213,7 @@ export function ToolCallDetail(props: {
                 <Show when={outputPending()}>
                   <Show when={outputError()} fallback={<div class="muted" role="status">Loading full output…</div>}>
                     <div role="status">
-                      Full output could not be loaded. <button type="button" class="btn" onClick={() => setOutputRetry(value => value + 1)}>Retry</button>
+                      Full output could not be loaded. <Button type="button"  onClick={() => setOutputRetry(value => value + 1)}>Retry</Button>
                     </div>
                   </Show>
                 </Show>
@@ -1652,17 +1653,16 @@ function HtmlPreviewBlock(props: {
                 onOpenNewTab={handleOpenNewTab}
                 isDialog={true}
               />
-              <button
-                class="btn"
-                data-size="sm"
-                data-icon-only="true"
+              <Button
+                size="sm"
+                iconOnly
                 type="button"
                 onClick={() => setExpanded(false)}
                 title="Close"
                 aria-label="Close preview popup"
               >
                 <X size={15} />
-              </button>
+              </Button>
             </div>
           </div>
         }

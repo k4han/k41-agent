@@ -1,3 +1,4 @@
+import { Switch } from "@/components/Switch";
 import "@/styles/routes/backends.css";
 
 import {
@@ -16,6 +17,7 @@ import {
   TriangleAlert,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { DataGate } from "@/components/State";
 import { EmptyState } from "@/components/EmptyState";
 import { useToast } from "@/components/Toast";
@@ -459,19 +461,17 @@ export function BackendsPage() {
             contentWidth="wide"
             actions={
               <div class="row-wrap" style={{ gap: "8px" }}>
-                <button
-                  class="btn"
-                  data-size="sm"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() => navigate("/settings/providers?tab=workspace")}
                 >
                   <ArrowLeft size={14} />
                   Back to Environments
-                </button>
-                <button
-                  class="btn"
-                  data-variant="primary"
-                  data-size="sm"
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
                   type="button"
                   disabled={pending().length === 0 || busy()[name()] === "save"}
                   onClick={() => void saveBackend(name())}
@@ -480,7 +480,7 @@ export function BackendsPage() {
                   {busy()[name()] === "save"
                     ? "Saving..."
                     : `Save changes ${pending().length ? `(${pending().length})` : ""}`}
-                </button>
+                </Button>
               </div>
             }
           >
@@ -524,23 +524,12 @@ export function BackendsPage() {
                             }
                           >
                             <div class="backend-toggle-cell">
-                              <button
-                                class="toggle-control"
-                                data-state={isEnabled(def()!) ? "checked" : "unchecked"}
-                                type="button"
-                                role="switch"
-                                aria-checked={isEnabled(def()!)}
-                                aria-label={`Enable ${def()!.title} backend`}
+                              <Switch
+                                checked={isEnabled(def()!)}
+                                ariaLabel={`Enable ${def()!.title} backend`}
                                 disabled={busy()[name()] === "toggle"}
-                                onClick={() => void toggleEnabled(def()!, !isEnabled(def()!))}
-                              >
-                                <span class="toggle-track">
-                                  <span class="toggle-thumb" />
-                                </span>
-                                <span class="toggle-label">
-                                  {isEnabled(def()!) ? "Enabled" : "Disabled"}
-                                </span>
-                              </button>
+                                onChange={() => void toggleEnabled(def()!, !isEnabled(def()!))}
+                              />
                             </div>
                           </Show>
                         </div>
@@ -639,29 +628,19 @@ function BackendCard(props: {
       <footer class="backend-card-footer">
         <Show when={props.backend.toggleable}>
           <div class="backend-toggle-cell" onClick={(e) => e.stopPropagation()}>
-            <button
-              class="toggle-control"
-              data-state={props.status === "enabled" ? "checked" : "unchecked"}
-              type="button"
-              role="switch"
-              aria-checked={props.status === "enabled"}
-              aria-label={`Enable ${props.backend.title} backend`}
+            <Switch
+              checked={props.status === "enabled"}
+              ariaLabel={`Enable ${props.backend.title} backend`}
               disabled={props.busy === "toggle"}
-              onClick={() => props.onToggle(props.status !== "enabled")}
-            >
-              <span class="toggle-track">
-                <span class="toggle-thumb" />
-              </span>
-              <span class="toggle-label">Enabled</span>
-            </button>
+              onChange={() => props.onToggle(props.status !== "enabled")}
+            />
           </div>
         </Show>
 
         <div class="backend-card-actions">
-          <button
-            class="btn"
-            data-variant="primary"
-            data-size="sm"
+          <Button
+            variant="primary"
+            size="sm"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -670,7 +649,7 @@ function BackendCard(props: {
           >
             <SettingsIcon size={13} />
             Configure
-          </button>
+          </Button>
         </div>
       </footer>
     </article>

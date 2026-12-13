@@ -1,6 +1,8 @@
+import { Switch } from "@/components/Switch";
 import { createSignal, For, Show } from "solid-js";
 import { Plus, RefreshCw, Search, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DashboardTable } from "@/components/DashboardTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -178,10 +180,10 @@ export function McpTab() {
   return (
     <div class="stack">
       <div class="row-wrap-end">
-        <button class="btn" data-variant="primary" type="button" onClick={() => setShowCreate(true)}>
+        <Button variant="primary" type="button" onClick={() => setShowCreate(true)}>
           <Plus size={14} />
           Add custom server
-        </button>
+        </Button>
       </div>
 
       <DataGate data={loadError() ? undefined : servers()} error={loadError()} onRetry={load}>
@@ -217,20 +219,12 @@ export function McpTab() {
                     <td>{server.transport}</td>
                     <td>
                       <div class="mcp-status-cell">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={server.enabled}
-                          aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
-                          class="toggle-control"
-                          data-state={server.enabled ? "checked" : "unchecked"}
-                          onClick={() => void toggleServer(server.name, !server.enabled)}
+                        <Switch
+                          checked={server.enabled}
+                          ariaLabel={`${server.enabled ? "Disable" : "Enable"} ${server.name}`}
                           title={server.enabled ? "Disable server" : "Enable server"}
-                        >
-                          <div class="toggle-track">
-                            <div class="toggle-thumb" />
-                          </div>
-                        </button>
+                          onChange={() => void toggleServer(server.name, !server.enabled)}
+                        />
                         <Show when={server.enabled} fallback={<span class="badge" data-variant="warning">disabled</span>}>
                           <Show when={!server.error} fallback={<span class="badge" data-variant="danger" title={server.error}>error</span>}>
                             <span class="badge" data-variant={server.loaded ? "success" : "default"}>
@@ -243,27 +237,25 @@ export function McpTab() {
                     <td>{server.tool_count}</td>
                     <td>
                       <div class="row-wrap-end">
-                        <button
-                          class="btn"
-                          data-size="sm"
+                        <Button
+                          size="sm"
                           type="button"
                           onClick={() => void reloadServer(server.name)}
                           aria-label={`Reload tools for ${server.name}`}
                           title="Reload tools"
                         >
                           <RefreshCw size={13} />
-                        </button>
-                        <button
-                          class="btn"
-                          data-variant="danger"
-                          data-size="sm"
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
                           type="button"
                           aria-label={`Delete ${server.name}`}
                           onClick={() => setDeleteTargetName(server.name)}
                           title="Delete server"
                         >
                           <Trash2 size={13} />
-                        </button>
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -286,10 +278,10 @@ export function McpTab() {
                       if (event.key === "Enter") void searchMarketplace();
                     }}
                   />
-                  <button class="btn" type="button" onClick={() => void searchMarketplace()} disabled={searching()}>
+                  <Button type="button" onClick={() => void searchMarketplace()} disabled={searching()}>
                     <Search size={14} />
                     {searching() ? "Searching..." : "Search"}
-                  </button>
+                  </Button>
                 </div>
                 <div class="grid-3">
                   <For each={results()} fallback={
@@ -317,9 +309,9 @@ export function McpTab() {
                         </div>
                         <div class="mcp-popular-card-footer">
                           <span class="hint">{server.auth_summary}</span>
-                          <button class="btn" data-size="sm" type="button" onClick={() => setInstallTarget(server)}>
+                          <Button size="sm" type="button" onClick={() => setInstallTarget(server)}>
                             Install
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     )}
@@ -327,9 +319,9 @@ export function McpTab() {
                 </div>
                 <Show when={nextCursor()}>
                   <div class="row-wrap-end">
-                    <button class="btn" type="button" onClick={() => void searchMarketplace(nextCursor())} disabled={searching()}>
+                    <Button type="button" onClick={() => void searchMarketplace(nextCursor())} disabled={searching()}>
                       Load more
-                    </button>
+                    </Button>
                   </div>
                 </Show>
               </div>

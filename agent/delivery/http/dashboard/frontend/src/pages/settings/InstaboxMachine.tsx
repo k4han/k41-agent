@@ -1,3 +1,4 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
@@ -19,10 +20,11 @@ import {
   Unlock,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { DataGate } from "@/components/State";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { WorkspaceDesktop } from "@/components/WorkspaceDesktop";
-import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/Toast";
 import {
   ACTIVE_OPERATION_STATUSES,
@@ -35,7 +37,7 @@ import {
   type InstaboxSnapshot,
 } from "@/lib/instabox";
 import { useVisibleInterval } from "@/lib/useVisibleInterval";
-import "@/styles/instabox.css";
+import "@/styles/routes/instabox.css";
 
 import { SettingsLayout } from "./SettingsLayout";
 import { SettingsTabBar, type SettingsTabItem } from "./shared";
@@ -259,18 +261,18 @@ export function InstaboxMachinePage() {
               </div>
               <div class="instabox-machine-actions">
                 <Show when={state() === "stopped"}>
-                  <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("start")}><Play size={13} /> Start</button>
+                  <Button size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("start")}><Play size={13} /> Start</Button>
                 </Show>
                 <Show when={state() === "suspended"}>
-                  <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("resume")}><Play size={13} /> Resume</button>
+                  <Button size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("resume")}><Play size={13} /> Resume</Button>
                 </Show>
                 <Show when={state() === "running"}>
-                  <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("suspend")}><Pause size={13} /> Suspend</button>
-                  <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("stop")}><CircleStop size={13} /> Stop</button>
-                  <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void fork()}><GitFork size={13} /> Fork</button>
+                  <Button size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("suspend")}><Pause size={13} /> Suspend</Button>
+                  <Button size="sm" type="button" disabled={!!busy()} onClick={() => void machineAction("stop")}><CircleStop size={13} /> Stop</Button>
+                  <Button size="sm" type="button" disabled={!!busy()} onClick={() => void fork()}><GitFork size={13} /> Fork</Button>
                 </Show>
-                <button class="btn" data-size="sm" type="button" disabled={!!busy()} onClick={() => void refreshAll()}><RefreshCw size={13} /> Refresh</button>
-                <button class="btn" data-variant="danger" data-size="sm" type="button" disabled={!!busy()} onClick={() => setConfirm({ kind: "delete-machine" })}><Trash2 size={13} /> Delete</button>
+                <Button size="sm" type="button" disabled={!!busy()} onClick={() => void refreshAll()}><RefreshCw size={13} /> Refresh</Button>
+                <Button variant="danger" size="sm" type="button" disabled={!!busy()} onClick={() => setConfirm({ kind: "delete-machine" })}><Trash2 size={13} /> Delete</Button>
               </div>
             </div>
             <Show when={forkHint()}><p class="instabox-hint" role="status">{forkHint()}</p></Show>
@@ -295,12 +297,11 @@ export function InstaboxMachinePage() {
                         label="About port access"
                       />
                     </span>
-                    <select value={portAccess()} onChange={(e) => setPortAccess(e.currentTarget.value as "private" | "public")}>
-                      <option value="private">Private (token link)</option>
-                      <option value="public">Public</option>
-                    </select>
+                    <SelectControl ariaLabel="Port access" value={portAccess()} size="sm"
+                      onChange={(value) => setPortAccess(value as "private" | "public")}
+                      options={[{ value: "private", label: "Private (token link)" }, { value: "public", label: "Public" }]} />
                   </label>
-                  <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={!!busy()} onClick={() => void publishPort()}>Publish</button>
+                  <Button variant="primary" size="sm" type="button" disabled={!!busy()} onClick={() => void publishPort()}>Publish</Button>
                 </div>
                 <Show when={ports().length > 0} fallback={<p class="instabox-hint">No published ports.</p>}>
                   <div class="instabox-table-wrap">
@@ -315,31 +316,31 @@ export function InstaboxMachinePage() {
                               <td class="mono">{port.url || "—"}</td>
                               <td>
                                 <div class="instabox-row-actions">
-                                  <button class="btn" data-size="sm" type="button" onClick={() => void openPort(port)}><ExternalLink size={12} /> Open</button>
-                                  <button class="btn" data-size="sm" type="button" onClick={() => void copyPort(port)}><Copy size={12} /> Copy link</button>
-                                  <button class="btn" data-size="sm" type="button" disabled={!!busy()}
+                                  <Button size="sm" type="button" onClick={() => void openPort(port)}><ExternalLink size={12} /> Open</Button>
+                                  <Button size="sm" type="button" onClick={() => void copyPort(port)}><Copy size={12} /> Copy link</Button>
+                                  <Button size="sm" type="button" disabled={!!busy()}
                                     onClick={() => void run("change access", async () => {
                                       await instaboxApi.setPortAccess(machineId(), port.port, port.access === "private" ? "public" : "private");
                                       await loadPorts();
                                     })}>
                                     {port.access === "private" ? "Make public" : "Make private"}
-                                  </button>
+                                  </Button>
                                   <Show when={port.access === "private"}>
-                                    <button class="btn" data-size="sm" type="button" disabled={!!busy()}
+                                    <Button size="sm" type="button" disabled={!!busy()}
                                       onClick={() => void run("rotate token", async () => {
                                         await instaboxApi.rotatePort(machineId(), port.port);
                                         await loadPorts();
                                       }, "Token rotated. Old links stop working.")}>
                                       <KeyRound size={12} /> Rotate
-                                    </button>
+                                    </Button>
                                   </Show>
-                                  <button class="btn" data-variant="danger" data-size="sm" type="button" disabled={!!busy()}
+                                  <Button variant="danger" size="sm" type="button" disabled={!!busy()}
                                     onClick={() => void run("close port", async () => {
                                       await instaboxApi.closePort(machineId(), port.port);
                                       await loadPorts();
                                     })}>
                                     Close
-                                  </button>
+                                  </Button>
                                 </div>
                               </td>
                             </tr>
@@ -356,7 +357,7 @@ export function InstaboxMachinePage() {
               <section class="instabox-panel">
                 <div class="instabox-form">
                   <label>Snapshot name<input type="text" maxLength={63} placeholder="optional" value={snapshotName()} onInput={(e) => setSnapshotName(e.currentTarget.value)} /></label>
-                  <button class="btn" data-variant="primary" data-size="sm" type="button" disabled={!!busy()} onClick={() => void createSnapshot()}><Camera size={13} /> Create snapshot</button>
+                  <Button variant="primary" size="sm" type="button" disabled={!!busy()} onClick={() => void createSnapshot()}><Camera size={13} /> Create snapshot</Button>
                 </div>
                 <Show when={machineSnapshots().length > 0} fallback={<p class="instabox-hint">No snapshots yet.</p>}>
                   <div class="instabox-table-wrap">
@@ -372,12 +373,12 @@ export function InstaboxMachinePage() {
                               <td>{formatTime(snapshot.createdAt)}</td>
                               <td>
                                 <div class="instabox-row-actions">
-                                  <button class="btn" data-size="sm" type="button" disabled={!!busy() || snapshot.state !== "ready"}
-                                    onClick={() => void machineFromSnapshot(snapshot)}>New machine</button>
-                                  <button class="btn" data-size="sm" type="button" disabled={!!busy() || snapshot.state !== "ready"}
-                                    onClick={() => setConfirm({ kind: "restore", snapshot, step: "machine" })}><RotateCcw size={12} /> Restore</button>
-                                  <button class="btn" data-variant="danger" data-size="sm" type="button" disabled={!!busy()}
-                                    onClick={() => setConfirm({ kind: "delete-snapshot", snapshot })}><Trash2 size={12} /></button>
+                                  <Button size="sm" type="button" disabled={!!busy() || snapshot.state !== "ready"}
+                                    onClick={() => void machineFromSnapshot(snapshot)}>New machine</Button>
+                                  <Button size="sm" type="button" disabled={!!busy() || snapshot.state !== "ready"}
+                                    onClick={() => setConfirm({ kind: "restore", snapshot, step: "machine" })}><RotateCcw size={12} /> Restore</Button>
+                                  <Button variant="danger" size="sm" type="button" disabled={!!busy()}
+                                    onClick={() => setConfirm({ kind: "delete-snapshot", snapshot })}><Trash2 size={12} /></Button>
                                 </div>
                               </td>
                             </tr>
@@ -434,12 +435,12 @@ export function InstaboxMachinePage() {
         )}
       </DataGate>
 
-      <TypedConfirmDialog
+      <ConfirmDialog
         open={confirm() !== null}
-        busy={!!busy()}
+        loading={!!busy()}
         title={confirm()?.kind === "delete-machine" ? "Delete machine"
           : confirm()?.kind === "delete-snapshot" ? "Delete snapshot" : "Restore machine from snapshot"}
-        expected={(() => {
+        requireTypedText={(() => {
           const current = confirm();
           if (!current) return "";
           if (current.kind === "delete-machine") return machineId();
@@ -463,7 +464,7 @@ export function InstaboxMachinePage() {
           </p>
           <p class="instabox-hint">Step {(confirm() as { step: string }).step === "machine" ? "1 of 2: machine ID" : "2 of 2: snapshot ID"}</p>
         </Show>
-      </TypedConfirmDialog>
+      </ConfirmDialog>
     </SettingsLayout>
   );
 }

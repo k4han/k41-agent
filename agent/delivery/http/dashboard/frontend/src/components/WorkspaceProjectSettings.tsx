@@ -1,8 +1,9 @@
 import "@/styles/routes/projects.css";
-import "@/styles/workspace-project-settings.css";
+import "@/styles/routes/workspace-project-settings.css";
 
 import { FileText, Folder, Globe, KeyRound, Puzzle, SlidersHorizontal } from "lucide-solid";
 import { createSignal, createUniqueId, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { Button } from "@/components/Button";
 import { ProjectBrowserProfiles } from "@/components/ProjectBrowserProfiles";
 import { ProjectGeneral } from "@/components/ProjectGeneral";
 import { ProjectInstructions } from "@/components/ProjectInstructions";
@@ -117,7 +118,7 @@ export function WorkspaceProjectSettings(props: {
             <Match when={section() === "general"}>
               <Show when={loading()}><p class="hint" role="status">Loading project settings...</p></Show>
               <Show when={error()}><div class="project-error" role="alert">
-                {error()} <button class="btn" type="button" onClick={() => void load()}>Retry</button>
+                {error()} <Button type="button" onClick={() => void load()}>Retry</Button>
               </div></Show>
               <Show when={project()}>{(current) => <>
                 <ProjectGeneral label={current().label} busy={saving()} onRename={saveName} onDirtyChange={props.onDirtyChange} />

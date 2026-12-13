@@ -4,6 +4,7 @@ import { ExternalLink, Square } from "lucide-solid";
 
 import { chatThreadHref } from "@/lib/chatThreads";
 import type { ActiveSession, SchedulerRun } from "@/types";
+import { Button } from "@/components/Button";
 
 export function RunningPill(props: { label?: string }) {
   return (
@@ -78,17 +79,16 @@ export function RunningNowPanel(props: {
                     <ExternalLink size={13} />
                     Open
                   </A>
-                  <button
-                    class="btn"
-                    data-variant="danger"
-                    data-size="sm"
+                  <Button
+                    variant="danger"
+                    size="sm"
                     type="button"
                     disabled={stopping()}
                     onClick={() => props.onStop(session)}
                   >
                     <Square size={11} fill="currentColor" />
                     {stopping() ? "Stopping..." : "Stop"}
-                  </button>
+                  </Button>
                 </div>
               </li>
             );

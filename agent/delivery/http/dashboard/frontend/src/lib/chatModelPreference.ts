@@ -1,10 +1,11 @@
+import { STORAGE_KEYS } from "./storage";
+
 export type ChatModelPreference = { agentName?: string; provider: string; model: string; customModel?: true };
 
-const storageKey = "k41.dashboard.lastChatModel";
 
 export function readChatModelPreference(): ChatModelPreference | null {
   try {
-    const value = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+    const value = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.LAST_CHAT_MODEL) || "null");
     if (
       !value
       || typeof value.provider !== "string"
@@ -32,7 +33,7 @@ export function writeChatModelPreference(selection: ChatModelPreference): void {
   const agentName = selection.agentName?.trim();
   if (!provider || !model) return;
   try {
-    window.localStorage.setItem(storageKey, JSON.stringify({
+    window.localStorage.setItem(STORAGE_KEYS.LAST_CHAT_MODEL, JSON.stringify({
       provider, model,
       ...(agentName ? { agentName } : {}),
       ...(selection.customModel === true ? { customModel: true } : {}),

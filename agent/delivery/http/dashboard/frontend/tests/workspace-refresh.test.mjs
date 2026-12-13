@@ -12,6 +12,8 @@ function load(path, dependencies = {}, globals = {}) {
   const exports = {};
   const context = { exports, AbortController, console, ...globals, require(name) {
     if (name === 'solid-js') return solid;
+    if (name === '@/lib/useVisiblePolling') return load('../src/lib/useVisiblePolling.ts', dependencies, globals);
+    if (name === '@/lib/useRefreshable') return load('../src/lib/useRefreshable.ts', dependencies, globals);
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
     return dependencies[name];
   } };

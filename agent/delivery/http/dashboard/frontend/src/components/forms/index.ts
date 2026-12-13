@@ -81,3 +81,4 @@ export {
   type FormActionsProps,
   type FormCardProps,
 } from "../FormLayout";
+export { Switch } from "../Switch";

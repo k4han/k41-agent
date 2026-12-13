@@ -2,7 +2,9 @@ import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, 
 
 import { apiFetch } from "@/lib/api";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
-import { createRefreshQueue, WORKSPACE_IDLE_POLL_MS, WORKSPACE_REFRESH_DELAY_MS } from "@/lib/workspaceRefresh";
+import { createRefreshDebounce } from "@/lib/useRefreshable";
+import { useDocumentVisibility, useVisiblePolling } from "@/lib/useVisiblePolling";
+import { createRefreshQueue, WORKSPACE_IDLE_POLL_MS } from "@/lib/workspaceRefresh";
 
 export type BrowserLifecycle = { state?: "active" | "waiting_for_human" | "idle" | "closed";
   expires_at?: number | null; source?: "conversation" | "scheduler" | "subagent" };
@@ -70,13 +72,12 @@ export function useBrowserSession(options: {
   const hasOpenSession = () => sessions().length > 0;
   const [error, setError] = createSignal("");
   const [connected, setConnected] = createSignal(false);
-  const [documentVisible, setDocumentVisible] = createSignal(document.visibilityState !== "hidden");
+  const documentVisible = useDocumentVisibility();
   let revision = 0;
   let discoveryRevision = 0;
   let announcedHandoff = "";
   let announcedAsyncHandoffs = new Set<string>();
   let queue: ReturnType<typeof createRefreshQueue> | undefined;
-  let refreshTimer: number | undefined;
   let dirty = false;
 
   const applyStatus = (next: BrowserStatus, thread: string) => {
@@ -102,16 +103,15 @@ export function useBrowserSession(options: {
     }
   }));
   const refresh = (invalidate = false) => queue?.refresh(invalidate) ?? Promise.resolve();
+  const deferredRefresh = createRefreshDebounce(() => {
+    dirty = false;
+    void refresh(true);
+  });
   const invalidate = () => {
     revision++;
     discoveryRevision++;
     dirty = true;
-    if (!documentVisible() || refreshTimer !== undefined) return;
-    refreshTimer = window.setTimeout(() => {
-      refreshTimer = undefined;
-      dirty = false;
-      void refresh(true);
-    }, WORKSPACE_REFRESH_DELAY_MS);
+    if (documentVisible()) deferredRefresh.schedule();
   };
 
   createEffect(on(options.threadId, (thread) => {
@@ -119,8 +119,7 @@ export function useBrowserSession(options: {
     announcedHandoff = "";
     announcedAsyncHandoffs = new Set();
     dirty = false;
-    window.clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    deferredRefresh.clear();
     batch(() => {
       setStatus(null);
       setDiscoveredSessions([]);
@@ -156,15 +155,11 @@ export function useBrowserSession(options: {
   const interval = createMemo(() => !options.threadId() || !documentVisible() || !options.visible() ? 0
     : options.active() && hasOpenSession() && !connected() ? 5000
     : options.active() && connected() ? 0 : WORKSPACE_IDLE_POLL_MS);
-  createEffect(() => {
-    const delay = interval();
-    if (!delay) return;
-    let timer: number;
-    const poll = async () => { await refresh(); if (!stopped) timer = window.setTimeout(poll, delay); };
-    let stopped = false;
-    timer = window.setTimeout(poll, delay);
-    onCleanup(() => { stopped = true; window.clearTimeout(timer); });
-  });
+  useVisiblePolling({ intervalMs: interval, visible: documentVisible, onTick: () => refresh() });
+  createEffect(on(documentVisible, (visible) => {
+    if (!visible) deferredRefresh.clear();
+    else if (dirty || options.visible()) invalidate();
+  }, { defer: true }));
   createEffect(on(() => options.visible() && documentVisible(), (visible, previous) => {
     if (visible && previous === false) invalidate();
   }));
@@ -186,21 +181,12 @@ export function useBrowserSession(options: {
         });
       }
     };
-    const visibilityChanged = () => {
-      const visible = document.visibilityState !== "hidden";
-      setDocumentVisible(visible);
-      if (!visible) { window.clearTimeout(refreshTimer); refreshTimer = undefined; }
-      else if (dirty || options.visible()) invalidate();
-    };
     const events = [CUSTOM_DOM_EVENTS.BROWSER_SESSION_CHANGED, CUSTOM_DOM_EVENTS.SUBAGENT_TASK_UPDATED, CUSTOM_DOM_EVENTS.SESSIONS_RECONNECTED,
       CUSTOM_DOM_EVENTS.THREAD_STOP_RUNNING, CUSTOM_DOM_EVENTS.SCHEDULER_RUN_UPDATED, "k41-browser-handoff"];
     for (const event of events) window.addEventListener(event, changed);
-    document.addEventListener("visibilitychange", visibilityChanged);
     onCleanup(() => {
       revision++;
-      window.clearTimeout(refreshTimer);
       for (const event of events) window.removeEventListener(event, changed);
-      document.removeEventListener("visibilitychange", visibilityChanged);
     });
   });
   return { status, sessions, sessionKey, hasOpenSession, handoffs, requestedSession, error, applyStatus, refresh, invalidate, setConnected };

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 
-const source = await readFile(new URL("../src/lib/permissionMode.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+const { outputFiles: [bundle] } = buildSync({
+  entryPoints: [fileURLToPath(new URL("../src/lib/permissionMode.ts", import.meta.url))],
+  bundle: true, write: false, format: "esm",
 });
-const mode = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const mode = await import(`data:text/javascript;base64,${Buffer.from(bundle.text).toString("base64")}`);
 const store = new Map();
 const storage = { getItem: (key) => store.get(key), setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) };
 

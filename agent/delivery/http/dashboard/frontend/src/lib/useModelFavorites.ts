@@ -1,6 +1,6 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { STORAGE_KEYS } from "./storage";
+import { createPersistentSignal } from "@/lib/persistentSignal";
 
-const favoritesStorageKey = "k41.dashboard.modelFavorites";
 const favoritesChangedEvent = "k41:model-favorites-changed";
 const keySeparator = "\u001f";
 
@@ -15,9 +15,9 @@ export function parseFavoriteKey(key: string): ModelFavorite | null {
   return provider && model ? { provider, model } : null;
 }
 
-function readFavorites(): string[] {
+function readFavorites(value: string | null): string[] {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(favoritesStorageKey) || "[]");
+    const parsed = JSON.parse(value || "[]");
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((item): item is ModelFavorite =>
@@ -30,19 +30,14 @@ function readFavorites(): string[] {
   }
 }
 
-function writeFavorites(keys: string[]): void {
-  const favorites = keys.map(parseFavoriteKey).filter((item) => item !== null);
-  try {
-    window.localStorage.setItem(favoritesStorageKey, JSON.stringify(favorites));
-  } catch {
-    return;
-  }
-  window.dispatchEvent(new Event(favoritesChangedEvent));
-}
+const [favorites, setFavorites] = createPersistentSignal({
+  key: STORAGE_KEYS.MODEL_FAVORITES,
+  parse: readFavorites,
+  serialize: (keys) => JSON.stringify(keys.map(parseFavoriteKey).filter((item) => item !== null)),
+  changedEvent: favoritesChangedEvent,
+});
 
 export function useModelFavorites() {
-  const [favorites, setFavorites] = createSignal<string[]>([]);
-
   const isFavorite = (choice: ModelFavorite) =>
     !!choice.model && favorites().includes(favoriteKey(choice.provider, choice.model));
 
@@ -54,22 +49,7 @@ export function useModelFavorites() {
       ? current.filter((item) => item !== key)
       : [...current, key].sort();
     setFavorites(next);
-    writeFavorites(next);
   };
-
-  onMount(() => {
-    const refresh = () => setFavorites(readFavorites());
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === favoritesStorageKey || event.key === null) refresh();
-    };
-    refresh();
-    window.addEventListener(favoritesChangedEvent, refresh);
-    window.addEventListener("storage", handleStorage);
-    onCleanup(() => {
-      window.removeEventListener(favoritesChangedEvent, refresh);
-      window.removeEventListener("storage", handleStorage);
-    });
-  });
 
   return { favorites, isFavorite, toggleFavorite };
 }

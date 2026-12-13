@@ -23,9 +23,10 @@ import {
   Trash2,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { DataGate } from "@/components/State";
 import { Dialog } from "@/components/Dialog";
-import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/Toast";
 import { apiFetch, deleteJson, postJson } from "@/lib/api";
 import { API_PATHS } from "@/lib/endpoints";
@@ -486,16 +487,15 @@ export function SandboxesPage() {
                     onInput={(event) => setSearch(event.currentTarget.value)}
                   />
                 </div>
-                <button
-                  class="btn"
-                  data-size="sm"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() => void refresh()}
                   disabled={busy()}
                 >
                   <RefreshCw size={13} class={busy() ? "spinner-animate" : ""} />
                   Refresh
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -617,12 +617,12 @@ export function SandboxesPage() {
         )}
       </DataGate>
 
-      <TypedConfirmDialog
+      <ConfirmDialog
         open={typedDelete()}
         title="Delete Instabox machine"
-        expected={deleteTarget()?.sandbox_id || ""}
+        requireTypedText={deleteTarget()?.sandbox_id || ""}
         confirmLabel="Delete machine"
-        busy={deleting()}
+        loading={deleting()}
         onClose={cancelDelete}
         onConfirm={() => void performDelete()}
       >
@@ -630,7 +630,7 @@ export function SandboxesPage() {
           The machine and its disk are deleted permanently and any chat threads that reference it are detached.
           Snapshots of the machine are kept.
         </p>
-      </TypedConfirmDialog>
+      </ConfirmDialog>
 
       <Dialog
         open={deleteTarget() !== null && !typedDelete()}
@@ -641,24 +641,22 @@ export function SandboxesPage() {
         onClose={cancelDelete}
         footer={
           <div class="row-wrap" style={{ "justify-content": "flex-end", gap: "8px" }}>
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={cancelDelete}
               disabled={deleting()}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="danger"
+            </Button>
+            <Button
+              variant="danger"
               type="button"
               onClick={() => void performDelete()}
               disabled={deleting()}
             >
               <Trash2 size={14} />
               {deleting() ? "Deleting…" : "Delete sandbox"}
-            </button>
+            </Button>
           </div>
         }
       >
@@ -776,21 +774,21 @@ function SandboxRowView(props: {
             </A>
           </Show>
           <Show when={machineControls() && (isPaused() || isStopped())}>
-            <button
-              class="btn sandbox-action"
-              data-size="sm"
+            <Button
+              class="sandbox-action"
+              size="sm"
               type="button"
               disabled={machineBusy()}
               onClick={() => props.onMachineAction(props.row, isPaused() ? "resume" : "start")}
             >
               <Play size={12} />
               {machineBusy() ? "Working…" : isPaused() ? "Resume" : "Start"}
-            </button>
+            </Button>
           </Show>
           <Show when={machineControls() && props.row.status === "started"}>
-            <button
-              class="btn sandbox-action"
-              data-size="sm"
+            <Button
+              class="sandbox-action"
+              size="sm"
               type="button"
               disabled={machineBusy()}
               onClick={() => props.onMachineAction(props.row, "fork")}
@@ -798,12 +796,12 @@ function SandboxRowView(props: {
             >
               <GitFork size={12} />
               Fork
-            </button>
+            </Button>
           </Show>
           <Show when={canStop()}>
-            <button
-              class="btn sandbox-action"
-              data-size="sm"
+            <Button
+              class="sandbox-action"
+              size="sm"
               type="button"
               disabled={stopBusy()}
               onClick={() => props.onStop(props.row)}
@@ -811,12 +809,12 @@ function SandboxRowView(props: {
             >
               <CircleStop size={12} />
               {stopBusy() ? "Stopping…" : "Stop"}
-            </button>
+            </Button>
           </Show>
           <Show when={canArchive()}>
-            <button
-              class="btn sandbox-action"
-              data-size="sm"
+            <Button
+              class="sandbox-action"
+              size="sm"
               type="button"
               disabled={archiveBusy()}
               onClick={() => props.onArchive(props.row)}
@@ -824,12 +822,12 @@ function SandboxRowView(props: {
             >
               <Show when={props.row.backend === "instabox"} fallback={<Archive size={12} />}><Pause size={12} /></Show>
               {archiveBusy() ? labels().busy : labels().idle}
-            </button>
+            </Button>
           </Show>
-          <button
-            class="btn sandbox-action"
-            data-variant="danger"
-            data-size="sm"
+          <Button
+            class="sandbox-action"
+            variant="danger"
+            size="sm"
             type="button"
             onClick={() => props.onDelete(props.row)}
             title={
@@ -841,7 +839,7 @@ function SandboxRowView(props: {
           >
             <Trash2 size={12} />
             Delete
-          </button>
+          </Button>
         </div>
       </td>
     </tr>

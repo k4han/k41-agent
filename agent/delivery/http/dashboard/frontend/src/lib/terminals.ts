@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 
 import { apiFetch } from "@/lib/api";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
-import { createRefreshQueue, WORKSPACE_REFRESH_DELAY_MS } from "@/lib/workspaceRefresh";
+import { useRefreshable } from "@/lib/useRefreshable";
 
 const BASE = "/dashboard-api/workspace/terminals";
 
@@ -41,9 +41,6 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
   const [listed, setListed] = createSignal<{ query: string; result: TerminalList }>();
   const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set());
   const [error, setError] = createSignal("");
-  let current: ReturnType<typeof createRefreshQueue> | undefined;
-  let timer: number | undefined;
-  let revision = 0;
   const scopedResult = () => {
     const entry = listed();
     return entry?.query === query() ? entry.result : undefined;
@@ -53,43 +50,13 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
     const hidden = dismissed();
     return result && hidden.size ? { ...result, sessions: result.sessions.filter((session) => !hidden.has(session.id)) } : result;
   });
-  const refresh = () => current?.refresh(true);
-  const invalidate = () => {
-    if (!current || timer !== undefined) return;
-    timer = window.setTimeout(() => {
-      timer = undefined;
-      void refresh();
-    }, WORKSPACE_REFRESH_DELAY_MS);
-  };
-
-  createEffect(on(() => [query(), visible()] as const, ([scope, enabled]) => {
-    setError("");
-    if (!scope || !enabled) return;
-    const controller = new AbortController();
-    const queue = createRefreshQueue(async () => {
-      const requestedRevision = revision;
-      try {
-        const result = await terminalApi.list(scope, controller.signal);
-        if (!controller.signal.aborted && requestedRevision === revision) {
-          setListed({ query: scope, result });
-          setError("");
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not load terminals.");
-        }
-      }
-    });
-    current = queue;
-    void queue.refresh();
-    onCleanup(() => {
-      controller.abort();
-      queue.dispose();
-      current = undefined;
-      window.clearTimeout(timer);
-      timer = undefined;
-    });
-  }));
+  const { refresh, invalidate, bumpRevision } = useRefreshable({
+    scope: () => visible() ? query() || undefined : undefined,
+    fetcher: terminalApi.list,
+    onResult: (result, scope) => { setListed({ query: scope, result }); setError(""); },
+    onError: (error) => setError(error instanceof Error ? error.message : "Could not load terminals."),
+    onScopeChange: () => setError(""),
+  });
 
   onMount(() => {
     window.addEventListener(CUSTOM_DOM_EVENTS.TERMINAL_SESSIONS_CHANGED, invalidate);
@@ -102,7 +69,7 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
 
   const update = (scope: string, session: TerminalSession) => {
     if (scope !== query()) return;
-    revision += 1;
+    bumpRevision();
     const entries = scopedResult()?.sessions ?? [];
     setListed({
       query: scope,
@@ -117,5 +84,5 @@ export function useWorkspaceTerminals(query: () => string, visible: () => boolea
 
   const dismiss = (id: string) => setDismissed((ids) => new Set(ids).add(id));
 
-  return { data, error, refresh, update, dismiss };
+  return { data, error, refresh: () => refresh(true), update, dismiss };
 }

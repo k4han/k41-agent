@@ -19,6 +19,7 @@ import {
   Lock,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { SelectControl } from "@/components/SelectControl";
@@ -703,8 +704,8 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                       </Show>
                     </div>
 
-                    <button
-                      class="btn workspace-browse-btn"
+                    <Button
+                      class="workspace-browse-btn"
                       type="button"
                       disabled={props.disabled}
                       onClick={openBrowser}
@@ -712,18 +713,18 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                     >
                       <FolderOpen size={14} />
                       <span>Browse</span>
-                    </button>
+                    </Button>
 
-                    <button
-                      class="btn workspace-apply-btn"
-                      data-variant="primary"
+                    <Button
+                      class="workspace-apply-btn"
+                      variant="primary"
                       type="button"
                       disabled={resolveDisabled() || isCurrentPathActive()}
                       onClick={() => commitSelection()}
                     >
                       <Check size={14} />
                       <span>{isCurrentPathActive() ? "Current" : "Use Folder"}</span>
-                    </button>
+                    </Button>
                   </div>
 
                   {/* QUICK JUMP CHIP */}
@@ -770,16 +771,16 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                       <Show
                         when={isTempActive()}
                         fallback={
-                          <button
-                            class="btn workspace-temp-btn"
-                            data-variant="primary"
+                          <Button
+                            class="workspace-temp-btn"
+                            variant="primary"
                             type="button"
                             disabled={props.disabled}
                             onClick={() => commitSelection()}
                           >
                             <Sparkles size={14} />
                             <span>Activate</span>
-                          </button>
+                          </Button>
                         }
                       >
                         <span class="workspace-active-tag">
@@ -830,16 +831,16 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                         </button>
                       </Show>
                     </div>
-                    <button
-                      class="btn workspace-refresh-icon-btn"
-                      data-icon-only="true"
+                    <Button
+                      class="workspace-refresh-icon-btn"
+                      iconOnly
                       type="button"
                       disabled={repositoriesLoading()}
                       title="Reload repositories"
                       onClick={() => void loadRepositories()}
                     >
                       <RefreshCw size={13} class={repositoriesLoading() ? "workspace-spinning" : ""} />
-                    </button>
+                    </Button>
                   </div>
 
                   <div class="workspace-options-scroll">
@@ -931,16 +932,16 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                       </Show>
                     </div>
 
-                    <button
-                      class="btn workspace-apply-btn"
-                      data-variant="primary"
+                    <Button
+                      class="workspace-apply-btn"
+                      variant="primary"
                       type="button"
                       disabled={resolveDisabled()}
                       onClick={() => commitSelection()}
                     >
                       <Cloud size={14} />
                       <span>{sandboxId().trim() ? "Attach" : "Create New"}</span>
-                    </button>
+                    </Button>
                   </div>
 
                   {/* SANDBOX SEARCH */}
@@ -1039,20 +1040,19 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
               <span class="workspace-browser-path-val">{browsePayload()?.path || "(none)"}</span>
             </div>
             <div class="workspace-browser-actions">
-              <button class="btn" data-size="sm" type="button" onClick={closeBrowser}>
+              <Button size="sm" type="button" onClick={closeBrowser}>
                 Cancel
-              </button>
-              <button
-                class="btn"
-                data-variant="primary"
-                data-size="sm"
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 type="button"
                 disabled={!browsePayload()?.path}
                 onClick={chooseCurrentBrowsePath}
               >
                 <Check size={13} />
                 <span>Choose This Folder</span>
-              </button>
+              </Button>
             </div>
           </div>
         }
@@ -1060,9 +1060,9 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
         <div class="workspace-browser">
           {/* HEADER NAVIGATION */}
           <div class="workspace-browser-header">
-            <button
-              class="btn workspace-browser-nav-btn"
-              data-icon-only="true"
+            <Button
+              class="workspace-browser-nav-btn"
+              iconOnly
               type="button"
               disabled={
                 browseLoading() ||
@@ -1084,7 +1084,7 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
               onClick={() => void loadBrowsePath(browsePayload()?.parent)}
             >
               <ArrowUp size={14} />
-            </button>
+            </Button>
 
             <div class="workspace-browser-breadcrumbs">
               <For each={pathSegments()}>
@@ -1116,9 +1116,9 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                 ariaLabel="Copy current path"
                 iconSize={13}
               />
-              <button
-                class="btn workspace-browser-nav-btn"
-                data-icon-only="true"
+              <Button
+                class="workspace-browser-nav-btn"
+                iconOnly
                 type="button"
                 disabled={browseLoading()}
                 title="Refresh folder listing"
@@ -1126,7 +1126,7 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                 onClick={() => void loadBrowsePath(browsePayload()?.path || localDraft())}
               >
                 <RefreshCw size={13} class={browseLoading() ? "workspace-spinning" : ""} />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1173,10 +1173,10 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
               </Show>
             </div>
 
-            <button
-              class="btn workspace-browser-new-folder-toggle"
-              data-variant={createFolderOpen() ? "primary" : "default"}
-              data-size="sm"
+            <Button
+              class="workspace-browser-new-folder-toggle"
+              variant={createFolderOpen() ? "primary" : "default"}
+              size="sm"
               type="button"
               disabled={browseLoading() || !(browsePayload()?.path || localDraft())}
               title="Create new folder"
@@ -1184,7 +1184,7 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
             >
               <Plus size={13} />
               <span>New Folder</span>
-            </button>
+            </Button>
           </div>
 
           {/* INLINE NEW FOLDER CREATOR */}
@@ -1211,19 +1211,17 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                 }}
                 ref={(el) => setTimeout(() => el?.focus(), 50)}
               />
-              <button
-                class="btn"
-                data-variant="primary"
-                data-size="sm"
+              <Button
+                variant="primary"
+                size="sm"
                 type="button"
-                disabled={createFolderResolving() || !newFolderName().trim()}
+                disabled={!newFolderName().trim()} loading={createFolderResolving()} loadingText={"Creating..."}
                 onClick={() => void handleCreateFolderSubmit()}
               >
-                {createFolderResolving() ? "Creating..." : "Create"}
-              </button>
-              <button
-                class="btn"
-                data-size="sm"
+                Create
+              </Button>
+              <Button
+                size="sm"
                 type="button"
                 disabled={createFolderResolving()}
                 onClick={() => {
@@ -1232,7 +1230,7 @@ export function WorkspaceSelector(props: WorkspaceSelectorProps) {
                 }}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </Show>
 

@@ -21,6 +21,7 @@ import {
 } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { ModelPicker } from "@/components/ModelPicker";
@@ -215,15 +216,15 @@ export function ModelPoolsPage() {
       description="Group models under one name and use them in priority order. If a model encounters rate limits or downtime, requests automatically fall back to the next member."
       contentWidth="wide"
       actions={
-        <button class="btn" data-variant="primary" disabled={busy()} onClick={() => select("new")}>
+        <Button type="submit" variant="primary" disabled={busy()} onClick={() => select("new")}>
           <Plus size={14} /> New Pool
-        </button>
+        </Button>
       }
     >
       <Show when={error()}>
         <div class="panel">
           <p role="alert">{error()}</p>
-          <button class="btn" onClick={() => void load()}>Retry</button>
+          <Button type="submit" onClick={() => void load()}>Retry</Button>
         </div>
       </Show>
 
@@ -238,20 +239,20 @@ export function ModelPoolsPage() {
               </div>
               <div class="model-pools-sidebar-controls">
                 <Show when={pools().length > 1}>
-                  <button
-                    class="btn model-pools-mobile-only"
-                    data-size="sm"
-                    data-icon-only="true"
+                  <Button
+                    class="model-pools-mobile-only"
+                    size="sm"
+                    iconOnly
                     type="button"
                     title={mobileView() === "carousel" ? "Switch to list view" : "Switch to carousel view"}
                     onClick={() => setMobileView(mobileView() === "carousel" ? "list" : "carousel")}
                   >
                     <List size={13} />
-                  </button>
-                  <button
-                    class="btn model-pools-mobile-only"
-                    data-size="sm"
-                    data-icon-only="true"
+                  </Button>
+                  <Button
+                    class="model-pools-mobile-only"
+                    size="sm"
+                    iconOnly
                     type="button"
                     title={mobileCollapsed() ? "Expand pools list" : "Collapse pools list"}
                     onClick={() => setMobileCollapsed(!mobileCollapsed())}
@@ -259,7 +260,7 @@ export function ModelPoolsPage() {
                     <Show when={mobileCollapsed()} fallback={<ChevronUp size={13} />}>
                       <ChevronDown size={13} />
                     </Show>
-                  </button>
+                  </Button>
                 </Show>
               </div>
             </div>
@@ -269,15 +270,14 @@ export function ModelPoolsPage() {
                 <span class="hint">
                   Pool: <strong class="mono">{selected() === "" ? "New Pool" : selected() ? `@pool/${selected()}` : "None"}</strong>
                 </span>
-                <button
-                  class="btn"
-                  data-variant="secondary"
-                  data-size="sm"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   onClick={() => setMobileCollapsed(false)}
                 >
                   Show Pools ({pools().length})
-                </button>
+                </Button>
               </div>
             </Show>
 
@@ -320,16 +320,16 @@ export function ModelPoolsPage() {
                           <>
                             <div class="model-pools-empty-icon"><Layers size={24} /></div>
                             <p><strong>No model pools yet.</strong> Create a pool to add priority models.</p>
-                            <button class="btn" data-variant="primary" data-size="sm" disabled={busy()} onClick={() => select("new")}>
+                            <Button type="submit" variant="primary" size="sm" disabled={busy()} onClick={() => select("new")}>
                               <Plus size={14} /> New Pool
-                            </button>
+                            </Button>
                           </>
                         }
                       >
                         <p class="hint">No pools match "{filter()}".</p>
-                        <button class="btn" data-size="sm" type="button" onClick={() => setFilter("")}>
+                        <Button size="sm" type="button" onClick={() => setFilter("")}>
                           Clear Filter
-                        </button>
+                        </Button>
                       </Show>
                     </div>
                   }
@@ -394,9 +394,9 @@ export function ModelPoolsPage() {
                 <div class="model-pools-empty-icon"><Layers size={36} /></div>
                 <h3>Select a pool or create a new one.</h3>
                 <p class="hint">Configure a prioritized cascade of models with automatic failover and recovery cooldowns.</p>
-                <button class="btn" data-variant="primary" disabled={busy()} onClick={() => select("new")}>
+                <Button type="submit" variant="primary" disabled={busy()} onClick={() => select("new")}>
                   <Plus size={14} /> New Pool
-                </button>
+                </Button>
               </div>
             }
           >
@@ -470,15 +470,14 @@ export function ModelPoolsPage() {
                       label="About priority models"
                     />
                   </div>
-                  <button
-                    class="btn"
-                    data-size="sm"
+                  <Button
+                    size="sm"
                     type="button"
                     disabled={busy() || !catalogs().length}
                     onClick={addMember}
                   >
                     <Plus size={14} /> Add Model
-                  </button>
+                  </Button>
                 </div>
 
                 <div class="model-pool-members-chain">
@@ -487,16 +486,15 @@ export function ModelPoolsPage() {
                     fallback={
                       <div class="model-pool-members-empty">
                         <p class="hint">No models in this pool yet.</p>
-                        <button
-                          class="btn"
-                          data-variant="primary"
-                          data-size="sm"
+                        <Button
+                          variant="primary"
+                          size="sm"
                           type="button"
                           disabled={busy() || !catalogs().length}
                           onClick={addMember}
                         >
                           <Plus size={14} /> Add Model
-                        </button>
+                        </Button>
                       </div>
                     }
                   >
@@ -572,10 +570,9 @@ export function ModelPoolsPage() {
                               )}</Show>
                             </div>
                             <div class="model-pool-member-actions">
-                              <button
-                                class="btn"
-                                data-size="sm"
-                                data-icon-only="true"
+                              <Button
+                                size="sm"
+                                iconOnly
                                 type="button"
                                 aria-label={`Move model ${index() + 1} up`}
                                 disabled={busy() || isFirst()}
@@ -583,11 +580,10 @@ export function ModelPoolsPage() {
                                 title="Move model up in priority"
                               >
                                 <ArrowUp size={14} />
-                              </button>
-                              <button
-                                class="btn"
-                                data-size="sm"
-                                data-icon-only="true"
+                              </Button>
+                              <Button
+                                size="sm"
+                                iconOnly
                                 type="button"
                                 aria-label={`Move model ${index() + 1} down`}
                                 disabled={busy() || isLast()}
@@ -595,11 +591,11 @@ export function ModelPoolsPage() {
                                 title="Move model down in priority"
                               >
                                 <ArrowDown size={14} />
-                              </button>
-                              <button
-                                class="btn model-pool-remove-btn"
-                                data-size="sm"
-                                data-icon-only="true"
+                              </Button>
+                              <Button
+                                class="model-pool-remove-btn"
+                                size="sm"
+                                iconOnly
                                 type="button"
                                 aria-label={`Remove model ${index() + 1}`}
                                 disabled={busy()}
@@ -611,7 +607,7 @@ export function ModelPoolsPage() {
                                 title="Remove model from pool"
                               >
                                 <Trash2 size={14} />
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         </div>
@@ -701,22 +697,20 @@ export function ModelPoolsPage() {
               {/* Action Buttons */}
               <div class="model-pool-actions">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <button
-                    class="btn"
-                    data-variant="primary"
+                  <Button
+                    variant="primary"
                     type="submit"
                     disabled={busy() || !dirty() || !form().members.length || form().members.some((member) => !member.model)}
                   >
                     <Save size={14} /> Save
-                  </button>
+                  </Button>
                   <Show when={dirty()}>
                     <span class="badge model-pool-unsaved-badge" data-variant="warning">Unsaved changes</span>
                   </Show>
                 </div>
                 <div class="model-pool-actions-secondary">
                   <Show when={selected()}>
-                    <button
-                      class="btn"
+                    <Button
                       type="button"
                       disabled={busy() || dirty()}
                       onClick={() =>
@@ -727,9 +721,8 @@ export function ModelPoolsPage() {
                       }
                     >
                       <Star size={14} /> Set Default
-                    </button>
-                    <button
-                      class="btn"
+                    </Button>
+                    <Button
                       type="button"
                       disabled={busy()}
                       onClick={() =>
@@ -744,16 +737,15 @@ export function ModelPoolsPage() {
                       }
                     >
                       <RefreshCw size={14} /> Reset State
-                    </button>
-                    <button
-                      class="btn"
-                      data-variant="danger"
+                    </Button>
+                    <Button
+                      variant="danger"
                       type="button"
                       disabled={busy()}
                       onClick={() => setDeleteTarget(selected())}
                     >
                       <Trash2 size={14} /> Delete
-                    </button>
+                    </Button>
                   </Show>
                 </div>
               </div>

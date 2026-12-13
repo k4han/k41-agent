@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { SelectControl } from "@/components/SelectControl";
 import { apiFetch } from "@/lib/api";
 import { isContextWindow, readModelProfiles, type ModelProfileDraft } from "@/lib/modelProfiles";
@@ -134,10 +135,10 @@ export function ProviderModelSettings(props: {
             <datalist id={`${id}-models`}>
               <For each={props.modelIds}>{(model) => <option value={model} />}</For>
             </datalist>
-            <button class="btn" type="button" onClick={selectModel}
+            <Button type="button" onClick={selectModel}
               disabled={props.disabled || !modelInput().trim() || modelInput().trim() === modelId()}>
               Edit model
-            </button>
+            </Button>
           </div>
         </div>
         <Show when={modelId()}>
@@ -208,7 +209,7 @@ export function ProviderModelSettings(props: {
                         if (newLevel().trim()) addLevel();
                       }
                     }} />
-                  <button class="btn" type="button" onClick={addLevel} disabled={!newLevel().trim()}>Add level</button>
+                  <Button type="button" onClick={addLevel} disabled={!newLevel().trim()}>Add level</Button>
                 </div>
                 <Show when={levelError()}><span id={`${id}-level-error`} class="form-field-error" role="alert">{levelError()}</span></Show>
               </div>

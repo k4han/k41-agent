@@ -1,3 +1,4 @@
+import { SelectControl } from "@/components/SelectControl";
 import "@/styles/agent-tools.css";
 
 import {
@@ -32,6 +33,7 @@ import {
   X,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { PermissionModePicker } from "@/components/PermissionModePicker";
@@ -529,9 +531,8 @@ export function AgentToolsTab(props: {
                     <Show
                       when={query() || selectedOnly() || category() !== "all"}
                     >
-                      <button
-                        class="btn"
-                        data-size="sm"
+                      <Button
+                        size="sm"
                         type="button"
                         onClick={() => {
                           setQuery("");
@@ -540,7 +541,7 @@ export function AgentToolsTab(props: {
                         }}
                       >
                         Clear filters
-                      </button>
+                      </Button>
                     </Show>
                   </div>
                 }
@@ -630,10 +631,10 @@ export function AgentToolsTab(props: {
                                   </span>
                                 </span>
                               </button>
-                              <button
-                                class="btn agent-tools-configure"
-                                data-variant="ghost"
-                                data-icon-only="true"
+                              <Button
+                                class="agent-tools-configure"
+                                variant="ghost"
+                                iconOnly
                                 type="button"
                                 aria-label={`Configure ${tool}`}
                                 title="View details and configuration"
@@ -647,7 +648,7 @@ export function AgentToolsTab(props: {
                                 >
                                   <Settings2 size={15} />
                                 </Show>
-                              </button>
+                              </Button>
                             </div>
                           )}
                         </For>
@@ -912,23 +913,15 @@ export function AgentToolsTab(props: {
                         </label>
                         <label>
                           Decision
-                          <select
-                            class="input"
-                            value={rule().effect}
-                            onChange={(event) =>
-                              update("effect", event.currentTarget.value)
-                            }
-                          >
-                            <option value="allow">Allow</option>
-                            <option value="ask">Ask</option>
-                            <option value="deny">Deny</option>
-                          </select>
+                          <SelectControl ariaLabel="Permission effect" value={rule().effect} onChange={(value) => update("effect", value)}
+                            options={[
+                              { value: "allow", label: "Allow" }, { value: "ask", label: "Ask" }, { value: "deny", label: "Deny" },
+                            ]} />
                         </label>
-                        <button
-                          class="btn"
-                          data-variant="ghost"
-                          data-size="sm"
-                          data-icon-only="true"
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
                           type="button"
                           aria-label={`Remove permission rule ${index + 1}`}
                           onClick={() =>
@@ -941,7 +934,7 @@ export function AgentToolsTab(props: {
                           }
                         >
                           <X size={15} />
-                        </button>
+                        </Button>
                       </div>
                     );
                   }}
@@ -953,9 +946,8 @@ export function AgentToolsTab(props: {
                       defaults.
                     </p>
                   </Show>
-                  <button
-                    class="btn"
-                    data-size="sm"
+                  <Button
+                    size="sm"
                     type="button"
                     onClick={() =>
                       props.onUpdate("tool_permissions", [
@@ -965,7 +957,7 @@ export function AgentToolsTab(props: {
                     }
                   >
                     Add permission rule
-                  </button>
+                  </Button>
                 </Show>
               </fieldset>
             </div>

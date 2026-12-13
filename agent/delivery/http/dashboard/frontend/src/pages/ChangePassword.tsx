@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { KeyRound } from "lucide-solid";
 
 import { postJson } from "@/lib/api";
+import { Button } from "@/components/Button";
 
 export function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = createSignal("1234");
@@ -70,11 +71,11 @@ export function ChangePasswordPage() {
                 value={confirmation()} onInput={(event) => setConfirmation(event.currentTarget.value)} />
             </div>
             {error() ? <div class="badge" data-variant="danger" role="alert">{error()}</div> : null}
-            <button class="btn" data-variant="primary" type="submit" disabled={loading()}>
+            <Button variant="primary" type="submit" disabled={loading()}>
               <KeyRound size={14} />
               {loading() ? "Saving..." : "Save new password"}
-            </button>
-            <button class="btn" type="button" disabled={loading()} onClick={logout}>Log out</button>
+            </Button>
+            <Button type="button" disabled={loading()} onClick={logout}>Log out</Button>
           </form>
         </div>
       </section>

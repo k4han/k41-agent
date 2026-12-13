@@ -1094,3 +1094,7 @@
     justify-content: flex-start;
   }
 }
+
+.connection-form-actions {
+  gap: 8px;
+}

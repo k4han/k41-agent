@@ -1,6 +1,7 @@
 import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { SelectControl } from "@/components/SelectControl";
 import { WorkspaceStorageStatus } from "@/components/WorkspaceStorageStatus";
 import { WorkspaceHostMirror } from "@/components/WorkspaceHostMirror";
@@ -73,13 +74,13 @@ export function WorkspaceRuntimePicker(props: {
     <Show when={!props.draft && selected() === "local" && props.payload.workspace?.execution.backend !== "local"}>
       <p>Execution will continue in the fixed host workspace after synchronization completes.</p>
     </Show>
-    <button class="btn" data-variant="primary" type="button"
+    <Button variant="primary" type="button"
       disabled={props.disabled || props.busy || unavailable() || needsPreview() || (selected() === currentBackend() && !recoverTemporary())}
       onClick={() => void props.onSwitch(selected())}>{props.busy ? "Switching backend..."
-        : props.draft ? "Use selected backend" : recoverTemporary() && selected() === currentBackend() ? "Recover environment" : "Switch backend"}</button>
+        : props.draft ? "Use selected backend" : recoverTemporary() && selected() === currentBackend() ? "Recover environment" : "Switch backend"}</Button>
     <Show when={transition()?.phase === "allocation_unknown" && props.onAbandon}>
-      <button class="btn" type="button" disabled={props.disabled || abandoning()}
-        onClick={() => void abandonSwitch()}>{abandoning() ? "Abandoning..." : "Abandon switch"}</button>
+      <Button type="button" disabled={props.disabled || abandoning()}
+        onClick={() => void abandonSwitch()}>{abandoning() ? "Abandoning..." : "Abandon switch"}</Button>
       <p role="status">Reconcile the provider inventory before abandoning. This only clears the blocked transition; it never provisions a duplicate environment.</p>
     </Show>
     <Show when={unavailable() && !transition()}>

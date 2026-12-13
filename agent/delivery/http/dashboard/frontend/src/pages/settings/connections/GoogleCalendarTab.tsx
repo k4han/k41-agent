@@ -1,3 +1,4 @@
+import { Switch } from "@/components/Switch";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import {
   CalendarDays,
@@ -9,6 +10,7 @@ import {
   Unplug,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { DataGate } from "@/components/State";
@@ -220,9 +222,8 @@ export function GoogleCalendarTab() {
                     </div>
 
                     <div class="gcal-account-actions">
-                      <button
-                        class="btn"
-                        data-size="sm"
+                      <Button
+                        size="sm"
                         type="button"
                         disabled={busy() === "connect"}
                         onClick={() => void connect()}
@@ -230,11 +231,10 @@ export function GoogleCalendarTab() {
                       >
                         <ExternalLink size={13} />
                         {busy() === "connect" ? "Opening..." : "Switch Account"}
-                      </button>
-                      <button
-                        class="btn"
-                        data-variant="danger"
-                        data-size="sm"
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
                         type="button"
                         disabled={busy() === "disconnect"}
                         onClick={() => setConfirmDisconnect(true)}
@@ -242,7 +242,7 @@ export function GoogleCalendarTab() {
                       >
                         <Unplug size={13} />
                         {busy() === "disconnect" ? "Disconnecting..." : "Disconnect"}
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -257,22 +257,14 @@ export function GoogleCalendarTab() {
                         />
                       </div>
                     </div>
-                    <button
+                    <Switch
+                      checked={data().enabled}
                       id="gcal-enabled"
-                      class="toggle-control"
-                      data-state={data().enabled ? "checked" : "unchecked"}
-                      type="button"
-                      role="switch"
-                      aria-checked={data().enabled}
-                      aria-labelledby="gcal-enabled-label"
+                      ariaLabelledBy="gcal-enabled-label"
                       disabled={busy() === "toggle"}
-                      onClick={() => void toggleEnabled(!data().enabled)}
-                    >
-                      <span class="toggle-track">
-                        <span class="toggle-thumb" />
-                      </span>
-                      <span class="toggle-text">{data().enabled ? "Enabled" : "Disabled"}</span>
-                    </button>
+                      onChange={() => void toggleEnabled(!data().enabled)}
+                      stateText={data().enabled ? "Enabled" : "Disabled"}
+                    />
                   </div>
                 </Show>
 
@@ -283,16 +275,15 @@ export function GoogleCalendarTab() {
                       Connect your Google Calendar account to let AI agents check your schedule,
                       find free slots, and manage meetings.
                     </p>
-                    <button
-                      class="btn"
-                      data-variant="primary"
+                    <Button
+                      variant="primary"
                       type="button"
                       disabled={!data().configured || busy() === "connect"}
                       onClick={() => void connect()}
                     >
                       <ExternalLink size={14} />
                       {busy() === "connect" ? "Connecting..." : "Connect Google Calendar"}
-                    </button>
+                    </Button>
                   </div>
                 </Show>
 
@@ -309,15 +300,14 @@ export function GoogleCalendarTab() {
                         <code class="gcal-code-break" title={data().redirect_uri}>
                           {data().redirect_uri || "—"}
                         </code>
-                        <button
-                          class="btn"
-                          data-size="sm"
+                        <Button
+                          size="sm"
                           type="button"
                           onClick={() => void copyRedirectUri()}
                         >
                           <Copy size={13} />
                           Copy
-                        </button>
+                        </Button>
                       </div>
                       <p class="hint" style={{ "margin-top": "4px" }}>
                         Add this exact URI to <strong>Authorized redirect URIs</strong> in your
@@ -390,9 +380,8 @@ export function GoogleCalendarTab() {
 
         <footer class="channel-card-footer">
           <div class="channel-card-actions">
-            <button
-              class="btn"
-              data-size="sm"
+            <Button
+              size="sm"
               type="button"
               disabled={busy() === "load"}
               onClick={() => void load()}
@@ -400,7 +389,7 @@ export function GoogleCalendarTab() {
             >
               <RefreshCw size={13} class={busy() === "load" ? "animate-spin" : ""} />
               {busy() === "load" ? "Refreshing..." : "Refresh"}
-            </button>
+            </Button>
           </div>
           <Show when={payload()?.updated_at}>
             <span class="hint" style={{ "font-size": "0.75rem" }}>

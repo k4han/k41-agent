@@ -1,9 +1,10 @@
 import { type Accessor, JSX, Show } from "solid-js";
+import { Button } from "@/components/Button";
 
-export function LoadingPanel() {
+export function LoadingPanel(props: { text?: string }) {
   return (
     <div class="panel" data-state="loading">
-      <div class="empty">Loading...</div>
+      <div class="empty">{props.text ?? "Loading..."}</div>
     </div>
   );
 }
@@ -15,9 +16,9 @@ export function ErrorPanel(props: { message: string; onRetry?: () => void }) {
         <div class="badge" data-variant="danger">Error</div>
         <div>{props.message}</div>
         <Show when={props.onRetry}>
-          <button class="btn" type="button" onClick={props.onRetry}>
+          <Button type="button" onClick={props.onRetry}>
             Retry
-          </button>
+          </Button>
         </Show>
       </div>
     </div>
@@ -28,6 +29,7 @@ export function DataGate<T>(props: {
   data: T | undefined;
   error: string;
   onRetry?: () => void;
+  loadingText?: string;
   children: (data: Accessor<NonNullable<T>>) => JSX.Element;
 }) {
   return (
@@ -41,7 +43,7 @@ export function DataGate<T>(props: {
           props.error ? (
             <ErrorPanel message={props.error} onRetry={props.onRetry} />
           ) : (
-            <LoadingPanel />
+            <LoadingPanel text={props.loadingText} />
           )
         }
       >

@@ -1,5 +1,6 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { SelectControl } from "@/components/SelectControl";
@@ -158,34 +159,32 @@ export function McpServerDialog(props: {
           when={props.mode === "create" || activeTab() === "config"}
           fallback={
             <div class="row-wrap" style={{ "justify-content": "flex-end", width: "100%" }}>
-              <button class="btn" type="button" onClick={props.onClose}>
+              <Button type="button" onClick={props.onClose}>
                 Close
-              </button>
+              </Button>
             </div>
           }
         >
           <div class="row-wrap" style={{ "justify-content": "space-between", width: "100%" }}>
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={runTest}
-              disabled={testing()}
+              loading={testing()} loadingText={"Testing..."}
             >
-              {testing() ? "Testing..." : "Test connection"}
-            </button>
+              Test connection
+            </Button>
             <div class="row-wrap">
-              <button class="btn" type="button" onClick={props.onClose}>
+              <Button type="button" onClick={props.onClose}>
                 Cancel
-              </button>
-              <button
-                class="btn"
-                data-variant="primary"
+              </Button>
+              <Button
+                variant="primary"
                 type="button"
                 onClick={handleSubmit}
-                disabled={submitting() || getMcpTransports().length === 0}
+                disabled={getMcpTransports().length === 0} loading={submitting()} loadingText={"Saving..."}
               >
-                {submitting() ? "Saving..." : "Save"}
-              </button>
+                Save
+              </Button>
             </div>
           </div>
         </Show>
@@ -194,24 +193,22 @@ export function McpServerDialog(props: {
       <div class="stack">
         <Show when={props.mode === "edit"}>
           <div class="row-wrap" style={{ "margin-bottom": "20px", "border-bottom": "1px solid var(--border-color, #e2e8f0)", "padding-bottom": "8px", gap: "8px" }}>
-            <button
-              class="btn"
-              data-variant={activeTab() === "tools" ? "primary" : "default"}
-              data-size="sm"
+            <Button
+              variant={activeTab() === "tools" ? "primary" : "default"}
+              size="sm"
               type="button"
               onClick={() => setActiveTab("tools")}
             >
               Tools ({props.initial?.tools?.length ?? 0})
-            </button>
-            <button
-              class="btn"
-              data-variant={activeTab() === "config" ? "primary" : "default"}
-              data-size="sm"
+            </Button>
+            <Button
+              variant={activeTab() === "config" ? "primary" : "default"}
+              size="sm"
               type="button"
               onClick={() => setActiveTab("config")}
             >
               Configuration
-            </button>
+            </Button>
           </div>
         </Show>
 
@@ -264,14 +261,13 @@ export function McpServerDialog(props: {
                 </div>
               </Show>
               <div style={{ "margin-top": "16px", display: "flex", "justify-content": "flex-end" }}>
-                <button
-                  class="btn"
-                  data-variant="primary"
+                <Button
+                  variant="primary"
                   type="button"
                   onClick={() => setActiveTab("config")}
                 >
                   Configure Server
-                </button>
+                </Button>
               </div>
             </div>
           }

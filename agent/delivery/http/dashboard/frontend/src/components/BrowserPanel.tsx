@@ -1,3 +1,4 @@
+import { SelectControl } from "@/components/SelectControl";
 import { ArrowLeft, ArrowRight, Camera, ChevronDown, Globe, LoaderCircle, Power, RefreshCw, Settings2, ShieldCheck } from "lucide-solid";
 import { A } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
@@ -10,7 +11,8 @@ import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { useBrowserSession, type BrowserSession } from "@/lib/useBrowserSession";
 import { useBrowserSelection } from "@/lib/useBrowserSelection";
 import type { BrowserProfile } from "@/types";
-import "@/styles/browser.css";
+import "@/styles/routes/browser.css";
+import { Button } from "@/components/Button";
 
 export function BrowserPanel(props: {
   threadId: string | null;
@@ -81,7 +83,12 @@ export function BrowserPanel(props: {
   const [selectedTab, setSelectedTab] = createSignal("");
   const [url, setUrl] = createSignal("");
   const [profilesOpen, setProfilesOpen] = createSignal(false);
-  const selectedProfileId = createMemo(() => status()?.profile_mode === "inherit" ? "" : status()?.selected_profile_id ?? status()?.profile_id ?? "");
+  const [pendingProfile, setPendingProfile] = createSignal<{ thread: string | null | undefined; id: string }>();
+  const selectedProfileId = createMemo(() => {
+    const pending = pendingProfile();
+    if (pending && pending.thread === props.threadId) return pending.id;
+    return status()?.profile_mode === "inherit" ? "" : status()?.selected_profile_id ?? status()?.profile_id ?? "";
+  });
   const sessionGeneration = createMemo(() => status()?.generation);
   const currentPageUrl = createMemo(() => status()?.tabs.find((tab) => tab.id === selectedTab())?.url || "");
   const connectionLabel = () => !status()?.open ? "No active session"
@@ -94,8 +101,6 @@ export function BrowserPanel(props: {
   let screen: HTMLCanvasElement | undefined;
   let viewport: HTMLDivElement | undefined;
   let keyboard: HTMLTextAreaElement | undefined;
-  let profileSelect: HTMLSelectElement | undefined;
-  let sessionSelect: HTMLSelectElement | undefined;
   let width = 1280;
   let height = 720;
   let viewerSession = "";
@@ -138,13 +143,6 @@ export function BrowserPanel(props: {
       .catch((cause) => { if (!disposed) setError(String(cause)); });
     onCleanup(() => { disposed = true; });
   });
-
-  const showSelectedProfile = () => { if (profileSelect) profileSelect.value = selectedProfileId(); };
-  // Replacing the options makes the select fall back to its first one, so apply the value afterwards.
-  createEffect(on([profilesOpen, profiles, selectedProfileId], showSelectedProfile));
-  createEffect(on([childSessions, selection.threadId], () => {
-    if (sessionSelect) sessionSelect.value = selection.threadId() || "";
-  }));
 
   createEffect(() => {
     const visible = props.open;
@@ -298,11 +296,11 @@ export function BrowserPanel(props: {
         <div class="browser-header-left">
           <Show when={childSessions().length}>
             <label class="browser-session-select">Session
-              <select ref={sessionSelect} aria-label="Browser session" value={selection.threadId() || ""}
-                onChange={(event) => selection.select(event.currentTarget.value)}>
-                <option value={props.threadId || ""}>Main agent</option>
-                <For each={childSessions()}>{(item) => <option value={item.thread_id}>{childLabel(item.thread_id, item.agent_name)}</option>}</For>
-              </select>
+              <SelectControl ariaLabel="Browser session" size="sm" value={selection.threadId() || ""} onChange={selection.select}
+                options={[
+                  { value: props.threadId || "", label: "Main agent" },
+                  ...childSessions().map((item) => ({ value: item.thread_id, label: childLabel(item.thread_id, item.agent_name) })),
+                ]} />
             </label>
           </Show>
           <Show when={status()?.tabs.length}>
@@ -327,19 +325,19 @@ export function BrowserPanel(props: {
         </div>
         <div class="browser-actions">
           <Show when={status()?.open && status()?.mode === "agent"}>
-            <button class="btn" data-size="sm" type="button" aria-label="Follow agent" aria-pressed={followAgent()}
+            <Button size="sm" type="button" aria-label="Follow agent" aria-pressed={followAgent()}
               title="Follow the agent's active browser tab" disabled={!connected() || followAgent()}
-              onClick={() => connection?.followAgent()}>{followAgent() ? "Following agent" : "Follow agent"}</button>
+              onClick={() => connection?.followAgent()}>{followAgent() ? "Following agent" : "Follow agent"}</Button>
           </Show>
           <Show when={selection.isMain()}><button class="workspace-icon-btn" type="button" title="Login profiles" aria-label="Login profiles"
             aria-expanded={profilesOpen()} aria-controls="browser-profiles" onClick={() => setProfilesOpen((value) => !value)}><Settings2 size={16} /></button>
           </Show>
           <button class="workspace-icon-btn" type="button" title="Reconnect viewer" aria-label="Reconnect viewer" disabled={!status()?.open}
             onClick={() => { setError(""); setAttempt((value) => value + 1); }}><RefreshCw size={15} /></button>
-          <Show when={selection.isMain() || status()?.open}><button class="btn" data-size="sm" disabled={working() || !selection.threadId() || (props.busy && !status()?.open)}
+          <Show when={selection.isMain() || status()?.open}><Button type="submit" size="sm" disabled={working() || !selection.threadId() || (props.busy && !status()?.open)}
             onClick={() => void action(() => apiFetch(selectedEndpoint(), { method: status()?.open ? "DELETE" : "POST" }))}>
             <Power size={14} />{status()?.open ? "Close browser" : "Open browser"}
-          </button></Show>
+          </Button></Show>
         </div>
       </header>
       <Show when={error()}><div class="thread-banner thread-banner-error" role="alert">{error()}</div></Show>
@@ -350,24 +348,28 @@ export function BrowserPanel(props: {
           : status()?.handoff_expired ? "The browser session ended before control was returned. Continue to notify the agent, or cancel this task."
           : pending().reason}</p>
         <div class="browser-actions">
-          <button class="btn" data-variant="primary" data-size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("return")}>
+          <Button type="submit" variant="primary" size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("return")}>
             {pending().expired ? "Continue after timeout" : status()?.handoff_expired ? "Continue after session loss" : "Return control to agent"}
-          </button>
-          <button class="btn" data-size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("cancel")}>Cancel browser task</button>
+          </Button>
+          <Button type="submit" size="sm" disabled={resumeDisabled()} onClick={() => void resumeHandoff("cancel")}>Cancel browser task</Button>
         </div>
       </div>}</Show>
       <Show when={profilesOpen() && selection.isMain()}><section class="browser-profiles" id="browser-profiles" aria-label="Login profile settings">
         <div class="browser-profiles-heading"><strong>Login profiles</strong><span>Reuse a saved login across conversations.</span></div>
         <div class="browser-actions">
-        <label class="browser-profile-select">Login profile <select ref={profileSelect} aria-label="Login profile" disabled={!props.threadId || status()?.open || props.busy || working()}
-          onChange={(event) => {
-            const profileId = event.currentTarget.value || null;
-            // A rejected choice changes no state, so nothing else would restore the saved option.
-            void action(() => apiFetch(endpoint(), { method: "PUT", json: { mode: profileId ? "profile" : "inherit", profile_id: profileId } })).then(showSelectedProfile);
-          }}>
-          <option value="">Use project or temporary conversation setting</option>
-          <For each={profiles()}>{(profile) => <option value={profile.profile_id}>{profile.name}</option>}</For>
-        </select></label>
+        <label class="browser-profile-select">Login profile <SelectControl ariaLabel="Login profile" size="sm" value={selectedProfileId()}
+          disabled={!props.threadId || status()?.open || props.busy || working()}
+          onChange={(value) => {
+            const profileId = value || null;
+            const pending = { thread: props.threadId, id: value };
+            setPendingProfile(pending);
+            void action(() => apiFetch(endpoint(), { method: "PUT", json: { mode: profileId ? "profile" : "inherit", profile_id: profileId } }))
+              .finally(() => setPendingProfile((current) => current === pending ? undefined : current));
+          }}
+          options={[
+            { value: "", label: "Use project or temporary conversation setting" },
+            ...profiles().map((profile) => ({ value: profile.profile_id, label: profile.name })),
+          ]} /></label>
         <A class="btn" data-size="sm" href="/settings/browser#login-profiles">Manage login profiles</A>
         </div>
         <p class="browser-profile-hint">Current profile: {profiles().find(profile => profile.profile_id === status()?.profile_id)?.name ?? "Default"}. Close the browser before changing this conversation's choice.</p>

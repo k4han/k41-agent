@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { Loader2, MessageSquarePlus, Square } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { useHomeSessions } from "@/components/home/useHomeSessions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -80,10 +81,9 @@ export function ActiveSessionsPanel(props: { initial: ActiveSession[] }) {
                       </div>
                     </div>
                   </A>
-                  <button
-                    class="btn"
-                    data-variant="warning"
-                    data-size="sm"
+                  <Button
+                    variant="warning"
+                    size="sm"
                     type="button"
                     title="Stop session"
                     disabled={stoppingId() !== ""}
@@ -96,7 +96,7 @@ export function ActiveSessionsPanel(props: { initial: ActiveSession[] }) {
                       <Loader2 size={12} class="spin-icon" />
                     </Show>
                     Stop
-                  </button>
+                  </Button>
                 </li>
               )}
             </For>

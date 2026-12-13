@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, JSX, Show, splitProps } from "solid-js";
+import { createMemo, createSignal, createUniqueId, JSX, Show, splitProps } from "solid-js";
+import { ChevronDown } from "lucide-solid";
 import type { ControlSize } from "@/components/controlAppearance";
 import { classNames } from "@/lib/utils";
 
@@ -54,55 +55,52 @@ export type FormSectionProps = {
   description?: string;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  titleAccessory?: JSX.Element;
+  actions?: JSX.Element;
+  keepMounted?: boolean;
   class?: string;
   children: JSX.Element;
 };
 
 export function FormSection(props: FormSectionProps) {
-  const [local] = splitProps(props, [
-    "title",
-    "description",
-    "collapsible",
-    "defaultCollapsed",
-    "class",
-    "children",
-  ]);
-
-  const [collapsed, setCollapsed] = createSignal(local.defaultCollapsed ?? false);
-
-  const toggleCollapse = () => {
-    if (local.collapsible) {
-      setCollapsed((prev: boolean) => !prev);
-    }
+  const bodyId = createUniqueId();
+  const [internalOpen, setInternalOpen] = createSignal(!props.defaultCollapsed);
+  const expanded = () => !props.collapsible || (props.open ?? internalOpen());
+  const toggle = () => {
+    const next = !expanded();
+    if (props.open === undefined) setInternalOpen(next);
+    props.onToggle?.(next);
   };
 
   return (
-    <div class={classNames("form-section", local.class)}>
-      <Show when={local.title}>
-        <div
-          class="form-section-header"
-          data-variant={local.collapsible ? "collapsible" : "default"}
-          onClick={toggleCollapse}
-        >
+    <section class={classNames("form-section", props.class)}>
+      <Show when={props.title || props.actions}>
+        <div class="form-section-header">
           <div class="form-section-header-content">
-            <h3 class="form-section-title">{local.title}</h3>
-            <Show when={local.description}>
-              <p class="form-section-description">{local.description}</p>
+            <div class="form-section-heading-row">
+              <h3 class="form-section-title">
+                <Show when={props.collapsible} fallback={props.title}>
+                  <button type="button" class="form-section-toggle" aria-expanded={expanded()} aria-controls={bodyId} onClick={toggle}>
+                    <ChevronDown size={14} class="form-section-collapse-icon" aria-hidden="true" />
+                    {props.title}
+                  </button>
+                </Show>
+              </h3>
+              {props.titleAccessory}
+            </div>
+            <Show when={props.description}>
+              <p class="form-section-description">{props.description}</p>
             </Show>
           </div>
-          <Show when={local.collapsible}>
-            <div class="form-section-collapse-icon" data-state={collapsed() ? "collapsed" : "expanded"}>
-              ▼
-            </div>
-          </Show>
+          {props.actions}
         </div>
       </Show>
-      <Show when={!collapsed()}>
-        <div class="form-section-body">
-          {local.children}
-        </div>
+      <Show when={props.keepMounted || expanded()}>
+        <div id={bodyId} class="form-section-body" hidden={!expanded()}>{props.children}</div>
       </Show>
-    </div>
+    </section>
   );
 }
 

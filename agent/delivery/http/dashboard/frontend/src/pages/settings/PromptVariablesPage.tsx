@@ -1,6 +1,8 @@
+import { useAsyncAction } from "@/lib/useAsyncAction";
 import { createMemo, createSignal, Show } from "solid-js";
 import { Edit3, Plus, RefreshCw, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { DashboardTable } from "@/components/DashboardTable";
@@ -51,7 +53,8 @@ export function PromptVariablesPage() {
   const [modalMode, setModalMode] = createSignal<"create" | "edit" | null>(null);
   const [currentName, setCurrentName] = createSignal("");
   const [form, setForm] = createSignal<PromptVariableForm>(blankForm());
-  const [saving, setSaving] = createSignal(false);
+  const { busy: saving, run: runSave } = useAsyncAction();
+  const { busy: deleting, run: runDelete } = useAsyncAction();
   const [deleteTargetName, setDeleteTargetName] = createSignal<string | null>(null);
   const { showToast } = useToast();
 
@@ -114,47 +117,24 @@ export function PromptVariablesPage() {
       return;
     }
 
-    if (saving()) {
-      return;
-    }
-    setSaving(true);
-    try {
-      if (modalMode() === "create") {
-        await postJson("/prompt-variables", payload);
-        showToast("Prompt variable created.");
-      } else {
-        await putJson(`/prompt-variables/${encodeURIComponent(currentName())}`, payload);
-        showToast("Prompt variable updated.");
-      }
-      closeModal();
-      await load();
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Failed to save prompt variable",
-        "error",
-      );
-    } finally {
-      setSaving(false);
-    }
+    const creating = modalMode() === "create";
+    await runSave(() => creating
+      ? postJson("/prompt-variables", payload)
+      : putJson(`/prompt-variables/${encodeURIComponent(currentName())}`, payload), {
+      success: creating ? "Prompt variable created." : "Prompt variable updated.",
+      error: "Failed to save prompt variable",
+      onSuccess: async () => { closeModal(); await load(); },
+    });
   };
 
   const confirmDeleteVariable = async () => {
     const name = deleteTargetName();
-    if (!name) {
-      return;
-    }
-    try {
-      await deleteJson(`/prompt-variables/${encodeURIComponent(name)}`);
-      showToast("Prompt variable deleted.");
-      await load();
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Failed to delete prompt variable",
-        "error",
-      );
-    } finally {
-      setDeleteTargetName(null);
-    }
+    if (!name) return;
+    await runDelete(() => deleteJson(`/prompt-variables/${encodeURIComponent(name)}`), {
+      success: "Prompt variable deleted.",
+      error: "Failed to delete prompt variable",
+      onSuccess: async () => { setDeleteTargetName(null); await load(); },
+    });
   };
 
   useCatalogAndLoad(load);
@@ -175,14 +155,14 @@ export function PromptVariablesPage() {
               onSearchInput={setQuery}
               actions={
                 <>
-                  <button class="btn" type="button" onClick={load}>
+                  <Button type="button" onClick={load}>
                     <RefreshCw size={14} />
                     Reload
-                  </button>
-                  <button class="btn" data-variant="primary" type="button" onClick={openCreate}>
+                  </Button>
+                  <Button variant="primary" type="button" onClick={openCreate}>
                     <Plus size={14} />
                     New Variable
-                  </button>
+                  </Button>
                 </>
               }
             />
@@ -239,20 +219,19 @@ export function PromptVariablesPage() {
                             </span>
                           }
                         >
-                          <button class="btn" data-size="sm" type="button" onClick={() => openEdit(variable)}>
+                          <Button size="sm" type="button" onClick={() => openEdit(variable)}>
                             <Edit3 size={13} />
                             Edit
-                          </button>
-                          <button
-                            class="btn"
-                            data-variant="danger"
-                            data-size="sm"
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
                             type="button"
                             onClick={() => setDeleteTargetName(variable.name)}
                           >
                             <Trash2 size={13} />
                             Delete
-                          </button>
+                          </Button>
                         </Show>
                       </div>
                     </td>
@@ -268,12 +247,12 @@ export function PromptVariablesPage() {
               onClose={closeModal}
               footer={
                 <>
-                  <button class="btn" type="button" disabled={saving()} onClick={closeModal}>
+                  <Button type="button" disabled={saving()} onClick={closeModal}>
                     Close
-                  </button>
-                  <button class="btn" data-variant="primary" type="button" disabled={saving()} onClick={saveVariable}>
-                    {saving() ? "Saving…" : "Save"}
-                  </button>
+                  </Button>
+                  <Button variant="primary" type="button" loading={saving()} loadingText={"Saving…"} onClick={saveVariable}>
+                    Save
+                  </Button>
                 </>
               }
             >
@@ -314,7 +293,8 @@ export function PromptVariablesPage() {
               message={<p>Are you sure you want to delete prompt variable <span class="mono">{deleteTargetName()}</span>?</p>}
               confirmLabel="Delete"
               variant="danger"
-              onClose={() => setDeleteTargetName(null)}
+              loading={deleting()}
+              onClose={() => { if (!deleting()) setDeleteTargetName(null); }}
               onConfirm={() => void confirmDeleteVariable()}
             />
           </div>

@@ -1,6 +1,8 @@
+import { Switch } from "@/components/Switch";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Check, Clock, Eye, MessageSquare, Monitor, Moon, Sun } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { useToast } from "@/components/Toast";
 import { FormSelect } from "@/components/FormSelect";
@@ -277,29 +279,21 @@ export function AppearancePage() {
                   <div id="appearance-terminal-prompt-label" class="appearance-option-title">Two-line terminal prompt</div>
                   <div id="appearance-terminal-prompt-hint" class="hint">When off, new workspace terminals use the host shell's prompt. Applies to all users.</div>
                 </div>
-                <button
-                  class="toggle-control"
-                  data-state={twoLineTerminalPrompt() ? "checked" : "unchecked"}
-                  type="button"
-                  role="switch"
-                  aria-checked={twoLineTerminalPrompt()}
-                  aria-labelledby="appearance-terminal-prompt-label"
-                  aria-describedby="appearance-terminal-prompt-hint"
+                <Switch
+                  checked={twoLineTerminalPrompt()}
+                  ariaLabelledBy="appearance-terminal-prompt-label"
+                  ariaDescribedBy="appearance-terminal-prompt-hint"
                   disabled={loadingConfig() || Boolean(configError()) || savingTerminalPrompt()}
-                  onClick={() => void toggleTerminalPrompt()}
-                >
-                  <span class="toggle-track">
-                    <span class="toggle-thumb" />
-                  </span>
-                  <span class="toggle-text">{twoLineTerminalPrompt() ? "On" : "Off"}</span>
-                </button>
+                  onChange={() => void toggleTerminalPrompt()}
+                  stateText={twoLineTerminalPrompt() ? "On" : "Off"}
+                />
               </div>
               <Show when={configError()}>
                 <div class="row-wrap" role="alert">
                   <span class="hint text-danger">{configError()}</span>
-                  <button class="btn" data-variant="secondary" data-size="sm" type="button" onClick={() => void loadServerSettings()}>
+                  <Button variant="secondary" size="sm" type="button" onClick={() => void loadServerSettings()}>
                     Retry
-                  </button>
+                  </Button>
                 </div>
               </Show>
             </div>
@@ -328,20 +322,12 @@ export function AppearancePage() {
               </div>
               <div class="row appearance-row-between">
                 <div id="appearance-workspace-results-label" class="appearance-option-title">Show workspace results</div>
-                <button
-                  class="toggle-control"
-                  data-state={showWorkspaceResults() ? "checked" : "unchecked"}
-                  type="button"
-                  role="switch"
-                  aria-checked={showWorkspaceResults()}
-                  aria-labelledby="appearance-workspace-results-label"
-                  onClick={() => setShowWorkspaceResults(!showWorkspaceResults())}
-                >
-                  <span class="toggle-track">
-                    <span class="toggle-thumb" />
-                  </span>
-                  <span class="toggle-text">{showWorkspaceResults() ? "Shown" : "Hidden"}</span>
-                </button>
+                <Switch
+                  checked={showWorkspaceResults()}
+                  ariaLabelledBy="appearance-workspace-results-label"
+                  onChange={() => setShowWorkspaceResults(!showWorkspaceResults())}
+                  stateText={showWorkspaceResults() ? "Shown" : "Hidden"}
+                />
               </div>
               <div class="row appearance-row-between">
                 <div class="settings-label-row">
@@ -351,20 +337,12 @@ export function AppearancePage() {
                     label="About Show model thinking"
                   />
                 </div>
-                <button
-                  class="toggle-control"
-                  data-state={showThinking() ? "checked" : "unchecked"}
-                  type="button"
-                  role="switch"
-                  aria-checked={showThinking()}
-                  aria-labelledby="appearance-show-thinking-label"
-                  onClick={toggleShowThinking}
-                >
-                  <span class="toggle-track">
-                    <span class="toggle-thumb" />
-                  </span>
-                  <span class="toggle-text">{showThinking() ? "Shown" : "Hidden"}</span>
-                </button>
+                <Switch
+                  checked={showThinking()}
+                  ariaLabelledBy="appearance-show-thinking-label"
+                  onChange={toggleShowThinking}
+                  stateText={showThinking() ? "Shown" : "Hidden"}
+                />
               </div>
             </div>
           </div>

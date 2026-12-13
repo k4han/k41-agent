@@ -7,8 +7,25 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   };
   const change = async (selector, value) => {
     await until(() => js(`!!document.querySelector(${JSON.stringify(selector)}) && !document.querySelector(${JSON.stringify(selector)}).disabled`), `enabled ${selector}`);
-    return js(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); })()`);
+    return js(`{
+      const input = document.querySelector(${JSON.stringify(selector)});
+      if (input.getAttribute("aria-haspopup") === "listbox") {
+        input.click();
+        const menu = document.getElementById(input.getAttribute("aria-controls"));
+        [...menu.querySelectorAll("[role=option]")].find(option => option.dataset.value === ${JSON.stringify(value)}).click();
+      } else {
+        input.value = ${JSON.stringify(value)};
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }`);
   };
+  const choiceValues = (selector) => js(`{
+    const input = document.querySelector(${JSON.stringify(selector)}); input.click();
+    const menu = document.getElementById(input.getAttribute("aria-controls"));
+    const values = [...menu.querySelectorAll("[role=option]")].map(option => option.dataset.value).filter(Boolean);
+    input.click();
+    values;
+  }`);
   await navigate('/settings/providers');
   await until(() => js('!!document.querySelector("[data-connection-name=team]")'), 'unified connections');
   assert.equal(await js('document.querySelectorAll("aside.sidebar").length'), 1);
@@ -61,7 +78,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
       if (kind === 'llm' && index === 1) {
         await js('document.getElementById("provider-editor-tab-decision").click()');
         await until(() => js('document.body.textContent.includes("No Decision connections saved for this provider")'), 'empty provider Decision selector');
-        assert.equal(await js('document.querySelector("[data-provider-decision] select").value'), '');
+        assert.equal(await js('document.querySelector("[data-provider-decision] button[aria-haspopup=listbox]").value'), '');
         await snapshot('decision-empty');
       }
     }
@@ -86,7 +103,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await change('input[type=search][aria-label="Search connections, providers, models"]', 'google');
   await until(() => js('document.querySelectorAll(".provider-desk-table tbody tr").length === 4'), 'cross-kind search');
   assert.equal(await js('document.querySelectorAll("[data-connection-name=google]").length'), 3);
-  await change('select[aria-label="Connection type"]', 'decision');
+  await change('button[aria-label="Connection type"]', 'decision');
   await until(() => js('document.querySelectorAll(".provider-desk-table tbody tr").length === 1'), 'kind filter');
   await js(`document.querySelector('button[aria-label="Set google as default"]').click()`);
   await until(() => getDefaults().decisionDefault === 'google', 'decision default');
@@ -150,15 +167,15 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await until(() => getDefaults().aiDefault === 'google-2/gemini-test', 'global model default');
 
   await navigate('/settings/providers?tab=defaults');
-  await until(() => js(`document.querySelector('select[aria-label="Global model target"]')?.value === "google-2"`), 'global defaults page');
+  await until(() => js(`document.querySelector('button[aria-label="Global model target"]')?.value === "google-2"`), 'global defaults page');
   await change('input[aria-label="Global model ID"]', 'manual/nested-model');
   await click('Save selection');
   await until(() => getDefaults().aiDefault === 'google-2/manual/nested-model', 'independent manual global model');
   assert.equal(aiConnections.find(item => item.name === 'google-2').default_model, 'gemini-test');
-  await change('select[aria-label="Global model target"]', '@pool/balanced');
+  await change('button[aria-label="Global model target"]', '@pool/balanced');
   await click('Save selection');
   await until(() => getDefaults().aiDefault === '@pool/balanced', 'pool default');
-  await change('select[aria-label="Tavily default connection"]', 'tavily');
+  await change('button[aria-label="Tavily default connection"]', 'tavily');
   await until(() => getDefaults().defaults.tavily === 'tavily', 'web service default');
   await click('Clear default');
   await until(() => js('!!document.querySelector(".dialog-footer")'), 'clear default confirmation');
@@ -192,7 +209,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await until(() => js('!!document.querySelector(".provider-catalog-tile")'), 'catalog preview');
   await snapshot('catalog-light');
   await navigate('/settings/providers?tab=defaults');
-  await until(() => js(`document.querySelector('select[aria-label="Global model target"]')?.value === '@pool/balanced'`), 'pool default survives reload and asynchronous options');
+  await until(() => js(`document.querySelector('button[aria-label="Global model target"]')?.value === '@pool/balanced'`), 'pool default survives reload and asynchronous options');
   await snapshot('defaults-light');
 
   await navigate('/settings/providers?tab=web');
@@ -212,7 +229,7 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   setSourceFailure('');
   await click('Retry Decision');
   await until(() => js('!!document.querySelector("[data-provider-decision] form input[disabled]")'), 'inline Decision editor');
-  assert.deepEqual(await js(`Array.from(document.querySelector('[aria-label="Provider Decision connection"]').options).filter(option => option.value).map(option => option.value)`), ['google']);
+  assert.deepEqual(await choiceValues('button[aria-label="Provider Decision connection"]'), ['google']);
   assert.equal(await js('document.querySelectorAll("aside.sidebar").length'), 1);
   await js(`(() => { const input = Array.from(document.querySelectorAll('[data-provider-decision] form label')).find(label => label.firstChild.textContent.trim() === 'Model').querySelector('input'); input.value = 'custom-decision-model'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await js('document.getElementById("provider-editor-tab-models").click(); document.getElementById("provider-editor-tab-decision").click()');
@@ -290,11 +307,11 @@ export async function verifyProviderDesk({ js, navigate, until, call, snapshot, 
   await until(() => js('!!document.getElementById("provider-editor-tab-decision")'), 'Cloudflare model connection');
   await js('document.getElementById("provider-editor-tab-decision").click()');
   await until(() => js(`document.querySelector('[aria-label="Provider Decision connection"]')?.value === 'cloudflare'`), 'Cloudflare Decision connection');
-  assert.deepEqual(await js(`Array.from(document.querySelector('[aria-label="Provider Decision connection"]').options).filter(option => option.value).map(option => option.value)`), ['cloudflare', 'cloudflare-2']);
+  assert.deepEqual(await choiceValues('button[aria-label="Provider Decision connection"]'), ['cloudflare', 'cloudflare-2']);
   await navigate('/settings/providers/llm/custom-models');
   await until(() => js('!!document.getElementById("provider-editor-tab-decision")'), 'custom model connection');
   await js('document.getElementById("provider-editor-tab-decision").click()');
   await until(() => js('document.querySelector("[data-provider-decision]")?.textContent.includes("Decision is available through Google and Cloudflare")'), 'unsupported Decision capability');
-  assert.equal(await js('!!document.querySelector("[data-provider-decision] select")'), false);
+  assert.equal(await js('!!document.querySelector("[data-provider-decision] button[aria-haspopup=listbox]")'), false);
   setAcceptDialog(true);
 }

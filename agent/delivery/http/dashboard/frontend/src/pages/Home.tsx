@@ -4,6 +4,7 @@ import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 import { AlertCircle, MessageSquarePlus } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { useToast } from "@/components/Toast";
 import {
@@ -121,9 +122,9 @@ export function HomePage() {
         <div class="home-error-banner" role="alert" style={{ "margin-bottom": "16px" }}>
           <AlertCircle size={16} />
           <span>{error()}</span>
-          <button class="btn" data-size="sm" type="button" onClick={() => void load()}>
+          <Button size="sm" type="button" onClick={() => void load()}>
             Retry
-          </button>
+          </Button>
         </div>
       </Show>
       <Show
@@ -136,9 +137,9 @@ export function HomePage() {
               <div class="home-error-banner" role="alert">
                 <AlertCircle size={16} />
                 <span>{error()}</span>
-                <button class="btn" data-size="sm" type="button" onClick={() => void load()}>
+                <Button size="sm" type="button" onClick={() => void load()}>
                   Retry
-                </button>
+                </Button>
               </div>
             </Show>
 

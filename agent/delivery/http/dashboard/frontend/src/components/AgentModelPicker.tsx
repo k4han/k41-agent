@@ -1,8 +1,12 @@
-import { Bot, Check, ChevronRight, Search, Sparkles, Star, X } from "lucide-solid";
-import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { Bot, Check, Search, Sparkles, Star, X } from "lucide-solid";
+import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { AcpSessionOptions } from "@/components/AcpSessionOptions";
+import { ModelOptionRow } from "@/components/ModelOptionRow";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu, useFloatingUpdates } from "@/lib/useFloatingMenu";
+import { useListboxNav } from "@/lib/useListbox";
 import type { AcpConfigOption, AcpOptionValues } from "@/lib/acp";
 import { resolveModelAndProvider } from "@/lib/modelSelection";
 import { MOBILE_MEDIA_QUERY } from "@/lib/uiConstants";
@@ -76,7 +80,6 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
   const [searchQuery, setSearchQuery] = createSignal("");
   const [activePicker, setActivePicker] = createSignal<"agent" | "model">("agent");
   const [previewModel, setPreviewModel] = createSignal<{ provider: string; id: string }>();
-  const [menuPos, setMenuPos] = createSignal({ edge: 8, left: 16, width: 360, maxHeight: 440, above: true });
   const [effortPos, setEffortPos] = createSignal({ top: 0, left: 0, width: 160 });
   let rootRef: HTMLDivElement | undefined;
   let agentTriggerRef: HTMLButtonElement | undefined;
@@ -115,40 +118,20 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     setOpen(false);
   };
 
-  const updateMenuPosition = () => {
-    const trigger = triggerRef();
-    if (!trigger || !open()) return;
-    const rect = trigger.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const gap = 8;
-    const width = Math.min(activePicker() === "model" ? 320 : 360, viewportWidth - 32);
-    let left = rect.left;
-    if (left + width > viewportWidth - 16) {
-      left = Math.max(16, viewportWidth - width - 16);
-    }
-    const above = rect.top >= viewportHeight - rect.bottom;
-    setMenuPos({
-      edge: above ? viewportHeight - rect.top + gap : rect.bottom + gap,
-      left,
-      width,
-      maxHeight: Math.max(0, (above ? rect.top : viewportHeight - rect.bottom) - gap * 2),
-      above,
-    });
-  };
-
-  createEffect(() => {
-    if (props.disabled) setOpen(false);
-    if (!open()) return;
-    updateMenuPosition();
-    const handler = () => updateMenuPosition();
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
+  const { style: menuStyle } = useFloatingMenu({
+    open, anchor: triggerRef,
+    position: () => {
+      const rect = triggerRef()?.getBoundingClientRect();
+      return {
+        preferred: rect && rect.top >= window.innerHeight - rect.bottom ? "top" : "bottom",
+        minWidth: activePicker() === "model" ? 320 : 360,
+        defaultMaxHeight: Infinity, viewportMargin: 16, gap: 8,
+      };
+    },
   });
+  const modelNavigation = useListboxNav(() => menuRef, ".model-item-select:not(:disabled)");
+  const effortNavigation = useListboxNav(() => effortMenuRef, "button:not(:disabled)");
+  createEffect(() => { if (props.disabled) setOpen(false); });
 
   const selectedAgent = createMemo(() =>
     props.agents.find((a) => a.name === props.agentName) || props.agents[0]
@@ -312,21 +295,7 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     const top = Math.max(8, Math.min(anchor.top, window.innerHeight - height - 8));
     setEffortPos({ top, left, width });
   };
-  createEffect(() => {
-    if (!effortOpen()) return;
-    updateEffortPosition();
-    const handler = () => updateEffortPosition();
-    const observer = new ResizeObserver(handler);
-    if (menuRef) observer.observe(menuRef);
-    if (effortMenuRef) observer.observe(effortMenuRef);
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      observer.disconnect();
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
-  });
+  useFloatingUpdates({ open: effortOpen, update: updateEffortPosition, observe: () => [menuRef, effortMenuRef] });
   const selectAcpModel = (modelValue: string) => {
     const model = acpModelOption();
     if (model) {
@@ -420,42 +389,23 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
     return false;
   });
 
-  const handlePointerDown = (event: MouseEvent) => {
-    const target = event.target as Node | null;
-    if (target && rootRef?.contains(target)) return;
-    if (target && menuRef?.contains(target)) return;
-    if (target && effortMenuRef?.contains(target)) return;
-    if (open()) {
+  useDismiss({
+    open, refs: [() => rootRef, () => menuRef, () => effortMenuRef],
+    onDismiss: (reason) => {
       setOpen(false);
       setSearchQuery("");
+      if (reason === "escape") triggerRef()?.focus({ preventScroll: true });
+    },
+  });
+  const changeSearch = (value: string) => {
+    setSearchQuery(value);
+    if (isAcp()) {
+      setPreviewAcpModel(value ? filteredAcpModels()[0]?.value : currentAcpModelValue());
+    } else {
+      const first = filteredModelGroups()[0]?.models[0];
+      setPreviewModel(value.trim() && first ? { provider: first.provider, id: first.id } : undefined);
     }
   };
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && open()) {
-      setOpen(false);
-      setSearchQuery("");
-      triggerRef()?.focus();
-    }
-  };
-
-  onMount(() => {
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("pointerdown", handlePointerDown);
-    document.removeEventListener("keydown", handleKeyDown);
-  });
-
-  createEffect(() => {
-    // Skip auto-focus on mobile so opening the picker does not pop up the on-screen keyboard.
-    if (isMobileViewport()) return;
-    if (open() && activePicker() === "model" && searchInputRef) {
-      queueMicrotask(() => searchInputRef?.focus());
-    }
-  });
 
   return (
     <div class={`agent-model-picker-wrapper ${props.class || ""}`} ref={rootRef} role="group" aria-label="Agent and model">
@@ -515,13 +465,7 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
           class={`agent-model-popover agent-model-popover--portal ${activePicker() === "model" ? "agent-model-popover--with-effort" : ""}`}
           role="dialog"
           aria-label={activePicker() === "agent" ? "Select Agent" : "Select Model"}
-          style={{
-            top: menuPos().above ? "auto" : `${menuPos().edge}px`,
-            bottom: menuPos().above ? `${menuPos().edge}px` : "auto",
-            left: `${menuPos().left}px`,
-            width: `${menuPos().width}px`,
-            "max-height": `${menuPos().maxHeight}px`,
-          }}
+          style={menuStyle()}
         >
           <div class="agent-model-popover-header">
             <div class="agent-model-popover-title-wrap">
@@ -588,130 +532,65 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
             </Show>
 
             <Show when={activePicker() === "model"}>
-              <Show
-                when={isAcp()}
-                fallback={
-                  <div class="agent-model-column agent-model-models-col">
-                    <div class="agent-model-search-wrap">
-                      <Search size={13} class="agent-model-search-icon" />
-                      <input
-                        ref={searchInputRef}
-                        class="agent-model-search-input"
-                        type="text"
-                        placeholder="Search models..."
-                        value={searchQuery()}
-                        onInput={(e) => {
-                          setSearchQuery(e.currentTarget.value);
-                          const group = filteredModelGroups()[0];
-                          setPreviewModel(searchQuery().trim() && group ? { provider: group.models[0].provider, id: group.models[0].id } : undefined);
-                        }}
-                      />
-                      <Show when={searchQuery()}>
-                        <button
-                          class="agent-model-search-clear"
-                          type="button"
-                          aria-label="Clear model search"
-                          onClick={() => {
-                            setSearchQuery("");
-                            setPreviewModel(undefined);
-                            searchInputRef?.focus();
-                          }}
-                        >
-                          <X size={12} />
-                        </button>
-                      </Show>
-                    </div>
-
-                    <div class="agent-model-list">
-                      <For each={filteredModelGroups()}>
-                        {(group) => (
-                          <div class="model-provider-group">
-                            <div class="model-provider-group-title">{group.label}</div>
-                            <For each={group.models}>
-                              {(modelOption) => {
-                                const favorite = { provider: modelOption.provider, model: modelOption.id };
-                                const isModelFavorite = () => isFavorite(favorite);
-                                const isSelected = () =>
-                                  resolvedSelection().provider === modelOption.provider &&
-                                  resolvedSelection().model === modelOption.id;
-                                return (
-                                  <div
-                                    class={`model-item-row ${isSelected() ? "selected" : ""} ${effortTarget().provider === modelOption.provider && effortTarget().id === modelOption.id ? "is-previewed" : ""}`}
-                                    role="group"
-                                    data-provider={modelOption.provider}
-                                    data-model-id={modelOption.id}
-                                    aria-label={modelOption.label || modelOption.id}
-                                    onMouseEnter={() => setPreviewModel({ provider: modelOption.provider, id: modelOption.id })}
-                                    onClick={() => selectModel(modelOption.provider, modelOption.id)}
-                                  >
-                                    <button
-                                      type="button"
-                                      class="model-item-select"
-                                      aria-pressed={isSelected()}
-                                      onFocus={() => setPreviewModel({ provider: modelOption.provider, id: modelOption.id })}
-                                      title={`${modelOption.provider}/${modelOption.id}${modelOption.context_window ? ` · ${Math.round(modelOption.context_window / 1024)}k context` : ""}`}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "ArrowRight") {
-                                          e.preventDefault();
-                                          setPreviewModel({ provider: modelOption.provider, id: modelOption.id });
-                                          focusEffortOption();
-                                        }
-                                      }}
-                                    >
-                                      <div class="model-item-row-info">
-                                        <span class="model-item-row-name">
-                                          {modelOption.label || modelOption.id}
-                                        </span>
-                                        <Show when={modelOption.reasoning_effort_levels?.length}>
-                                          <span class="model-item-row-effort">
-                                            {effortLabel(isSelected() ? props.reasoningEffort : modelOption.reasoning_effort_default || "")}
-                                          </span>
-                                        </Show>
-                                      </div>
-                                      <Show when={isSelected()}>
-                                        <span class="model-item-row-check">
-                                          <Check size={14} />
-                                        </span>
-                                      </Show>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      class={`model-item-favorite ${isModelFavorite() ? "active" : ""}`}
-                                      aria-label={`${isModelFavorite() ? "Remove" : "Add"} favorite model: ${modelOption.provider}/${modelOption.id}`}
-                                      aria-pressed={isModelFavorite()}
-                                      title={isModelFavorite() ? "Remove favorite model" : "Add favorite model"}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setPreviewModel(undefined);
-                                        toggleFavorite(favorite);
-                                      }}
-                                    >
-                                      <Star size={14} fill={isModelFavorite() ? "currentColor" : "none"} />
-                                    </button>
-                                    <Show when={modelOption.reasoning_effort_levels?.length}>
-                                      <button
-                                        type="button"
-                                        class="model-item-effort-trigger"
-                                        aria-label={`Choose effort for ${modelOption.label || modelOption.id}`}
-                                        aria-haspopup="menu"
-                                        onFocus={() => setPreviewModel({ provider: modelOption.provider, id: modelOption.id })}
-                                        aria-expanded={effortOpen() && effortTarget().provider === modelOption.provider && effortTarget().id === modelOption.id}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          setPreviewModel({ provider: modelOption.provider, id: modelOption.id });
-                                          focusEffortOption();
-                                        }}
-                                        onKeyDown={(event) => event.stopPropagation()}
-                                      ><ChevronRight size={13} /></button>
-                                    </Show>
-                                  </div>
-                                );
-                              }}
-                            </For>
-                          </div>
-                        )}
-                      </For>
-
+              <div class="agent-model-column agent-model-models-col" onKeyDown={modelNavigation.onKeyDown}>
+                <div class="agent-model-search-wrap">
+                  <Search size={13} class="agent-model-search-icon" />
+                  <input
+                    ref={(element) => {
+                      searchInputRef = element;
+                      if (!isMobileViewport()) queueMicrotask(() => { if (element.isConnected) element.focus(); });
+                    }}
+                    class="agent-model-search-input"
+                    type="text"
+                    placeholder="Search models..."
+                    value={searchQuery()}
+                    onInput={(event) => changeSearch(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Home" || event.key === "End") event.stopPropagation();
+                    }}
+                  />
+                  <Show when={searchQuery()}>
+                    <button class="agent-model-search-clear" type="button" aria-label="Clear model search"
+                      onClick={() => { changeSearch(""); searchInputRef?.focus(); }}>
+                      <X size={12} />
+                    </button>
+                  </Show>
+                </div>
+                <div class="agent-model-list">
+                  <Show when={isAcp()} fallback={
+                    <>
+                      <For each={filteredModelGroups()}>{(group) => (
+                        <div class="model-provider-group">
+                          <div class="model-provider-group-title">{group.label}</div>
+                          <For each={group.models}>{(model) => {
+                            const favorite = { provider: model.provider, model: model.id };
+                            const favorited = () => isFavorite(favorite);
+                            const selected = () => resolvedSelection().provider === model.provider && resolvedSelection().model === model.id;
+                            const previewed = () => effortTarget().provider === model.provider && effortTarget().id === model.id;
+                            const label = model.label || model.id;
+                            return (
+                              <ModelOptionRow id={model.id} provider={model.provider} label={label}
+                                title={`${model.provider}/${model.id}${model.context_window ? ` · ${Math.round(model.context_window / 1024)}k context` : ""}`}
+                                selected={selected()} previewed={previewed()}
+                                onSelect={() => selectModel(model.provider, model.id)}
+                                onPreview={() => setPreviewModel({ provider: model.provider, id: model.id })}
+                                effortLabel={model.reasoning_effort_levels?.length ? effortLabel(selected() ? props.reasoningEffort : model.reasoning_effort_default || "") : undefined}
+                                effortActionLabel={model.reasoning_effort_levels?.length ? `Choose effort for ${label}` : undefined}
+                                effortOpen={effortOpen() && previewed()}
+                                onFocusEffort={focusEffortOption}
+                                favoriteAction={
+                                  <button type="button" class="model-item-favorite" classList={{ active: favorited() }}
+                                    aria-label={`${favorited() ? "Remove" : "Add"} favorite model: ${model.provider}/${model.id}`}
+                                    aria-pressed={favorited()} title={favorited() ? "Remove favorite model" : "Add favorite model"}
+                                    onClick={(event) => { event.stopPropagation(); setPreviewModel(undefined); toggleFavorite(favorite); }}>
+                                    <Star size={14} fill={favorited() ? "currentColor" : "none"} />
+                                  </button>
+                                }
+                              />
+                            );
+                          }}</For>
+                        </div>
+                      )}</For>
                       <Show when={searchQuery().trim() && !hasExactMatch()}>
                         <div
                           class="model-item-row model-item-custom"
@@ -740,107 +619,24 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
                       <Show when={filteredModelGroups().length === 0 && !searchQuery().trim()}>
                         <p class="model-effort-unavailable">No models available.</p>
                       </Show>
-                    </div>
-                  </div>
-                }
-              >
-                <div class="agent-model-column agent-model-models-col">
-                  <div class="agent-model-search-wrap">
-                    <Search size={13} class="agent-model-search-icon" />
-                    <input
-                      ref={searchInputRef}
-                      class="agent-model-search-input"
-                      type="text"
-                      placeholder="Search models..."
-                      value={searchQuery()}
-                      onInput={(e) => {
-                        setSearchQuery(e.currentTarget.value);
-                        const first = filteredAcpModels()[0];
-                        if (first) setPreviewAcpModel(first.value);
-                      }}
-                    />
-                    <Show when={searchQuery()}>
-                      <button
-                        class="agent-model-search-clear"
-                        type="button"
-                        aria-label="Clear model search"
-                        onClick={() => {
-                          setSearchQuery("");
-                          setPreviewAcpModel(currentAcpModelValue());
-                          searchInputRef?.focus();
-                        }}
-                      >
-                        <X size={12} />
-                      </button>
-                    </Show>
-                  </div>
-
-                  <div class="agent-model-list">
+                    </>
+                  }>
                     <For each={filteredAcpModels()} fallback={<p class="model-effort-unavailable">No models available.</p>}>
-                      {(modelItem) => {
-                        const isSelected = () => currentAcpModelValue() === modelItem.value;
-                        const isPreviewed = () => (previewAcpModel() || currentAcpModelValue()) === modelItem.value;
-                        return (
-                          <div
-                            class={`model-item-row ${isSelected() ? "selected" : ""} ${isPreviewed() ? "is-previewed" : ""}`}
-                            role="group"
-                            data-model-id={modelItem.value}
-                            aria-label={modelItem.name}
-                            onMouseEnter={() => setPreviewAcpModel(modelItem.value)}
-                            onClick={() => selectAcpModel(modelItem.value)}
-                          >
-                            <button
-                              type="button"
-                              class="model-item-select"
-                              aria-pressed={isSelected()}
-                              onFocus={() => setPreviewAcpModel(modelItem.value)}
-                              title={modelItem.name}
-                              onKeyDown={(e) => {
-                                if (e.key === "ArrowRight" && acpThinkingOption()?.options.length) {
-                                  e.preventDefault();
-                                  setPreviewAcpModel(modelItem.value);
-                                  focusEffortOption();
-                                }
-                              }}
-                            >
-                              <div class="model-item-row-info">
-                                <span class="model-item-row-name">
-                                  {modelItem.name}
-                                </span>
-                                <Show when={acpThinkingLabel()}>
-                                  <span class="model-item-row-effort">
-                                    {acpThinkingLabel()}
-                                  </span>
-                                </Show>
-                              </div>
-                              <Show when={isSelected()}>
-                                <span class="model-item-row-check">
-                                  <Check size={14} />
-                                </span>
-                              </Show>
-                            </button>
-                            <Show when={acpThinkingOption()?.options.length}>
-                              <button
-                                type="button"
-                                class="model-item-effort-trigger"
-                                aria-label="Thinking level options"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setPreviewAcpModel(modelItem.value);
-                                  focusEffortOption();
-                                }}
-                                onKeyDown={(event) => event.stopPropagation()}
-                              >
-                                <ChevronRight size={13} />
-                              </button>
-                            </Show>
-                          </div>
-                        );
-                      }}
+                      {(model) => (
+                        <ModelOptionRow id={model.value} label={model.name}
+                          selected={currentAcpModelValue() === model.value}
+                          previewed={(previewAcpModel() || currentAcpModelValue()) === model.value}
+                          onSelect={() => selectAcpModel(model.value)} onPreview={() => setPreviewAcpModel(model.value)}
+                          effortLabel={acpThinkingLabel()}
+                          effortActionLabel={acpThinkingOption()?.options.length ? "Thinking level options" : undefined}
+                          effortOpen={effortOpen() && effortTarget().id === model.value}
+                          onFocusEffort={focusEffortOption}
+                        />
+                      )}
                     </For>
-                  </div>
+                  </Show>
                 </div>
-              </Show>
+              </div>
             </Show>
           </div>
         </div>
@@ -848,14 +644,11 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
           <div ref={effortMenuRef} class="model-effort-panel" role="menu" aria-label="Reasoning effort and thinking display"
             style={{ top: `${effortPos().top}px`, left: `${effortPos().left}px`, width: `${effortPos().width}px` }}
             onKeyDown={(event) => {
-              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
-              const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-              } else if (event.key === "ArrowLeft") {
+              if (event.key === "ArrowLeft") {
                 event.preventDefault();
                 menuRef?.querySelector<HTMLButtonElement>(".model-item-row.is-previewed .model-item-select")?.focus();
+              } else {
+                effortNavigation.onKeyDown(event);
               }
             }}>
             <div class="model-effort-heading">{effortTarget().name}</div>

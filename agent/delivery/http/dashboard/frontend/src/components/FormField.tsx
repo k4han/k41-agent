@@ -11,6 +11,9 @@ export type FormFieldProps = {
   required?: boolean;
   class?: string;
   labelClass?: string;
+  labelGroupClass?: string;
+  labelAccessory?: JSX.Element;
+  inputClass?: string;
   children: JSX.Element;
 };
 
@@ -23,33 +26,50 @@ export function FormField(props: FormFieldProps) {
     "required",
     "class",
     "labelClass",
+    "labelGroupClass",
+    "labelAccessory",
+    "inputClass",
     "children",
   ]);
 
   const hasError = createMemo(() => Boolean(local.error));
   const hasHelper = createMemo(() => Boolean(local.helper));
+  const labelText = () => (
+    <>
+      {local.label}
+      <Show when={local.required}>
+        <span class="form-field-required" aria-label="required">*</span>
+      </Show>
+    </>
+  );
+  const label = () => (
+    <Show when={local.label}>
+      <Show
+        when={local.id}
+        fallback={<span class={classNames("form-field-label", local.labelClass)}>{labelText()}</span>}
+      >
+        <label class={classNames("form-field-label", local.labelClass)} for={local.id}>
+          {labelText()}
+        </label>
+      </Show>
+      {local.labelAccessory}
+    </Show>
+  );
 
   return (
     <div class={classNames("form-field", local.class)} data-state={hasError() ? "error" : "idle"}>
-      <Show when={local.label}>
-        <label class={classNames("form-field-label", local.labelClass)} for={local.id}>
-          {local.label}
-          <Show when={local.required}>
-            <span class="form-field-required" aria-label="required">
-              *
-            </span>
-          </Show>
-        </label>
+      <Show when={local.labelGroupClass} fallback={label()}>
+        <div class={local.labelGroupClass}>{label()}</div>
       </Show>
-      <div class="form-field-input">{local.children}</div>
+      <div class={classNames("form-field-input", local.inputClass)}>{local.children}</div>
       <Show when={hasError()}>
-        <div class="form-field-error" role="alert">
+        <div id={local.id ? `${local.id}-error` : undefined} class="form-field-error" role="alert">
           <CircleAlert size={12} />
           <span>{local.error}</span>
         </div>
       </Show>
       <Show when={hasHelper() && !hasError()}>
-        <div class="form-field-helper">
+        <div id={local.id ? `${local.id}-helper` : undefined} class="form-field-helper">
           <HelpCircle size={12} />
           <span>{local.helper}</span>
         </div>

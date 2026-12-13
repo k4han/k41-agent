@@ -1,5 +1,6 @@
 import { createSignal, onMount, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { WorkspaceSelector, type WorkspaceSelectionDraft } from "@/components/WorkspaceSelector";
 import { apiFetch, postJson } from "@/lib/api";
@@ -13,7 +14,6 @@ export function ProjectCreateDialog(props: { onClose: () => void }) {
   const [selection, setSelection] = createSignal<WorkspaceSelectionDraft | null>(null);
   const [resolved, setResolved] = createSignal<WorkspaceBinding | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const [browserOpen, setBrowserOpen] = createSignal(false);
   const [error, setError] = createSignal("");
   onMount(async () => {
     try {
@@ -50,17 +50,16 @@ export function ProjectCreateDialog(props: { onClose: () => void }) {
     finally { setBusy(false); }
   };
   return <Dialog open title="Add project" subtitle="Choose a workspace to keep in your project catalog." size="lg"
-    closeOnEscape={!browserOpen()} closeOnBackdrop={!browserOpen()}
     onClose={() => { if (!busy()) props.onClose(); }}>
     <div class="project-form">
       <label class="field">Project name (optional)<input class="input" value={label()} maxLength={255}
         disabled={busy()} placeholder="Use the workspace name" onInput={(event) => setLabel(event.currentTarget.value)} /></label>
       <WorkspaceSelector workingDir="" defaultWorkingDir={defaultDir()} locked={false} disabled={busy()}
-        allowTemporary={false} selection={selection()} embedded onBrowserOpenChange={setBrowserOpen}
+        allowTemporary={false} selection={selection()} embedded
         onSelectionChange={(value) => { setSelection(value); setResolved(null); }} />
       <Show when={error()}><p class="project-error" role="alert">{error()}</p></Show>
-      <button class="btn" data-variant="primary" type="button" disabled={!valid() || busy()} onClick={() => void save()}>
-        {busy() ? "Adding..." : "Add project"}</button>
+      <Button variant="primary" type="button" disabled={!valid()} loading={busy()} loadingText={"Adding..."} onClick={() => void save()}>
+        Add project</Button>
     </div>
   </Dialog>;
 }

@@ -1,7 +1,8 @@
 import { type JSXElement } from "solid-js";
 import { iconSizeStyle, type ControlSize } from "@/components/controlAppearance";
+import type { Tone } from "@/components/tone";
 
-export type BadgeVariant = "default" | "info" | "success" | "danger" | "warning" | "muted";
+export type BadgeVariant = Tone;
 
 function statusVariant(status: string): BadgeVariant {
   if (["running", "in_progress"].includes(status)) return "info";

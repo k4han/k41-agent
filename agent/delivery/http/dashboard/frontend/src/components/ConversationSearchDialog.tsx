@@ -2,6 +2,7 @@ import { A, useNavigate } from "@solidjs/router";
 import { MessageSquare } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Match, Switch } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { chatThreadHref, sortThreadsByLatest, threadWorkspaceLabel, type ThreadListPayload } from "@/lib/chatThreads";
 import { useDashboardData } from "@/lib/dashboardData";
@@ -104,7 +105,7 @@ function ConversationSearch(props: { onSelect: () => void }) {
           {(error) => (
             <div class="stack">
               <p role="alert">{error()}</p>
-              <button class="btn" data-size="sm" type="button" onClick={() => void history.load()}>Retry</button>
+              <Button size="sm" type="button" onClick={() => void history.load()}>Retry</Button>
             </div>
           )}
         </Match>

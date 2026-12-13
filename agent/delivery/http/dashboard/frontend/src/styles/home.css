@@ -444,43 +444,6 @@
 
 /* --- Empty states ------------------------------------------------------ */
 
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 26px 16px;
-  text-align: center;
-}
-
-.empty-state-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  margin-bottom: 2px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--surface-2);
-  color: var(--muted);
-}
-
-.empty-state-message {
-  color: var(--fg);
-  font-size: 0.8125rem;
-  font-weight: 550;
-}
-
-.empty-state-hint {
-  max-width: 320px;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.empty-state-action {
-  margin-top: 8px;
-}
-
 /* --- Onboarding checklist ---------------------------------------------- */
 
 .onboarding-progress-row {

@@ -86,7 +86,7 @@ try {
   await call('Page.navigate', { url: base + '/__solid-controls' });
   await until(() => js('!!window.solidControls && !!document.querySelector(".form-select-trigger")'), 'control fixtures');
   const applyButton = 'document.querySelector(\'button[aria-label="Apply"]\')';
-  const formButton = 'document.querySelector(".form-button")';
+  const formButton = 'document.querySelector(".btn[data-full-width-on-mobile]")';
   const appearance = element => js(`{
     const button = ${element};
     const { variant, size, iconSize, state } = button.dataset;
@@ -104,6 +104,26 @@ try {
   await js(`${confirm}.querySelector("button[data-variant=danger]").click()`);
   assert.equal(await js(`${confirm}.querySelector("button[data-variant=danger][data-state=loading]").disabled`), true);
   await js('solidControls.setConfirmOpen(false); solidControls.setLoading(false)');
+
+  const keyDown = (target, key) => js(`${target}.dispatchEvent(new KeyboardEvent("keydown", {
+    key: ${JSON.stringify(key)}, bubbles: true, cancelable: true,
+  }))`);
+  const showDialog = (id) => js(`{ const button = document.getElementById(${JSON.stringify(id)}); button.focus(); button.click(); }`);
+  await showDialog("open-parent");
+  await showDialog("open-typed");
+  await until(() => js('document.querySelectorAll("[role=dialog]").length === 2'), 'nested confirmation');
+  await keyDown("document.activeElement", "Escape");
+  assert.equal(await js('document.querySelectorAll("[role=dialog]").length'), 1);
+  assert.equal(await js("document.activeElement.id"), "open-typed");
+  await showDialog("open-typed");
+  const typed = 'document.querySelector("input[aria-label=Confirmation]")';
+  await keyDown(typed, "Enter");
+  assert.equal(await js("solidControls.confirmed()"), 0);
+  await js(`{ const input = ${typed}; input.value = "research"; input.dispatchEvent(new Event("input", { bubbles: true })); }`);
+  await keyDown(typed, "Enter");
+  assert.equal(await js("solidControls.confirmed()"), 1);
+  await keyDown("document.activeElement", "Escape");
+  assert.equal(await js("document.activeElement.id"), "open-parent");
 
   const formInput = 'document.querySelector("#test-validation[data-size=sm]")';
   assert.equal(await js(`${formInput}.dataset.state`), 'idle');
@@ -131,6 +151,14 @@ try {
   assert.equal(await js(`${select}.dataset.state`), 'open');
   await js(`${select}.querySelector("button").click()`);
   assert.equal(await js(`${select}.dataset.state`), 'closed');
+  await keyDown(`${select}.querySelector("button")`, "ArrowDown");
+  await until(() => js('document.activeElement.dataset.value === "a"'), 'first enabled select option');
+  await keyDown("document.activeElement", "End");
+  assert.equal(await js("document.activeElement.dataset.value"), "b");
+  await keyDown("document.activeElement", "ArrowDown");
+  assert.equal(await js("document.activeElement.dataset.value"), "a");
+  await keyDown("document.activeElement", "Escape");
+  assert.equal(await js(`document.activeElement === ${select}.querySelector("button")`), true);
 
   const multiSelect = `document.querySelector('.form-select[data-variant=multiple][data-size=sm][data-icon-size="16"]')`;
   assert.equal(await js(`${multiSelect}.dataset.state`), 'closed');
@@ -162,8 +190,9 @@ try {
   await js('solidControls.openMcp()');
   await until(() => js('!!document.querySelector("input[placeholder=TOKEN_A]")'), 'first MCP target');
   await js('{ window.dialogBody = document.querySelector(".dialog-body"); const input = document.querySelector("input[placeholder=TOKEN_A]"); input.value = "old-secret"; input.dispatchEvent(new Event("input", { bubbles: true })); }');
-  const targetSelect = 'Array.from(document.querySelectorAll(".dialog-body .field")).find(field => field.querySelector("label")?.textContent.trim() === "Install target").querySelector("select")';
-  await js(`const select = ${targetSelect}; select.value = 'second'; select.dispatchEvent(new Event('change', { bubbles: true }));`);
+  const targetSelect = 'document.querySelector(\'button[aria-label="Install target"]\')';
+  await js(`${targetSelect}.click()`);
+  await js(`document.querySelector('[role="option"][data-value="second"]').click()`);
   await until(() => js('!!document.querySelector("input[placeholder=TOKEN_B]")'), 'second MCP target');
   assert.equal(await js('!!document.querySelector("input[placeholder=TOKEN_A]")'), false);
   assert.equal(await js('document.querySelector(".dialog-body").textContent.includes("second-command")'), true);
@@ -179,7 +208,7 @@ try {
   await until(() => js('!!document.querySelector("input[placeholder=TOKEN_C]")'), 'replacement MCP server');
   assert.equal(await js('document.querySelector(".dialog-body").textContent.includes("Replacement description")'), true);
   assert.equal(await js('document.querySelector(".dialog-body").textContent.includes("replacement-command")'), true);
-  assert.equal(await js(`(${targetSelect}).value`), 'replacement');
+  assert.equal(await js(`${targetSelect}.dataset.value`), 'replacement');
   await js('Array.from(document.querySelectorAll(".dialog-footer button")).find(button => button.textContent.trim() === "Cancel").click(); solidControls.openMcp();');
   await until(() => js('!!document.querySelector("input[placeholder=TOKEN_C]")'), 'reopened MCP dialog');
   assert.equal(await js('document.querySelector("input[placeholder=TOKEN_C]").value'), '');

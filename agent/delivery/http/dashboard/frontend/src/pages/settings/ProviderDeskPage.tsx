@@ -1,6 +1,8 @@
+import { SelectControl } from "@/components/SelectControl";
 import { A, useLocation, useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ArrowRight, Plus, RefreshCw, Search, Sparkles, Star, Trash2 } from "lucide-solid";
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { useToast } from "@/components/Toast";
@@ -137,9 +139,9 @@ export function ProviderDeskPage() {
       actions={
         <Show when={isWeb()} fallback={
           <Show when={section() !== "defaults"}>
-            <Show when={section() === "catalog"} fallback={<button class="btn" data-variant="primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</button>}>
-              <button class="btn" type="button" disabled={syncing() || !sources().llm} onClick={() => void sync()}><RefreshCw size={14} class={syncing() ? "spin" : ""} />{syncing() ? "Syncing..." : "Sync Catalog"}</button>
-              <button class="btn" data-variant="primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</button>
+            <Show when={section() === "catalog"} fallback={<Button variant="primary" type="button" onClick={() => navigate("/settings/providers?tab=catalog")}><Plus size={14} />Add connection</Button>}>
+              <Button type="button" disabled={syncing() || !sources().llm} onClick={() => void sync()}><RefreshCw size={14} class={syncing() ? "spin" : ""} />{syncing() ? "Syncing..." : "Sync Catalog"}</Button>
+              <Button variant="primary" type="button" disabled={!sources().llm} onClick={() => create("llm", "custom")}><Plus size={14} />Custom endpoint</Button>
             </Show>
           </Show>
         }>
@@ -148,7 +150,7 @@ export function ProviderDeskPage() {
       }
     >
       <div class="stack provider-desk" data-provider-desk>
-        <For each={activeSources()}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><button class="btn" data-size="sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</button></div></Show>}</For>
+        <For each={activeSources()}>{(source) => <Show when={errors()[source]}><div class="provider-source-error" role="alert"><span><strong>{CONNECTION_KIND_LABELS[source]}</strong>: {errors()[source]}</span><Button size="sm" type="button" disabled={loading()[source]} onClick={() => void load(source)}>Retry {CONNECTION_KIND_LABELS[source]}</Button></div></Show>}</For>
         <Show when={isLoading()}><p class="hint" role="status">Loading provider connections...</p></Show>
         <Show when={isWeb() && sources().web}>
           {(web) => (
@@ -180,8 +182,15 @@ export function ProviderDeskPage() {
           <div class="provider-desk-toolbar">
             <label class="provider-desk-search"><Search size={15} /><input class="input" type="search" aria-label={searchLabel()} placeholder={`${searchLabel()}...`} value={query.q || ""} onInput={(event) => setQuery({ q: event.currentTarget.value || undefined, page: undefined }, { replace: true })} /></label>
             <div class="provider-desk-filters">
-              <Show when={!isWeb()}><label>Type<select class="input" aria-label="Connection type" value={kind() || "all"} onChange={(event) => setQuery({ tab: section(), kind: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All types</option><For each={KINDS}>{(source) => <option value={source}>{CONNECTION_KIND_LABELS[source]}</option>}</For></select></label></Show>
-              <Show when={section() !== "catalog"}><label>Status<select class="input" aria-label="Connection status" value={query.status || "all"} onChange={(event) => setQuery({ status: event.currentTarget.value === "all" ? undefined : event.currentTarget.value, page: undefined })}><option value="all">All statuses</option><option value="configured">Configured</option><option value="incomplete">Incomplete</option><option value="disabled">Disabled</option></select></label></Show>
+              <Show when={!isWeb()}><label>Type<SelectControl ariaLabel="Connection type" value={kind() || "all"}
+                onChange={(value) => setQuery({ tab: section(), kind: value === "all" ? undefined : value, page: undefined })}
+                options={[{ value: "all", label: "All types" }, ...KINDS.map((source) => ({ value: source, label: CONNECTION_KIND_LABELS[source] }))]} /></label></Show>
+              <Show when={section() !== "catalog"}><label>Status<SelectControl ariaLabel="Connection status" value={query.status || "all"}
+                onChange={(value) => setQuery({ status: value === "all" ? undefined : value, page: undefined })}
+                options={[
+                  { value: "all", label: "All statuses" }, { value: "configured", label: "Configured" },
+                  { value: "incomplete", label: "Incomplete" }, { value: "disabled", label: "Disabled" },
+                ]} /></label></Show>
             </div>
           </div>
           <Show when={section() === "catalog"} fallback={
@@ -194,10 +203,10 @@ export function ProviderDeskPage() {
                     <Show when={!isWeb()}><td class="mono provider-desk-model">{item.model || "—"}</td><td>{item.kind === "llm" ? item.models.length : "—"}</td></Show>
                     <td><div class="stack provider-desk-status"><span class="badge" data-variant={!item.enabled ? "default" : item.configured ? "success" : "warning"}>{!item.enabled ? "Disabled" : item.configured ? "Configured" : "Incomplete"}</span><Show when={item.isDefault}><span class="provider-desk-default"><Star size={11} fill="currentColor" />Default</span></Show><Show when={tests()[item.id] && !tests()[item.id].loading}><span class={tests()[item.id].ok ? "hint" : "text-danger"} role="status" title={tests()[item.id].message}>{tests()[item.id].ok ? `⚡ ${tests()[item.id].latency_ms || 0}ms` : "Test failed"}</span></Show></div></td>
                     <td><div class="provider-desk-row-actions">
-                      <button class="btn" data-size="sm" data-icon-only="true" type="button" aria-label={`Test connection for ${item.name}`} title={tests()[item.id]?.message || "Test connection"} disabled={unavailable(item) || tests()[item.id]?.loading} onClick={() => void test(item)}><Show when={tests()[item.id]?.loading} fallback={<Sparkles size={14} />}><RefreshCw size={14} class="spin" /></Show></button>
-                      <button class="btn" data-size="sm" data-icon-only="true" type="button" aria-label={`Set ${item.name} as default`} aria-pressed={item.isDefault} title={item.defaultReason || "Set as default"} disabled={unavailable(item) || !item.canSetDefault} onClick={() => setDefault(item)}><Star size={14} fill={item.isDefault ? "currentColor" : "none"} /></button>
-                      <button class="btn" data-variant="danger" data-size="sm" data-icon-only="true" type="button" aria-label={`Delete ${item.name}`} title={item.deleteReason || "Delete connection"} disabled={unavailable(item) || !item.canDelete} onClick={() => setDeleteTarget(item)}><Trash2 size={14} /></button>
-                      <button class="btn" data-size="sm" type="button" aria-label={`Edit ${item.name}`} onClick={() => edit(item)}>Configure<ArrowRight size={13} /></button>
+                      <Button size="sm" iconOnly type="button" aria-label={`Test connection for ${item.name}`} title={tests()[item.id]?.message || "Test connection"} disabled={unavailable(item) || tests()[item.id]?.loading} onClick={() => void test(item)}><Show when={tests()[item.id]?.loading} fallback={<Sparkles size={14} />}><RefreshCw size={14} class="spin" /></Show></Button>
+                      <Button size="sm" iconOnly type="button" aria-label={`Set ${item.name} as default`} aria-pressed={item.isDefault} title={item.defaultReason || "Set as default"} disabled={unavailable(item) || !item.canSetDefault} onClick={() => setDefault(item)}><Star size={14} fill={item.isDefault ? "currentColor" : "none"} /></Button>
+                      <Button variant="danger" size="sm" iconOnly type="button" aria-label={`Delete ${item.name}`} title={item.deleteReason || "Delete connection"} disabled={unavailable(item) || !item.canDelete} onClick={() => setDeleteTarget(item)}><Trash2 size={14} /></Button>
+                      <Button size="sm" type="button" aria-label={`Edit ${item.name}`} onClick={() => edit(item)}>Configure<ArrowRight size={13} /></Button>
                     </div></td>
                   </tr>}</For></tbody>
                 </table>

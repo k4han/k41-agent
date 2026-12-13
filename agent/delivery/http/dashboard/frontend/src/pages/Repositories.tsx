@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { DataGate } from "@/components/State";
 import { Dialog } from "@/components/Dialog";
@@ -339,10 +340,10 @@ function RepositoryListPage() {
                     onChange={setStatusFilter}
                     ariaLabel="Repository status filter"
                   />
-                  <button class="btn" data-variant="primary" type="button" onClick={sync}>
+                  <Button variant="primary" type="button" onClick={sync}>
                     <GitPullRequest size={14} />
                     Sync GitHub
-                  </button>
+                  </Button>
                 </>
               }
             />
@@ -572,18 +573,18 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
       ]}
       actions={
         <>
-          <button class="btn" type="button" disabled={busy() === "sync"} onClick={sync}>
+          <Button type="button" disabled={busy() === "sync"} onClick={sync}>
             <GitPullRequest size={14} />
             {busy() === "sync" ? "Syncing..." : "Sync"}
-          </button>
-          <button class="btn" type="button" onClick={() => setRunDialogOpen(true)}>
+          </Button>
+          <Button type="button" onClick={() => setRunDialogOpen(true)}>
             <Play size={14} />
             Run Task
-          </button>
-          <button class="btn" data-variant="primary" type="button" disabled={busy() === "save"} onClick={save}>
+          </Button>
+          <Button variant="primary" type="button" disabled={busy() === "save"} onClick={save}>
             <Save size={14} />
             {busy() === "save" ? "Saving..." : "Save"}
-          </button>
+          </Button>
         </>
       }
     >
@@ -627,16 +628,15 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
                     ] as { key: RepositoryTab; label: string; icon: JSX.Element }[]}
                   >
                     {(tab) => (
-                      <button
-                        class="btn"
-                        data-variant={activeTab() === tab.key ? "primary" : "default"}
-                        data-size="sm"
+                      <Button
+                        variant={activeTab() === tab.key ? "primary" : "default"}
+                        size="sm"
                         type="button"
                         onClick={() => setActiveTab(tab.key)}
                       >
                         {tab.icon}
                         {tab.label}
-                      </button>
+                      </Button>
                     )}
                   </For>
                 </div>
@@ -680,19 +680,18 @@ function RepositoryDetailPage(props: { repositoryId: string }) {
                   onClose={() => setRunDialogOpen(false)}
                   footer={
                     <>
-                      <button class="btn" type="button" onClick={() => setRunDialogOpen(false)}>
+                      <Button type="button" onClick={() => setRunDialogOpen(false)}>
                         Close
-                      </button>
-                      <button
-                        class="btn"
-                        data-variant="primary"
+                      </Button>
+                      <Button
+                        variant="primary"
                         type="button"
                         disabled={busy() === "task" || !taskRequest().trim()}
                         onClick={submitTask}
                       >
                         <Play size={14} />
                         {busy() === "task" ? "Submitting..." : "Run Task"}
-                      </button>
+                      </Button>
                     </>
                   }
                 >
@@ -1048,24 +1047,22 @@ function RepositoryOptimization(props: {
           <div class="field">
             <label>Tool policy</label>
             <div class="repository-segmented">
-              <button
-                class="btn"
-                data-variant={props.draft.tool_policy_mode === "inherit" ? "primary" : "default"}
-                data-size="sm"
+              <Button
+                variant={props.draft.tool_policy_mode === "inherit" ? "primary" : "default"}
+                size="sm"
                 type="button"
                 onClick={() => props.onChange("tool_policy_mode", "inherit")}
               >
                 Inherit agent
-              </button>
-              <button
-                class="btn"
-                data-variant={props.draft.tool_policy_mode === "custom" ? "primary" : "default"}
-                data-size="sm"
+              </Button>
+              <Button
+                variant={props.draft.tool_policy_mode === "custom" ? "primary" : "default"}
+                size="sm"
                 type="button"
                 onClick={() => props.onChange("tool_policy_mode", "custom")}
               >
                 Custom tools
-              </button>
+              </Button>
             </div>
           </div>
         </div>

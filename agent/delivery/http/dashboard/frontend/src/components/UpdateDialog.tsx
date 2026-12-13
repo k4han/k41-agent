@@ -13,6 +13,7 @@ import {
   Terminal,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { Markdown } from "@/components/Markdown";
@@ -67,40 +68,37 @@ export function UpdateDialog() {
         <Show when={state() === "idle" || state() === "error"}>
           <div class="update-dialog-footer">
             <div class="update-dialog-footer-left">
-              <button
+              <Button
                 type="button"
-                class="btn"
-                data-variant="secondary"
-                data-size="sm"
+                variant="secondary"
+                size="sm"
                 onClick={handleManualCheck}
                 disabled={loading()}
               >
                 <RefreshCw size={13} class={loading() ? "spinner-animate" : ""} />
                 <span>Check for updates</span>
-              </button>
+              </Button>
             </div>
             <div class="update-dialog-footer-right">
-              <button
+              <Button
                 type="button"
-                class="btn"
-                data-variant="ghost"
-                data-size="sm"
+                variant="ghost"
+                size="sm"
                 onClick={closeUpdateDialog}
               >
                 Close
-              </button>
+              </Button>
               <Show when={info()?.has_update && info()?.install_type === "managed"}>
-                <button
+                <Button
                   type="button"
-                  class="btn"
-                  data-variant="primary"
-                  data-size="sm"
+                  variant="primary"
+                  size="sm"
                   onClick={handleStartUpdate}
                   disabled={updating() || loading() || Boolean(versionCheckError())}
                 >
                   <Download size={13} />
                   <span>Update to v{info()?.latest_version}</span>
-                </button>
+                </Button>
               </Show>
             </div>
           </div>

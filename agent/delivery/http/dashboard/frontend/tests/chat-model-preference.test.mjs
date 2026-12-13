@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
 import test from 'node:test';
-import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/lib/chatModelPreference.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+
+const { outputFiles: [bundle] } = buildSync({
+  entryPoints: [fileURLToPath(new URL("../src/lib/chatModelPreference.ts", import.meta.url))],
+  bundle: true, write: false, format: "cjs",
 });
 const storageKey = 'k41.dashboard.lastChatModel';
 
 function loadPreference(localStorage) {
   const exports = {};
-  runInNewContext(outputText, { exports, window: { localStorage } });
-  return exports;
+  const module = { exports };
+  runInNewContext(bundle.text, { module, exports, window: { localStorage } });
+  return module.exports;
 }
 
 test('preferences persist the agent and concrete provider/model identities without effort', () => {
@@ -76,7 +78,8 @@ test('blocked storage and exhausted quota do not interrupt chat', () => {
   assert.equal(preference.readChatModelPreference(), null);
   assert.doesNotThrow(() => preference.writeChatModelPreference({ provider: 'test', model: 'a' }));
   const exports = {};
-  runInNewContext(outputText, { exports, window: { get localStorage() { throw new Error('Storage blocked'); } } });
-  assert.equal(exports.readChatModelPreference(), null);
-  assert.doesNotThrow(() => exports.writeChatModelPreference({ provider: 'test', model: 'a' }));
+  const module = { exports };
+  runInNewContext(bundle.text, { module, exports, window: { get localStorage() { throw new Error('Storage blocked'); } } });
+  assert.equal(module.exports.readChatModelPreference(), null);
+  assert.doesNotThrow(() => module.exports.writeChatModelPreference({ provider: 'test', model: 'a' }));
 });

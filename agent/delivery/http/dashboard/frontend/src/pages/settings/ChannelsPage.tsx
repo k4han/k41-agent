@@ -1,3 +1,4 @@
+import { Switch } from "@/components/Switch";
 import "@/styles/routes/channels.css";
 
 import {
@@ -29,6 +30,7 @@ import {
   XCircle,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { DashboardTable } from "@/components/DashboardTable";
@@ -695,29 +697,26 @@ export function ChannelsPage() {
             contentWidth="wide"
             actions={
               <div class="row-wrap" style={{ gap: "8px" }}>
-                <button
-                  class="btn"
-                  data-size="sm"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() => navigate("/settings/channels")}
                 >
                   <ArrowLeft size={14} />
                   Back to Channels
-                </button>
-                <button
-                  class="btn"
-                  data-size="sm"
+                </Button>
+                <Button
+                  size="sm"
                   type="button"
                   disabled={busy()[name()] === "test"}
                   onClick={() => void testChannel(name())}
                 >
                   <PlugZap size={14} />
                   {busy()[name()] === "test" ? "Testing..." : "Test connection"}
-                </button>
-                <button
-                  class="btn"
-                  data-variant="primary"
-                  data-size="sm"
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
                   type="button"
                   disabled={pending().length === 0 || busy()[name()] === "save"}
                   onClick={() => void saveChannel(name())}
@@ -726,7 +725,7 @@ export function ChannelsPage() {
                   {busy()[name()] === "save"
                     ? "Saving..."
                     : `Save changes ${pending().length ? `(${pending().length})` : ""}`}
-                </button>
+                </Button>
               </div>
             }
           >
@@ -760,23 +759,13 @@ export function ChannelsPage() {
                         </div>
                         <div class="row-wrap channel-config-header-actions">
                           <div class="channel-toggle-cell">
-                            <button
-                              class="toggle-control"
-                              data-state={Boolean(draftValueFor(name(), ENABLED_FIELD)) ? "checked" : "unchecked"}
-                              type="button"
-                              role="switch"
-                              aria-checked={Boolean(draftValueFor(name(), ENABLED_FIELD))}
-                              aria-label={`Enable ${def()!.title} channel`}
+                            <Switch
+                              checked={Boolean(draftValueFor(name(), ENABLED_FIELD))}
+                              ariaLabel={`Enable ${def()!.title} channel`}
                               disabled={busy()[name()] === "toggle"}
-                              onClick={() => void toggleEnabled(name(), !draftValueFor(name(), ENABLED_FIELD))}
-                            >
-                              <span class="toggle-track">
-                                <span class="toggle-thumb" />
-                              </span>
-                              <span class="toggle-text">
-                                {draftValueFor(name(), ENABLED_FIELD) ? "Enabled" : "Disabled"}
-                              </span>
-                            </button>
+                              onChange={() => void toggleEnabled(name(), !draftValueFor(name(), ENABLED_FIELD))}
+                              stateText={draftValueFor(name(), ENABLED_FIELD) ? "Enabled" : "Disabled"}
+                            />
                           </div>
                           <span
                             class="channel-status-pill"
@@ -789,29 +778,27 @@ export function ChannelsPage() {
                           <Show
                             when={isRunning()}
                             fallback={
-                              <button
-                                class="btn"
-                                data-size="sm"
+                              <Button
+                                size="sm"
                                 type="button"
                                 disabled={busy()[name()] === "start" || !isChannelConfigured(name())}
                                 onClick={() => void startChannel(name())}
                               >
                                 <Play size={13} />
                                 {busy()[name()] === "start" ? "Starting..." : "Start"}
-                              </button>
+                              </Button>
                             }
                           >
-                            <button
-                              class="btn"
-                              data-variant="warning"
-                              data-size="sm"
+                            <Button
+                              variant="warning"
+                              size="sm"
                               type="button"
                               disabled={busy()[name()] === "stop"}
                               onClick={() => setStopTarget(name())}
                             >
                               <StopCircle size={13} />
                               {busy()[name()] === "stop" ? "Stopping..." : "Stop"}
-                            </button>
+                            </Button>
                           </Show>
                         </div>
                       </div>
@@ -915,16 +902,15 @@ function PairingPanel(props: {
     <section class="panel">
       <div class="panel-header pairing-panel-header">
         <div class="panel-title">Pairing</div>
-        <button
-          class="btn"
-          data-variant="primary"
+        <Button
+          variant="primary"
           type="button"
           disabled={props.creating}
           onClick={props.onCreate}
         >
           <Link2 size={14} />
           {props.creating ? "Creating..." : "New Pairing Code"}
-        </button>
+        </Button>
       </div>
       <div class="panel-body">
         <Show
@@ -947,10 +933,10 @@ function PairingPanel(props: {
               <div class="channel-card-meta-label">Pairing Code</div>
               <div class="pairing-code-value">
                 <span class="chip">{item().code}</span>
-                <button class="btn" data-size="sm" type="button" onClick={props.onCopy}>
+                <Button size="sm" type="button" onClick={props.onCopy}>
                   <Copy size={13} />
                   Copy
-                </button>
+                </Button>
                 <span class="hint">
                   User ID <span class="mono">{item().user_id}</span>. The code expires in 24 hours.
                   Send <span class="mono">/pair {item().code}</span> from Telegram or Discord.
@@ -994,16 +980,16 @@ function PairedIdentitiesTable(props: {
             <td class="mono">{identity.user_id ?? "-"}</td>
             <td class="mono hint">{formatDate(identity.created_at)}</td>
             <td style={{ "text-align": "right", "padding-right": "16px" }}>
-              <button
-                class="btn channel-unpair-btn"
-                data-variant="danger"
-                data-size="sm"
+              <Button
+                class="channel-unpair-btn"
+                variant="danger"
+                size="sm"
                 type="button"
                 onClick={() => props.onUnpair(identity)}
               >
                 <Trash2 size={13} />
                 Unpair
-              </button>
+              </Button>
             </td>
           </tr>
         )}
@@ -1089,30 +1075,21 @@ function ChannelCard(props: {
 
       <footer class="channel-card-footer">
         <div class="channel-toggle-cell" onClick={(e) => e.stopPropagation()}>
-          <button
-            class="toggle-control"
-            data-state={props.enabled ? "checked" : "unchecked"}
-            type="button"
-            role="switch"
-            aria-checked={props.enabled}
-            aria-label={`Enable ${props.channel.title} channel`}
+          <Switch
+            checked={props.enabled}
+            ariaLabel={`Enable ${props.channel.title} channel`}
             disabled={props.busy === "toggle"}
-            onClick={() => props.onToggle(!props.enabled)}
-          >
-            <span class="toggle-track">
-              <span class="toggle-thumb" />
-            </span>
-            <span class="toggle-text">{props.enabled ? "Enabled" : "Disabled"}</span>
-          </button>
+            onChange={() => props.onToggle(!props.enabled)}
+            stateText={props.enabled ? "Enabled" : "Disabled"}
+          />
         </div>
 
         <div class="channel-card-actions">
           <Show
             when={isRunning()}
             fallback={
-              <button
-                class="btn"
-                data-size="sm"
+              <Button
+                size="sm"
                 type="button"
                 disabled={props.busy === "start" || !props.configured}
                 title={
@@ -1127,13 +1104,12 @@ function ChannelCard(props: {
               >
                 <Play size={13} />
                 {props.busy === "start" ? "Starting..." : "Start"}
-              </button>
+              </Button>
             }
           >
-            <button
-              class="btn"
-              data-variant="warning"
-              data-size="sm"
+            <Button
+              variant="warning"
+              size="sm"
               type="button"
               disabled={props.busy === "stop"}
               onClick={(e) => {
@@ -1143,11 +1119,10 @@ function ChannelCard(props: {
             >
               <StopCircle size={13} />
               {props.busy === "stop" ? "Stopping..." : "Stop"}
-            </button>
+            </Button>
           </Show>
-          <button
-            class="btn"
-            data-size="sm"
+          <Button
+            size="sm"
             type="button"
             disabled={props.busy === "test" || !props.configured}
             onClick={(e) => {
@@ -1162,11 +1137,10 @@ function ChannelCard(props: {
           >
             <PlugZap size={13} />
             {props.busy === "test" ? "Testing..." : "Test"}
-          </button>
-          <button
-            class="btn"
-            data-variant="primary"
-            data-size="sm"
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1175,7 +1149,7 @@ function ChannelCard(props: {
           >
             <SettingsIcon size={13} />
             Configure
-          </button>
+          </Button>
         </div>
       </footer>
 
@@ -1239,16 +1213,15 @@ function ChannelSectionGroup(props: {
                 draft={props.drafts[entry.key]}
                 dirty={dirty()}
                 actions={entry.suffix === "context_trim_threshold" ? (
-                  <button
-                    class="btn"
-                    data-variant="ghost"
-                    data-size="sm"
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     type="button"
                     title="Reset to default (50,000 tokens)"
                     onClick={() => props.onChange(entry.key, null)}
                   >
                     Reset default
-                  </button>
+                  </Button>
                 ) : undefined}
                 control={
                   isAgent ? (

@@ -172,8 +172,16 @@ async function until(callback, label, timeout = 15000) {
 let ws, call;
 try {
   const portFile = path.join(profile, 'DevToolsActivePort');
-  await until(() => fs.existsSync(portFile), 'browser debugger');
-  const port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
+  let port;
+  await until(() => {
+    try {
+      port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
+      return port > 0;
+    } catch (error) {
+      if (!['ENOENT', 'EBUSY'].includes(error.code)) throw error;
+      return false;
+    }
+  }, 'browser debugger');
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   ws = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
   await new Promise(resolve => ws.addEventListener('open', resolve, { once: true }));
@@ -257,7 +265,8 @@ try {
   const exportFile = async (format) => {
     const before = new Set(exportedFiles());
     await openExport();
-    await js(`(() => { const select = document.querySelector('.dialog select'); select.value = '${format}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await js(`document.querySelector('button[aria-label="File format"]').click()`);
+    await js(`document.querySelector('[role="option"][data-value="${format}"]').click()`);
     await download();
     await until(() => exportedFiles().some(name => !before.has(name)), `download ${format}`);
     await until(() => js('!document.querySelector(".dialog")'), 'close successful export');
@@ -312,7 +321,8 @@ try {
     }
   }
   await openExport();
-  await js(`(() => { const select = document.querySelector('.dialog select'); select.value = 'text'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await js(`document.querySelector('button[aria-label="File format"]').click()`);
+  await js(`document.querySelector('[role="option"][data-value="text"]').click()`);
   await js('document.querySelector(".dialog input[type=checkbox]").click()');
   const beforeTools = new Set(exportedFiles());
   await download();

@@ -24,7 +24,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
   Square,
   Trash2,
   X,
@@ -33,6 +32,8 @@ import { batch, createEffect, createMemo, createSignal, For, JSX, on, onCleanup,
 import { Portal } from "solid-js/web";
 import { unwrap } from "solid-js/store";
 
+import { Button } from "@/components/Button";
+import { availableUpdateTitle, VersionBadge } from "@/components/VersionBadge";
 import { DeleteThreadDialog } from "@/components/DeleteThreadDialog";
 import { ExportChatDialog } from "@/components/ExportChatDialog";
 import { useKeyboardShortcuts, useShortcutAction } from "@/components/KeyboardShortcutsProvider";
@@ -40,7 +41,7 @@ import { ProjectActions } from "@/components/ProjectActions";
 import { InlineRenameInput } from "@/components/InlineRenameInput";
 import { UpdateDialog } from "@/components/UpdateDialog";
 import { deleteJson, patchJson, postJson } from "@/lib/api";
-import { checkForUpdates, openUpdateDialog, versionInfo } from "@/lib/versionStore";
+import { checkForUpdates } from "@/lib/versionStore";
 import { newChatNavigationState, type NewChatNavigationState } from "@/lib/chatNavigation";
 import {
   chatThreadHref,
@@ -52,6 +53,7 @@ import type { ThreadSummary, ThreadWorkspaceGroup } from "@/lib/chatThreads";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import { API_PATHS } from "@/lib/endpoints";
 import { hasOpenDialog } from "@/lib/keyboardShortcuts";
+import { useDismiss } from "@/lib/useDismiss";
 import { isSchedulerSession } from "@/lib/schedulerSessions";
 import { useSessions } from "@/lib/sessionStore";
 import { updateDashboardFavicon } from "@/lib/favicon";
@@ -152,14 +154,11 @@ export function AppShell(props: {
     const segment = location.pathname.split("/", 2)[1];
     return segment === "repositories" || segment === "scheduler" ? segment : "home";
   });
-  const availableUpdateTitle = () => {
-    const info = versionInfo();
-    return info?.has_update ? `Update available: v${info.latest_version}` : undefined;
-  };
   let sidebarRef: HTMLElement | undefined;
   let navigationRail: HTMLElement | undefined;
   let projectsPanel: HTMLElement | undefined;
   let accountButton: HTMLButtonElement | undefined;
+  let accountMenuRef: HTMLDivElement | undefined;
   let navigationTrigger: HTMLElement | undefined;
   let pointerInNavigation = false;
   let restoringNavigationFocus = false;
@@ -431,8 +430,7 @@ export function AppShell(props: {
     if (historyMenuThreadId()) {
       closeHistoryMenu(true);
     } else if (menuOpen()) {
-      setMenuOpen(false);
-      accountButton?.focus({ preventScroll: true });
+      return;
     } else if (temporaryNavigationOpen()) {
       dismissTemporaryNavigation(true);
     } else {
@@ -444,13 +442,19 @@ export function AppShell(props: {
 
   const handleClickOutside = (event: MouseEvent) => {
     const target = event.target as HTMLElement;
-    if (!target.closest(".user-menu-wrapper")) {
-      setMenuOpen(false);
-    }
     if (!target.closest(".nav-history-item-wrapper") && !historyMenuRef?.contains(target)) {
       closeHistoryMenu();
     }
   };
+
+  useDismiss({
+    open: menuOpen, refs: [() => accountButton, () => accountMenuRef],
+    enabled: () => !hasOpenDialog() && !projectMenuId() && !historyMenuThreadId(),
+    onDismiss: (reason) => {
+      setMenuOpen(false);
+      if (reason === "escape") accountButton?.focus({ preventScroll: true });
+    },
+  });
 
   const handleThreadsChanged = () => {
     window.clearTimeout(threadsChangedTimer);
@@ -483,10 +487,10 @@ export function AppShell(props: {
     const label = () => collapsed() ? "Pin navigation panel" : "Unpin navigation panel";
     const updateTitle = () => projectsVisible() ? undefined : availableUpdateTitle();
     return (
-      <button
-        class="btn app-shell-sidebar-pin"
-        data-variant="ghost"
-        data-icon-only="true"
+      <Button
+        class="app-shell-sidebar-pin"
+        variant="ghost"
+        iconOnly
         type="button"
         onClick={toggleSidebar}
         aria-controls={`${navigationRailId} ${projectsPanelId}`}
@@ -502,7 +506,7 @@ export function AppShell(props: {
         <Show when={updateTitle()}>
           <span class="sidebar-pin-update-dot" aria-hidden="true" />
         </Show>
-      </button>
+      </Button>
     );
   };
 
@@ -1199,7 +1203,7 @@ export function AppShell(props: {
                 <span class="user-avatar-initial" aria-hidden="true">A</span>
               </button>
               <Show when={menuOpen()}>
-                <div class="user-menu">
+                <div class="user-menu" ref={accountMenuRef}>
                   <button class="user-menu-item user-menu-danger" type="button" onClick={async () => {
                     try {
                       await postJson("/logout", {});
@@ -1217,21 +1221,7 @@ export function AppShell(props: {
             <Show when={isMobileViewport() || projectsVisible()}>
               <div class="sidebar-footer-brand">
                 <div class="brand-title">Kai Console</div>
-                <button
-                  type="button"
-                  class="brand-subtitle brand-version-btn"
-                  classList={{ "has-update": versionInfo()?.has_update }}
-                  onClick={openUpdateDialog}
-                  title={availableUpdateTitle() ?? `Version v${versionInfo()?.current_version || ""}`}
-                >
-                  <span>v{versionInfo()?.current_version || "..."}</span>
-                  <Show when={versionInfo()?.has_update}>
-                    <span class="brand-update-badge">
-                      <Sparkles size={11} aria-hidden="true" />
-                      <span>Update: v{versionInfo()?.latest_version}</span>
-                    </span>
-                  </Show>
-                </button>
+                <VersionBadge />
               </div>
             </Show>
             <Show when={!isMobileViewport()}>

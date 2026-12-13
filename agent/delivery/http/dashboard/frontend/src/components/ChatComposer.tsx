@@ -16,6 +16,7 @@ import {
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic, Portal } from "solid-js/web";
 
+import { Button } from "@/components/Button";
 import { PermissionModePicker } from "@/components/PermissionModePicker";
 import type { PermissionMode } from "@/lib/permissionMode";
 import { AcpSessionOptions } from "@/components/AcpSessionOptions";
@@ -31,6 +32,8 @@ import {
 import type { AcpConfigOption, AcpOptionValues } from "@/lib/acp";
 import { acpPermissionRequestId } from "@/lib/acp";
 import { formatBytes } from "@/lib/chatAttachments";
+import { useDismiss } from "@/lib/useDismiss";
+import { useFloatingMenu } from "@/lib/useFloatingMenu";
 import { useSkillSuggestions } from "@/lib/useSkillSuggestions";
 import { TOOL_PERMISSION_QUESTION_PREFIX } from "@/lib/userInputRequest";
 import { PASTE_AS_ATTACHMENT_THRESHOLD, type PendingAttachment, type ReasoningEffort } from "@/lib/chatTypes";
@@ -148,42 +151,21 @@ export function ChatComposer(props: ChatComposerProps) {
   const [showMoreMenu, setShowMoreMenu] = createSignal(false);
   const [showPasteDialog, setShowPasteDialog] = createSignal(false);
   const [customPasteText, setCustomPasteText] = createSignal("");
-  const [moreMenuPos, setMoreMenuPos] = createSignal({ top: 0, left: 0, maxHeight: 420 });
   let moreTriggerRef: HTMLButtonElement | undefined;
   let moreMenuRef: HTMLDivElement | undefined;
 
-  const updateMoreMenuPosition = () => {
-    if (!moreTriggerRef || !showMoreMenu()) return;
-    const rect = moreTriggerRef.getBoundingClientRect();
-    const gap = 8;
-    const width = 230;
-    let left = rect.left;
-    if (left + width > window.innerWidth - 8) {
-      left = Math.max(8, rect.right - width);
-    }
-    const spaceAbove = rect.top - gap * 2;
-    const spaceBelow = window.innerHeight - rect.bottom - gap * 2;
-    const above = spaceAbove >= spaceBelow;
-    const maxHeight = Math.max(0, above ? spaceAbove : spaceBelow);
-    const height = Math.min(moreMenuRef?.scrollHeight || 260, maxHeight);
-    const top = above ? Math.max(gap, rect.top - height - gap) : rect.bottom + gap;
-    setMoreMenuPos({ top, left, maxHeight });
-  };
+  const { style: moreMenuStyle } = useFloatingMenu({
+    open: showMoreMenu, anchor: () => moreTriggerRef,
+    position: () => ({ preferred: "top", minWidth: 230, defaultMaxHeight: Infinity, gap: 8 }),
+  });
 
-  createEffect(() => {
-    if (!showMoreMenu()) return;
-    updateMoreMenuPosition();
-    const handler = () => updateMoreMenuPosition();
-    const observer = new ResizeObserver(handler);
-    if (moreMenuRef) observer.observe(moreMenuRef);
-    if (composerRef) observer.observe(composerRef);
-    window.addEventListener("scroll", handler, true);
-    window.addEventListener("resize", handler);
-    onCleanup(() => {
-      observer.disconnect();
-      window.removeEventListener("scroll", handler, true);
-      window.removeEventListener("resize", handler);
-    });
+  useDismiss({
+    open: showMoreMenu,
+    refs: [() => moreTriggerRef?.closest<HTMLElement>(".chat-composer-more-wrapper") ?? moreTriggerRef, () => moreMenuRef],
+    onDismiss: (reason) => {
+      setShowMoreMenu(false);
+      if (reason === "escape") moreTriggerRef?.focus({ preventScroll: true });
+    },
   });
 
   let dragCounter = 0;
@@ -225,32 +207,6 @@ export function ChatComposer(props: ChatComposerProps) {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     });
-  });
-
-  const handleGlobalClick = (e: MouseEvent) => {
-    if (!showMoreMenu()) return;
-    const target = e.target as Node | null;
-    if (target && moreMenuRef?.contains(target)) return;
-    if (target && moreTriggerRef?.contains(target)) return;
-    const wrapper = moreTriggerRef?.closest(".chat-composer-more-wrapper");
-    if (target && wrapper?.contains(target)) return;
-    setShowMoreMenu(false);
-  };
-
-  const handleGlobalKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && showMoreMenu()) {
-      setShowMoreMenu(false);
-    }
-  };
-
-  onMount(() => {
-    document.addEventListener("click", handleGlobalClick);
-    document.addEventListener("keydown", handleGlobalKeyDown);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener("click", handleGlobalClick);
-    document.removeEventListener("keydown", handleGlobalKeyDown);
   });
 
   const handleDragEnter = (e: DragEvent) => {
@@ -325,7 +281,7 @@ export function ChatComposer(props: ChatComposerProps) {
         {(error) => (
           <div class="thread-banner thread-banner-error" role="alert">
             <span>{error()}</span>
-            <button class="btn" type="button" onClick={props.onRetryOptions}>Retry</button>
+            <Button type="button" onClick={props.onRetryOptions}>Retry</Button>
           </div>
         )}
       </Show>
@@ -528,9 +484,7 @@ export function ChatComposer(props: ChatComposerProps) {
                   class="chat-composer-more-menu chat-composer-more-menu--portal"
                   role="menu"
                   style={{
-                    top: `${moreMenuPos().top}px`,
-                    left: `${moreMenuPos().left}px`,
-                    "max-height": `${moreMenuPos().maxHeight}px`,
+                    ...moreMenuStyle(),
                     "overflow-y": "auto",
                   }}
                 >
@@ -714,9 +668,8 @@ export function ChatComposer(props: ChatComposerProps) {
             onInput={(e) => setCustomPasteText(e.currentTarget.value)}
           />
           <div class="chat-paste-dialog-actions">
-            <button
-              class="btn"
-              data-variant="secondary"
+            <Button
+              variant="secondary"
               type="button"
               onClick={() => {
                 setShowPasteDialog(false);
@@ -724,10 +677,9 @@ export function ChatComposer(props: ChatComposerProps) {
               }}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="primary"
+            </Button>
+            <Button
+              variant="primary"
               type="button"
               disabled={!customPasteText().trim()}
               onClick={() => {
@@ -737,7 +689,7 @@ export function ChatComposer(props: ChatComposerProps) {
               }}
             >
               Add as Attachment
-            </button>
+            </Button>
           </div>
         </div>
       </Dialog>

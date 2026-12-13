@@ -1,7 +1,9 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createSignal, For, Show } from "solid-js";
 import { RotateCcw } from "lucide-solid";
 import { useLocation, useNavigate } from "@solidjs/router";
 
+import { Button } from "@/components/Button";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { ModelPicker } from "@/components/ModelPicker";
 import type { AgentsPayload, ToolConfigField, ToolConfigSchema } from "@/types";
@@ -133,9 +135,8 @@ export function AgentToolConfig(props: Props) {
         />
       </div>
       <Show when={isWebTool()}>
-        <button
-          class="btn"
-          data-size="sm"
+        <Button
+          size="sm"
           type="button"
           disabled={props.readOnly}
           onClick={() =>
@@ -145,7 +146,7 @@ export function AgentToolConfig(props: Props) {
           }
         >
           Create a separate connection
-        </button>
+        </Button>
       </Show>
       <div class="agent-tool-fields">
         <For each={props.schema.fields}>
@@ -206,26 +207,13 @@ export function AgentToolConfig(props: Props) {
                               />
                             }
                           >
-                            <select
-                              class="input"
-                              id={`agent-tool-${props.tool}-${field.name}`}
-                              value={String(fieldValue(field) ?? "")}
-                              disabled={props.readOnly}
-                              onChange={(event) =>
-                                change(field, event.currentTarget.value)
-                              }
-                            >
-                              <option value="">{inheritedLabel(field)}</option>
-                              <For each={field.options}>
-                                {(option) => (
-                                  <option value={option}>
-                                    {option === "__default__"
-                                      ? "Use shared default"
-                                      : option}
-                                  </option>
-                                )}
-                              </For>
-                            </select>
+                            <SelectControl id={`agent-tool-${props.tool}-${field.name}`} ariaLabel={field.label || field.name}
+                              value={String(fieldValue(field) ?? "")} disabled={props.readOnly}
+                              onChange={(value) => change(field, value)}
+                              options={[
+                                { value: "", label: inheritedLabel(field) },
+                                ...(field.options || []).map((value) => ({ value, label: value === "__default__" ? "Use shared default" : value })),
+                              ]} />
                           </Show>
                         }
                       >
@@ -246,11 +234,10 @@ export function AgentToolConfig(props: Props) {
                           Enabled
                         </label>
                       </Show>
-                      <button
-                        class="btn"
-                        data-variant="ghost"
-                        data-size="sm"
-                        data-icon-only="true"
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
                         type="button"
                         title="Reset override"
                         aria-label={`Reset ${field.label.toLowerCase()} override`}
@@ -258,7 +245,7 @@ export function AgentToolConfig(props: Props) {
                         onClick={() => props.onReset(props.tool, field.name)}
                       >
                         <RotateCcw size={14} />
-                      </button>
+                      </Button>
                     </div>
                   }
                 >
@@ -282,11 +269,10 @@ export function AgentToolConfig(props: Props) {
                         props.onUpdate(props.tool, "model", model);
                       }}
                     />
-                    <button
-                      class="btn"
-                      data-variant="ghost"
-                      data-size="sm"
-                      data-icon-only="true"
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
                       type="button"
                       title="Reset model override"
                       aria-label="Reset image model override"
@@ -300,7 +286,7 @@ export function AgentToolConfig(props: Props) {
                       }}
                     >
                       <RotateCcw size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </Show>
                 <Show when={!hasOverride(field.name)}>
@@ -316,17 +302,17 @@ export function AgentToolConfig(props: Props) {
         </For>
       </div>
       <Show when={isWebTool()}>
-        <button
-          class="btn agent-tool-advanced"
-          data-variant="ghost"
-          data-size="sm"
+        <Button
+          class="agent-tool-advanced"
+          variant="ghost"
+          size="sm"
           type="button"
           aria-expanded={advancedOpen()}
           disabled={props.readOnly}
           onClick={() => setAdvanced(!advancedOpen())}
         >
           Advanced credential overrides
-        </button>
+        </Button>
       </Show>
     </div>
   );

@@ -5,6 +5,7 @@ import { Download, Folder, Folders, FolderOpen, GitBranch, MessageSquare, MoreVe
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { DashboardTable } from "@/components/DashboardTable";
 import { DeleteThreadDialog } from "@/components/DeleteThreadDialog";
@@ -319,26 +320,24 @@ export function ChatHistoryListPage() {
                 <div class="history-bulk-actions panel">
                   <span class="muted">{selectedCount()} selected</span>
                   <div class="row-wrap">
-                    <button
-                      class="btn"
-                      data-size="sm"
+                    <Button
+                      size="sm"
                       type="button"
                       disabled={deleting()}
                       onClick={() => setSelectedThreadIds(new Set())}
                     >
                       Clear
-                    </button>
-                    <button
-                      class="btn"
-                      data-variant="danger"
-                      data-size="sm"
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
                       type="button"
                       disabled={deleting()}
                       onClick={requestDeleteSelected}
                     >
                       <Trash2 size={13} />
                       Delete
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </Show>
@@ -460,10 +459,10 @@ export function ChatHistoryListPage() {
                     Page {pagination.pageIndex() + 1} of {pagination.pageCount()} · {pagination.total()} threads
                   </span>
                   <div class="row-wrap">
-                    <button class="btn" data-size="sm" type="button" disabled={pagination.pageIndex() === 0}
-                      onClick={pagination.previous}>Previous</button>
-                    <button class="btn" data-size="sm" type="button" disabled={pagination.pageIndex() + 1 >= pagination.pageCount()}
-                      onClick={pagination.next}>Next</button>
+                    <Button size="sm" type="button" disabled={pagination.pageIndex() === 0}
+                      onClick={pagination.previous}>Previous</Button>
+                    <Button size="sm" type="button" disabled={pagination.pageIndex() + 1 >= pagination.pageCount()}
+                      onClick={pagination.next}>Next</Button>
                   </div>
                 </nav>
               </Show>
@@ -540,11 +539,10 @@ function ThreadRowActions(props: {
       <A href={chatThreadHref(props.thread.thread_id)} class="btn" data-size="sm">
         Chat
       </A>
-      <button
+      <Button
         ref={triggerRef}
-        class="btn"
-        data-size="sm"
-        data-icon-only="true"
+        size="sm"
+        iconOnly
         type="button"
         title="More actions"
         aria-label="More actions"
@@ -552,7 +550,7 @@ function ThreadRowActions(props: {
         onClick={toggle}
       >
         <MoreVertical size={14} />
-      </button>
+      </Button>
       <Show when={open()}>
         <Portal>
           <div

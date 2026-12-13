@@ -304,12 +304,12 @@ try {
   await until(() => js(`!!document.querySelector('[aria-label="ChatGPT connection"]')`), 'ChatGPT sign-in panel');
   assert.equal(await js('!!Array.from(document.querySelectorAll(".setting-row")).find(row => row.textContent.includes("API Key"))'), false);
   await js('window.open = () => ({ opener: null, location: {}, close() {} }); Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Continue with ChatGPT").click()');
-  await until(() => js('document.body.textContent.includes("Using ChatGPT plan") && !!document.querySelector("select option[value=account-model]")'), 'ChatGPT sign-in and model discovery');
+  await until(() => js('document.body.textContent.includes("Using ChatGPT plan") && !!document.querySelector(\'button[aria-label="ChatGPT model"]\')'), 'ChatGPT sign-in and model discovery');
   await until(() => js('!!Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Got it")'), 'ChatGPT first-use notice');
   await js('Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Got it").click()');
   assert.equal(aiConnections.find(item => item.name === 'chatgpt').default_model, 'account-model');
   assert.equal(await js(`document.querySelector('a[href="https://chatgpt.com/settings/usage"]').textContent`), 'Manage usage');
-  await js('const picker = Array.from(document.querySelectorAll("select")).find(select => select.querySelector("option[value=second-model]")); picker.value = "second-model"; picker.dispatchEvent(new Event("change", { bubbles: true }));');
+  await js('document.querySelector(\'button[aria-label="ChatGPT model"]\').click(); document.querySelector("[role=option][data-value=second-model]").click();');
   await until(() => aiConnections.find(item => item.name === 'chatgpt').default_model === 'second-model', 'ChatGPT model selection');
   await until(() => js('Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Sign out")?.disabled === false'), 'ChatGPT model saved');
   await js('Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Sign out").click()');

@@ -1,3 +1,4 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import {
   BookOpen,
@@ -13,6 +14,7 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-solid";
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Markdown } from "@/components/Markdown";
@@ -364,13 +366,13 @@ export function SkillsPage() {
       breadcrumbLabel="Skills"
       contentWidth="wide"
       actions={
-        <button
-          class="btn"
+        <Button
+          type="submit"
           disabled={busy()}
           onClick={() => void execute(load)}
         >
           <RefreshCw size={14} class={busy() ? "animate-spin" : ""} /> Reload
-        </button>
+        </Button>
       }
     >
       <div class="stack">
@@ -400,20 +402,10 @@ export function SkillsPage() {
           onSearchInput={setSearch}
           filters={
             <div class="row-wrap" style={{ gap: "8px", "align-items": "center" }}>
-              <select
-                class="select"
-                aria-label="Skill scope"
-                value={scope()}
-                disabled={busy()}
-                onChange={(event) => {
-                  setScope(event.currentTarget.value);
-                  void execute(load);
-                }}
+              <SelectControl ariaLabel="Skill scope" value={scope()} disabled={busy()}
+                onChange={(value) => { setScope(value); void execute(load); }}
                 style={{ width: "auto", "min-width": "140px" }}
-              >
-                <option value="global">Shared skills</option>
-                <option value="project">Workspace skills</option>
-              </select>
+                options={[{ value: "global", label: "Shared skills" }, { value: "project", label: "Workspace skills" }]} />
               <Show when={scope() === "project"}>
                 <WorkspaceSelector
                   workingDir={workspace()?.locator || ""}
@@ -428,16 +420,16 @@ export function SkillsPage() {
           }
           actions={
             <>
-              <button
-                class="btn"
-                data-variant="primary"
+              <Button
+                type="submit"
+                variant="primary"
                 disabled={busy()}
                 onClick={() => setCreateOpen(true)}
               >
                 <Plus size={14} /> New skill
-              </button>
-              <button
-                class="btn"
+              </Button>
+              <Button
+                type="submit"
                 disabled={busy()}
                 onClick={() => {
                   setPreview(null);
@@ -446,7 +438,7 @@ export function SkillsPage() {
                 }}
               >
                 <Upload size={14} /> Import
-              </button>
+              </Button>
             </>
           }
         />
@@ -496,20 +488,12 @@ export function SkillsPage() {
             </div>
             <div class="field">
               <label for="local-skill-execution">Local execution</label>
-              <select
-                class="select"
-                id="local-skill-execution"
-                disabled={busy()}
-                value={localExecutionMode()}
-                onChange={(event) =>
-                  setLocalExecutionMode(event.currentTarget.value)
-                }
-              >
-                <option value="snapshot">
-                  Shared snapshot (pinned version)
-                </option>
-                <option value="source">Source (live local files)</option>
-              </select>
+              <SelectControl id="local-skill-execution" ariaLabel="Local skill execution" disabled={busy()}
+                value={localExecutionMode()} onChange={setLocalExecutionMode}
+                options={[
+                  { value: "snapshot", label: "Shared snapshot (pinned version)" },
+                  { value: "source", label: "Source (live local files)" },
+                ]} />
             </div>
             <div class="field">
               <label for="skill-cache-root">
@@ -525,9 +509,9 @@ export function SkillsPage() {
               />
             </div>
             <div>
-              <button
-                class="btn"
-                data-variant="primary"
+              <Button
+                type="submit"
+                variant="primary"
                 disabled={busy()}
                 onClick={() =>
                   void execute(async () => {
@@ -548,7 +532,7 @@ export function SkillsPage() {
                 }
               >
                 <Save size={14} /> Save sources
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -572,14 +556,14 @@ export function SkillsPage() {
                   <div style={{ "font-weight": 600, color: "var(--fg)" }}>
                     No skills found in this scope.
                   </div>
-                  <button
-                    class="btn"
-                    data-variant="primary"
+                  <Button
+                    type="submit"
+                    variant="primary"
                     disabled={busy()}
                     onClick={() => setCreateOpen(true)}
                   >
                     <Plus size={14} /> New skill
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -651,15 +635,15 @@ export function SkillsPage() {
                     </div>
                   </Show>
                   <div class="skill-card-actions">
-                    <button
-                      class="btn"
+                    <Button
+                      type="submit"
                       disabled={busy()}
                       onClick={() => void open(item)}
                     >
                       Open package
-                    </button>
-                    <button
-                      class="btn"
+                    </Button>
+                    <Button
+                      type="submit"
                       disabled={busy()}
                       onClick={() =>
                         void execute(async () => {
@@ -672,18 +656,18 @@ export function SkillsPage() {
                       }
                     >
                       {item.enabled ? "Disable" : "Enable"}
-                    </button>
+                    </Button>
                     <a class="btn" href={url(`/${item.id}/export`)}>
                       <Download size={14} /> Export ZIP
                     </a>
-                    <button
-                      class="btn"
-                      data-variant="danger"
+                    <Button
+                      type="submit"
+                      variant="danger"
                       disabled={busy()}
                       onClick={() => setDeleteTarget(item)}
                     >
                       Delete package
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </section>
@@ -715,8 +699,8 @@ export function SkillsPage() {
                       setPackageName(event.currentTarget.value)
                     }
                   />
-                  <button
-                    class="btn"
+                  <Button
+                    type="submit"
                     disabled={
                       busy() ||
                       packageName() === current().name ||
@@ -737,7 +721,7 @@ export function SkillsPage() {
                     }
                   >
                     Rename package
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div
@@ -865,14 +849,14 @@ export function SkillsPage() {
                 </div>
               </Show>
               <div>
-                <button
-                  class="btn"
-                  data-variant="primary"
+                <Button
+                  type="submit"
+                  variant="primary"
                   disabled={busy() || mode() === "preview"}
                   onClick={() => void saveDocument()}
                 >
                   <Save size={14} /> Save SKILL.md
-                </button>
+                </Button>
               </div>
               <div
                 class="skill-file-header"
@@ -898,8 +882,8 @@ export function SkillsPage() {
                     /{directory()}
                   </span>
                 </div>
-                <button
-                  class="btn"
+                <Button
+                  type="submit"
                   disabled={busy() || !directory()}
                   onClick={() =>
                     void execute(() =>
@@ -908,7 +892,7 @@ export function SkillsPage() {
                   }
                 >
                   Parent directory
-                </button>
+                </Button>
               </div>
               <div class="skill-file-list">
                 <Show when={entries().length === 0}>
@@ -927,8 +911,8 @@ export function SkillsPage() {
                   {(entry) => (
                     <div class="skill-file-row">
                       <div class="skill-file-info">
-                        <button
-                          class="btn"
+                        <Button
+                          type="submit"
                           style={{
                             "justify-content": "flex-start",
                             gap: "6px",
@@ -942,7 +926,7 @@ export function SkillsPage() {
                             <FileText size={14} />
                           </Show>
                           {entry.name}
-                        </button>
+                        </Button>
                         <span style={{ "font-size": "0.8125rem", color: "var(--fg-muted)" }}>
                           {entry.kind === "file"
                             ? `${entry.size} bytes`
@@ -950,8 +934,8 @@ export function SkillsPage() {
                         </span>
                       </div>
                       <Show when={entry.kind === "directory"}>
-                        <button
-                          class="btn"
+                        <Button
+                          type="submit"
                           disabled={busy()}
                           onClick={() => {
                             setFile({
@@ -965,22 +949,22 @@ export function SkillsPage() {
                           }}
                         >
                           Manage
-                        </button>
+                        </Button>
                       </Show>
                     </div>
                   )}
                 </For>
               </div>
               <Show when={nextOffset() !== null}>
-                <button
-                  class="btn"
+                <Button
+                  type="submit"
                   disabled={busy()}
                   onClick={() =>
                     void execute(() => browse(directory(), nextOffset()!))
                   }
                 >
                   Load more files
-                </button>
+                </Button>
               </Show>
               <div
                 class="row-wrap"
@@ -994,17 +978,17 @@ export function SkillsPage() {
                   value={entryPath()}
                   onInput={(event) => setEntryPath(event.currentTarget.value)}
                 />
-                <button
-                  class="btn"
+                <Button
+                  type="submit"
                   disabled={busy() || !entryPath().trim()}
                   onClick={() =>
                     void execute(() => mutateFile("mkdir", entryPath()))
                   }
                 >
                   Create directory
-                </button>
-                <button
-                  class="btn"
+                </Button>
+                <Button
+                  type="submit"
                   disabled={busy() || !entryPath().trim()}
                   onClick={() =>
                     void execute(async () => {
@@ -1014,7 +998,7 @@ export function SkillsPage() {
                   }
                 >
                   Create text file
-                </button>
+                </Button>
                 <label class="btn" style={{ cursor: "pointer" }}>
                   <Upload size={14} /> Upload file
                   <input
@@ -1077,9 +1061,9 @@ export function SkillsPage() {
                           }
                         />
                         <div>
-                          <button
-                            class="btn"
-                            data-variant="primary"
+                          <Button
+                            type="submit"
+                            variant="primary"
                             disabled={busy()}
                             onClick={() =>
                               void execute(async () => {
@@ -1098,7 +1082,7 @@ export function SkillsPage() {
                             }
                           >
                             <Save size={14} /> Save file
-                          </button>
+                          </Button>
                         </div>
                       </Show>
                       <Show when={selected().mime_type.startsWith("image/")}>
@@ -1190,8 +1174,8 @@ export function SkillsPage() {
                             setRenamePath(event.currentTarget.value)
                           }
                         />
-                        <button
-                          class="btn"
+                        <Button
+                          type="submit"
                           disabled={
                             busy() ||
                             renamePath() === selected().path ||
@@ -1210,15 +1194,15 @@ export function SkillsPage() {
                           }
                         >
                           Rename
-                        </button>
-                        <button
-                          class="btn"
-                          data-variant="danger"
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="danger"
                           disabled={busy()}
                           onClick={() => setEntryDeleteTarget(selected())}
                         >
                           <Trash2 size={14} /> Delete
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -1242,16 +1226,14 @@ export function SkillsPage() {
               width: "100%",
             }}
           >
-            <button
-              class="btn"
+            <Button
               type="button"
               onClick={() => setCreateOpen(false)}
             >
               Cancel
-            </button>
-            <button
-              class="btn"
-              data-variant="primary"
+            </Button>
+            <Button
+              variant="primary"
               type="button"
               disabled={busy() || !newName().trim()}
               onClick={() =>
@@ -1268,7 +1250,7 @@ export function SkillsPage() {
               }
             >
               <Plus size={14} /> Create package
-            </button>
+            </Button>
           </div>
         }
       >
@@ -1303,19 +1285,12 @@ export function SkillsPage() {
         <div class="stack">
           <div class="field">
             <label>Import source</label>
-            <select
-              class="select"
-              aria-label="Import source"
-              value={importKind()}
-              onChange={(event) => {
-                setImportKind(event.currentTarget.value);
-                setPreview(null);
-              }}
-            >
-              <option value="zip">ZIP upload</option>
-              <option value="directory">Local directory</option>
-              <option value="git">Git repository</option>
-            </select>
+            <SelectControl ariaLabel="Import source" value={importKind()}
+              onChange={(value) => { setImportKind(value); setPreview(null); }}
+              options={[
+                { value: "zip", label: "ZIP upload" }, { value: "directory", label: "Local directory" },
+                { value: "git", label: "Git repository" },
+              ]} />
           </div>
           <Show when={importKind() === "zip"}>
             <div class="field">
@@ -1394,13 +1369,13 @@ export function SkillsPage() {
             </div>
           </Show>
           <div>
-            <button
-              class="btn"
+            <Button
+              type="submit"
               disabled={busy()}
               onClick={() => void previewImport()}
             >
               {busy() ? "Preparing preview..." : "Preview import"}
-            </button>
+            </Button>
           </div>
           <Show when={preview()}>
             {(result) => (
@@ -1468,9 +1443,9 @@ export function SkillsPage() {
                   Replace existing destination packages
                 </label>
                 <div>
-                  <button
-                    class="btn"
-                    data-variant="primary"
+                  <Button
+                    type="submit"
+                    variant="primary"
                     disabled={
                       busy() ||
                       (result().skills.some((item) => item.conflict) &&
@@ -1491,7 +1466,7 @@ export function SkillsPage() {
                     }
                   >
                     Import {result().skills.length} packages
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

@@ -383,7 +383,18 @@ try {
     clickNode(`document.querySelector(${JSON.stringify(selector)})`);
   const input = (selector, value, event = 'input') =>
     js(
-      `(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.focus(); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); })()`,
+      `(() => {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        node.focus();
+        if (node.getAttribute('aria-haspopup') === 'listbox') {
+          node.click();
+          const menu = document.getElementById(node.getAttribute('aria-controls'));
+          [...menu.querySelectorAll('[role=option]')].find(option => option.dataset.value === ${JSON.stringify(value)}).click();
+        } else {
+          node.value = ${JSON.stringify(value)};
+          node.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
+        }
+      })()`,
     );
   const count = (selector) =>
     js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -718,7 +729,7 @@ try {
     'shell.execute.extra',
   );
   await input('.agent-tools-rule-resource input', '/workspace/*');
-  await input('.agent-tools-permission-rule select', 'deny', 'change');
+  await input('.agent-tools-permission-rule button[aria-label="Permission effect"]', 'deny');
   await buttonText('.settings-topbar-actions button', 'Save');
   await until(
     () => js('location.pathname === "/settings/agents"'),
@@ -779,7 +790,7 @@ try {
   await click('button[aria-label="Configure web_search"]');
   assert.equal(
     await count(
-      '.agent-tool-details input:not(:disabled), .agent-tool-details select:not(:disabled)',
+      '.agent-tool-details input:not(:disabled), .agent-tool-details button[aria-haspopup=listbox]:not(:disabled)',
     ),
     0,
   );
@@ -788,7 +799,7 @@ try {
   await section('Permissions');
   assert.equal(
     await count(
-      '.agent-tools-main input:enabled, .agent-tools-main select:enabled',
+      '.agent-tools-main input:enabled, .agent-tools-main button[aria-haspopup=listbox]:enabled',
     ),
     0,
   );
@@ -832,7 +843,7 @@ try {
   await section('MCP');
   assert.ok(await count('.agent-tools-main input:not(:disabled)'));
   await section('Permissions');
-  assert.ok(await count('.agent-tools-main input:enabled, .agent-tools-main select:enabled'));
+  assert.ok(await count('.agent-tools-main input:enabled, .agent-tools-main button[aria-haspopup=listbox]:enabled'));
   await section('System prompt');
   assert.ok(await count('textarea:not(:disabled):not([readonly])'));
   await input('textarea:not(:disabled):not([readonly])', 'Direct ACP card instructions.');

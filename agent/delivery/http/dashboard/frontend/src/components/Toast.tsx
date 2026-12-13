@@ -1,11 +1,13 @@
 import { createContext, createSignal, For, JSX, useContext } from "solid-js";
+import { resolveTone, type Tone } from "@/components/tone";
 
-type ToastType = "success" | "error" | "warning";
+type ToastTone = Extract<Tone, "success" | "danger" | "warning">;
+type ToastType = ToastTone | "error";
 
 type ToastItem = {
   id: number;
   message: string;
-  type: ToastType;
+  tone: ToastTone;
 };
 
 type ToastContextValue = {
@@ -21,7 +23,7 @@ export function ToastProvider(props: { children: JSX.Element }) {
   const showToast = (message: string, type: ToastType = "success") => {
     const id = nextId;
     nextId += 1;
-    setItems((current) => [...current, { id, message, type }]);
+    setItems((current) => [...current, { id, message, tone: resolveTone(type) }]);
     window.setTimeout(() => {
       setItems((current) => current.filter((item) => item.id !== id));
     }, 3500);
@@ -32,7 +34,7 @@ export function ToastProvider(props: { children: JSX.Element }) {
       {props.children}
       <div class="toast-region" aria-live="polite">
         <For each={items()}>
-          {(item) => <div class="toast" data-variant={item.type === "error" ? "danger" : item.type}>{item.message}</div>}
+          {(item) => <div class="toast" data-variant={item.tone}>{item.message}</div>}
         </For>
       </div>
     </ToastContext.Provider>

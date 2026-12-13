@@ -484,12 +484,12 @@ try {
     assert.equal(gitActions.find(action => action.action === 'unstage_all').paths, undefined);
     assert.equal(await gitButton('Commit', true), true);
     await until(() => js('!!document.querySelector(".workspace-git-form textarea")'), 'commit dialog');
-    assert.equal(await js('document.querySelector(".workspace-git-form select").value'), 'user_and_bot');
+    const attribution = '.workspace-git-form button[aria-label="Commit attribution"]';
+    assert.equal(await js(`document.querySelector('${attribution}').value`), 'user_and_bot');
     assert.equal(await js('document.querySelector(".workspace-git-form").textContent.includes("Kai Agent <bot@example.invalid>")'), true);
     await js(`(() => {
-      const attribution = document.querySelector('.workspace-git-form select');
-      attribution.value = 'user_only';
-      attribution.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('${attribution}').click();
+      document.querySelector('[role=option][data-value="user_only"]').click();
       const input = document.querySelector('.workspace-git-form textarea');
       input.value = 'Commit the selected edit';
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1342,7 +1342,11 @@ try {
       await click(settingsSection('instructions'));
       await until(() => js(`document.querySelector('${settingsPanel} [aria-label="Project instructions"] h1')?.textContent === 'Project guide'`), 'instruction preview stays in workspace');
       await click(settingsSection('browser'));
-      await until(() => js(`document.querySelector('${settingsPanel} [aria-label="Profile for conversations"] option')?.textContent.includes('Work')`), 'browser settings stay in workspace');
+      const profileSelect = `${settingsPanel} button[aria-label="Profile for conversations"]`;
+      await until(() => js(`document.querySelector('${profileSelect}')?.disabled === false`), 'browser settings stay in workspace');
+      await click(profileSelect);
+      assert.equal(await js(`Array.from(document.querySelectorAll('[role=option]')).some(option => option.textContent.includes('Work'))`), true);
+      await click(profileSelect);
     }
     await click(settingsSection('secrets'));
     await until(() => js(`!!document.querySelector('${settingsPanel} [aria-label="Project secrets"]')`), 'secrets stay in workspace');

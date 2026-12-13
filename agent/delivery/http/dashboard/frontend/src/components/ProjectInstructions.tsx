@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
+import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
 import { apiFetch, putJson } from "@/lib/api";
@@ -70,13 +71,13 @@ export function ProjectInstructions(props: {
       <h2>AGENTS.md</h2>
       <div class="row-wrap">
         <Show when={document()?.exists && !editing()}>
-          <button class="btn" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? "Preview" : "Source"}</button>
+          <Button type="submit" aria-pressed={source()} onClick={() => setSource(!source())}>{source() ? "Preview" : "Source"}</Button>
         </Show>
-        <button class="btn" disabled={loading() || saving()} onClick={() => void load()}>Reload instructions</button>
+        <Button type="submit" disabled={loading() || saving()} onClick={() => void load()}>Reload instructions</Button>
         <Show when={document() && !editing()}>
-          <button class="btn" data-variant="primary" disabled={loading()} onClick={() => { setEditing(true); setSaved(false); }}>
+          <Button type="submit" variant="primary" disabled={loading()} onClick={() => { setEditing(true); setSaved(false); }}>
             {document()!.exists ? "Edit instructions" : "Create AGENTS.md"}
-          </button>
+          </Button>
         </Show>
       </div>
     </div>
@@ -118,8 +119,8 @@ export function ProjectInstructions(props: {
           value={draft()} disabled={saving() || loading()} onInput={(event) => setDraft(event.currentTarget.value)} />
       </label>
       <div class="row-wrap">
-        <button class="btn" data-variant="primary" disabled={saving() || loading() || !dirty()} onClick={() => void save()}>{saving() ? "Saving..." : "Save instructions"}</button>
-        <button class="btn" disabled={saving() || loading()} onClick={() => { setDraft(current().content); setEditing(false); setError(""); }}>Cancel editing</button>
+        <Button type="submit" variant="primary" disabled={saving() || loading() || !dirty()} onClick={() => void save()}>{saving() ? "Saving..." : "Save instructions"}</Button>
+        <Button type="submit" disabled={saving() || loading()} onClick={() => { setDraft(current().content); setEditing(false); setError(""); }}>Cancel editing</Button>
       </div>
     </Show>}</Show>
   </section>;

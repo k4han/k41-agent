@@ -2,6 +2,7 @@ import { createMemo, createSignal, onMount, Show } from "solid-js";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { Bot, Copy, Edit3, Eye, Loader2, MessageSquare, Plus, RefreshCw, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DashboardTable } from "@/components/DashboardTable";
 import { InfoTooltip } from "@/components/InfoTooltip";
@@ -151,15 +152,15 @@ export function AgentListPage() {
               onSearchInput={setQuery}
               actions={
                 <>
-                  <button class="btn" type="button" onClick={reloadAgents} disabled={reloading()}>
+                  <Button type="button" onClick={reloadAgents} disabled={reloading()}>
                     <RefreshCw size={14} class={reloading() ? "spin-icon" : undefined} />
                     {reloading() ? "Reloading..." : "Reload"}
-                  </button>
+                  </Button>
                   <Show when={category() === "chat"}>
-                    <button class="btn" data-variant="primary" type="button" onClick={openCreate}>
+                    <Button variant="primary" type="button" onClick={openCreate}>
                       <Plus size={14} />
                       New Chat Agent
-                    </button>
+                    </Button>
                   </Show>
                 </>
               }
@@ -221,9 +222,8 @@ export function AgentListPage() {
                     </td>
                     <td>
                       <div class="agent-list-actions">
-                        <button
-                          class="btn"
-                          data-size="sm"
+                        <Button
+                          size="sm"
                           type="button"
                           aria-label={`${card.editable ? "Edit" : "View"} ${card.display_name || card.name}`}
                           onClick={() => openCard(card.name)}
@@ -232,12 +232,11 @@ export function AgentListPage() {
                             <Edit3 size={14} />
                           </Show>
                           {card.editable ? "Edit" : "View"}
-                        </button>
+                        </Button>
                         <Show when={card.source === "builtin" && !card.editable}>
-                          <button
-                            class="btn"
-                            data-size="sm"
-                            data-icon-only="true"
+                          <Button
+                            size="sm"
+                            iconOnly
                             type="button"
                             aria-label={`Clone ${card.display_name || card.name}`}
                             title="Clone agent to customize"
@@ -247,21 +246,20 @@ export function AgentListPage() {
                             <Show when={cloningName() === card.name} fallback={<Copy size={14} />}>
                               <Loader2 size={14} class="spin-icon" />
                             </Show>
-                          </button>
+                          </Button>
                         </Show>
                         <Show when={!card.internal && card.source === "user" && card.editable}>
-                          <button
-                            class="btn"
-                            data-variant="danger"
-                            data-size="sm"
-                            data-icon-only="true"
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            iconOnly
                             type="button"
                             aria-label={`Delete ${card.display_name || card.name}`}
                             title={card.overrides_builtin ? "Delete clone and restore built-in agent" : "Delete agent"}
                             onClick={() => setDeleteTarget(card)}
                           >
                             <Trash2 size={14} />
-                          </button>
+                          </Button>
                         </Show>
                       </div>
                     </td>

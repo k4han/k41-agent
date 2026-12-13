@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Circle, Square } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 
+import { Button } from "@/components/Button";
 import type { TranscriptUserInputRequest } from "@/components/Transcript";
 import {
   summarizeUserInputAnswers,
@@ -212,43 +213,43 @@ export function UserInputRequestCard(props: {
       </div>
       <div class="user-input-request-actions">
         <Show when={props.extraActions} keyed fallback={
-          <button
-            class="btn user-input-step-btn"
+          <Button
+            class="user-input-step-btn"
             type="button"
             onClick={goBack}
             disabled={props.disabled || currentIndex() <= 0}
           >
             <ChevronLeft size={15} />
             <span>Back</span>
-          </button>
+          </Button>
         }>
           {(actions) => actions}
         </Show>
         <Show
           when={isLastQuestion()}
           fallback={
-            <button
-              class="btn user-input-submit-btn"
-              data-variant="primary"
+            <Button
+              class="user-input-submit-btn"
+              variant="primary"
               type="button"
               onClick={goNext}
               disabled={props.disabled || !canContinue()}
             >
               <span>Next</span>
               <ChevronRight size={15} />
-            </button>
+            </Button>
           }
         >
-        <button
-          class="btn user-input-submit-btn"
-          data-variant="primary"
+        <Button
+          class="user-input-submit-btn"
+          variant="primary"
           type="button"
           onClick={submit}
           disabled={props.disabled || !canSubmit()}
         >
           <Check size={15} />
           <span>{props.request.submit_label || "Submit answer"}</span>
-        </button>
+        </Button>
         </Show>
       </div>
     </section>

@@ -1,9 +1,11 @@
+import { SelectControl } from "@/components/SelectControl";
 import "@/styles/routes/projects.css";
 
 import { A, useNavigate } from "@solidjs/router";
 import { Folder, GitBranch, MessageSquarePlus, Pin, Plus, RefreshCw, Search } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { AppShell } from "@/components/AppShell";
 import { EmptyState } from "@/components/EmptyState";
 import { ProjectActions } from "@/components/ProjectActions";
@@ -112,10 +114,10 @@ export function ProjectsPage() {
       title="Projects"
       subtitle="Manage your project workspaces and conversations."
       actions={
-        <button class="btn" data-variant="primary" type="button" onClick={() => setAdding(true)}>
+        <Button variant="primary" type="button" onClick={() => setAdding(true)}>
           <Plus size={16} />
           Add project
-        </button>
+        </Button>
       }
     >
       <div class="projects-page">
@@ -130,34 +132,28 @@ export function ProjectsPage() {
               onInput={(event) => setSearch(event.currentTarget.value)}
             />
           </div>
-          <select
-            class="input projects-toolbar-select"
-            aria-label="Project status"
-            value={status()}
-            onChange={(event) => setStatus(event.currentTarget.value)}
-          >
-            <option value="active">Active projects</option>
-            <option value="archived">Archived projects</option>
-            <option value="removed">Removed projects</option>
-            <option value="all">All projects</option>
-          </select>
-          <button
-            class="btn"
-            data-icon-only="true"
+          <SelectControl class="projects-toolbar-select" ariaLabel="Project status" value={status()} onChange={setStatus}
+            options={[
+              { value: "active", label: "Active projects" }, { value: "archived", label: "Archived projects" },
+              { value: "removed", label: "Removed projects" }, { value: "all", label: "All projects" },
+            ]} />
+          <Button
+            type="submit"
+            iconOnly
             aria-label="Refresh projects"
             disabled={loading()}
             onClick={() => void load()}
           >
             <RefreshCw size={16} />
-          </button>
+          </Button>
         </div>
 
         <Show when={error()}>
           <div class="project-error" role="alert">
             {error()}{" "}
-            <button class="btn" type="button" onClick={() => void load()}>
+            <Button type="button" onClick={() => void load()}>
               Retry
-            </button>
+            </Button>
           </div>
         </Show>
 
@@ -217,15 +213,14 @@ export function ProjectsPage() {
                     <A class="btn" href={`/history?workspace=${encodeURIComponent(project.key)}`}>
                       View history
                     </A>
-                    <button
-                      class="btn"
+                    <Button
                       type="button"
                       disabled={opening() !== null}
                       onClick={() => void openChat(project)}
                     >
                       <MessageSquarePlus size={15} />
                       New chat
-                    </button>
+                    </Button>
                   </div>
                 </article>
               )}
@@ -250,14 +245,13 @@ export function ProjectsPage() {
         </Show>
 
         <Show when={cursor()}>
-          <button
-            class="btn"
+          <Button
             type="button"
-            disabled={loading()}
+            loading={loading()} loadingText={"Loading..."}
             onClick={() => void load(false)}
           >
-            {loading() ? "Loading..." : "Load more"}
-          </button>
+            Load more
+          </Button>
         </Show>
 
         <Show when={adding()}>

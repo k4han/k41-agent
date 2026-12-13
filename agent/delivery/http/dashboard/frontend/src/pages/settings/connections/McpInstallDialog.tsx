@@ -1,5 +1,7 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
+import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
 import { useToast } from "@/components/Toast";
 import type { McpInstallResponse, McpSearchResult } from "@/types";
@@ -126,18 +128,17 @@ export function McpInstallDialog(props: {
       onClose={props.onClose}
       footer={
         <div class="row-wrap" style={{ "justify-content": "flex-end", width: "100%" }}>
-          <button class="btn" type="button" onClick={props.onClose}>
+          <Button type="button" onClick={props.onClose}>
             Cancel
-          </button>
-          <button
-            class="btn"
-            data-variant="primary"
+          </Button>
+          <Button
+            variant="primary"
             type="button"
             onClick={handleSubmit}
-            disabled={submitting() || !props.server?.install_targets.length}
+            disabled={!props.server?.install_targets.length} loading={submitting()} loadingText={"Installing..."}
           >
-            {submitting() ? "Installing..." : "Install"}
-          </button>
+            Install
+          </Button>
         </div>
       }
     >
@@ -171,15 +172,8 @@ export function McpInstallDialog(props: {
               <div class="grid-2">
                 <div class="field">
                   <label>Agent</label>
-                  <select
-                    class="input"
-                    value={agentName()}
-                    onChange={(event) => setAgentName(event.currentTarget.value)}
-                  >
-                    <For each={props.agentNames}>
-                      {(name) => <option value={name}>{name}</option>}
-                    </For>
-                  </select>
+                  <SelectControl ariaLabel="Agent" value={agentName()} onChange={setAgentName}
+                    options={props.agentNames.map((name) => ({ value: name, label: name }))} />
                 </div>
                 <div class="field">
                   <label>Server name</label>
@@ -193,19 +187,8 @@ export function McpInstallDialog(props: {
 
               <div class="field">
                 <label>Install target</label>
-                <select
-                  class="input"
-                  value={targetId()}
-                  onChange={(event) => setTargetId(event.currentTarget.value)}
-                >
-                  <For each={server().install_targets}>
-                    {(item) => (
-                      <option value={item.id}>
-                        {item.label} ({item.transport})
-                      </option>
-                    )}
-                  </For>
-                </select>
+                <SelectControl ariaLabel="Install target" value={targetId()} onChange={setTargetId}
+                  options={server().install_targets.map((item) => ({ value: item.id, label: `${item.label} (${item.transport})` }))} />
               </div>
 
               <Show when={target()}>

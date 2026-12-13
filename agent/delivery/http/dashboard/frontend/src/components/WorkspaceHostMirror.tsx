@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { postJson } from "@/lib/api";
 import { CUSTOM_DOM_EVENTS } from "@/lib/eventConstants";
 import type { WorkspaceHostMirrorState } from "@/types";
+import { Button } from "@/components/Button";
 
 export function WorkspaceHostMirror(props: {
   state: WorkspaceHostMirrorState;
@@ -41,14 +42,14 @@ export function WorkspaceHostMirror(props: {
     <Show when={props.state.conflicts?.length}>
       <p>Both copies are preserved. Choose which copy to keep for the conflicting paths.</p>
       <ul><For each={props.state.conflicts.slice(0, 100)}>{(path) => <li><code>{path}</code></li>}</For></ul>
-      <button class="btn" disabled={busy() || props.disabled || !props.state.resolution_token}
-        onClick={() => void synchronize("keep_sandbox")}>Keep sandbox changes</button>
-      <button class="btn" disabled={busy() || props.disabled || !props.state.resolution_token}
-        onClick={() => void synchronize("keep_host")}>Keep host changes</button>
+      <Button type="submit" disabled={busy() || props.disabled || !props.state.resolution_token}
+        onClick={() => void synchronize("keep_sandbox")}>Keep sandbox changes</Button>
+      <Button type="submit" disabled={busy() || props.disabled || !props.state.resolution_token}
+        onClick={() => void synchronize("keep_host")}>Keep host changes</Button>
     </Show>
-    <button class="btn" disabled={busy() || props.disabled} onClick={() => void synchronize("retry")}>
+    <Button type="submit" disabled={busy() || props.disabled} onClick={() => void synchronize("retry")}>
       {busy() ? "Synchronizing..." : "Retry synchronization"}
-    </button>
+    </Button>
     <Show when={error()}><p role="alert">{error()}</p></Show>
   </div>;
 }

@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 
 import { apiFetch, postJson, putJson } from "@/lib/api";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import type { CopilotSession } from "@/types";
@@ -163,9 +164,9 @@ export function CopilotConnectionPanel(props: {
           onInput={(event) => setEnterpriseUrl(event.currentTarget.value)} />
       </label>
       <div class="row-wrap">
-        <button class="btn" data-variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with Muse"}</button>
-        <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={signOut}>Sign out</button></Show>
-        <Show when={session().connected}><button class="btn" type="button" disabled={busy()} onClick={refreshModels}>Refresh Muse models</button></Show>
+        <Button variant="primary" type="button" disabled={busy()} onClick={signIn}>{busy() ? "Please wait..." : "Continue with Muse"}</Button>
+        <Show when={session().connected}><Button type="button" disabled={busy()} onClick={signOut}>Sign out</Button></Show>
+        <Show when={session().connected}><Button type="button" disabled={busy()} onClick={refreshModels}>Refresh Muse models</Button></Show>
       </div>
       <Show when={attemptId()}>
         <section class="stack" aria-label="Complete Muse sign-in">
@@ -173,7 +174,7 @@ export function CopilotConnectionPanel(props: {
           <p><code>{userCode()}</code></p>
           <div class="row-wrap">
             <a class="btn" data-variant="primary" href={verificationUrl()} target="_blank" rel="noopener noreferrer">Open GitHub device authorization</a>
-            <button class="btn" type="button" disabled={busy()} onClick={cancelSignIn}>Cancel sign-in</button>
+            <Button type="button" disabled={busy()} onClick={cancelSignIn}>Cancel sign-in</Button>
           </div>
         </section>
       </Show>

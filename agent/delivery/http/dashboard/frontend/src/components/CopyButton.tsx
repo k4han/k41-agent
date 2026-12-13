@@ -1,8 +1,7 @@
 import { createSignal, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import { Check, Copy } from "lucide-solid";
 
-import type { ButtonAppearanceProps } from "@/components/Button";
-import { iconSizeStyle } from "@/components/controlAppearance";
+import { Button, type ButtonAppearanceProps } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { classNames, writeToClipboard } from "@/lib/utils";
 
@@ -150,19 +149,13 @@ export function CopyButton(props: CopyButtonProps) {
   onCleanup(clearResetTimer);
 
   return (
-    <button
-      class={classNames(
-        "copy-button",
-        (!props.class || props.variant || props.size || props.iconOnly) && "btn",
-        props.class,
-      )}
-      data-variant={props.variant ?? "default"}
-      data-size={props.size ?? "md"}
-      data-icon-size={props.iconSize}
-      data-icon-only={(props.iconOnly ?? (!props.class && !props.children)) ? "true" : undefined}
+    <Button
+      class={classNames("copy-button", props.class)}
+      variant={props.variant}
+      size={props.size}
+      iconSize={props.iconSize}
+      iconOnly={props.iconOnly ?? (!props.class && !props.children)}
       data-state={copying() ? "copying" : copied() ? "copied" : failed() ? "error" : props.disabled ? "disabled" : "idle"}
-      style={iconSizeStyle(props.iconSize)}
-      type="button"
       title={currentTitle()}
       aria-label={currentAriaLabel()}
       disabled={props.disabled || copying()}
@@ -170,6 +163,6 @@ export function CopyButton(props: CopyButtonProps) {
       onClick={() => void copy()}
     >
       {content()}
-    </button>
+    </Button>
   );
 }

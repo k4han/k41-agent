@@ -2,6 +2,7 @@ import { A } from "@solidjs/router";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { ExternalLink, Eye, History, RefreshCw, Trash2 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DashboardTable } from "@/components/DashboardTable";
 import { Dialog } from "@/components/Dialog";
@@ -179,19 +180,18 @@ export function RunHistoryPanel(props: {
             ariaLabel="Filter run history by job"
             align="right"
           />
-          <button class="btn" data-variant="secondary" data-size="sm" type="button" disabled={loading()} onClick={() => void load("refresh")}>
+          <Button variant="secondary" size="sm" type="button" disabled={loading()} onClick={() => void load("refresh")}>
             <RefreshCw size={13} class={loading() ? "spinner-animate" : ""} /> Refresh
-          </button>
-          <button
-            class="btn"
-            data-variant="danger"
-            data-size="sm"
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
             type="button"
             disabled={deleting() || runs().length === 0}
             onClick={() => setConfirmClear(true)}
           >
             <Trash2 size={13} /> Clear
-          </button>
+          </Button>
         </div>
       </div>
       <Show when={error()}>
@@ -239,14 +239,13 @@ export function RunHistoryPanel(props: {
               <td>{run.status === "running" ? <span class="hint">running…</span> : formatDuration(run.duration_ms)}</td>
               <td>
                 <div class="row-wrap">
-                  <button class="btn" data-size="sm" type="button" onClick={() => setSelected(run)}>
+                  <Button size="sm" type="button" onClick={() => setSelected(run)}>
                     <Eye size={13} /> View
-                  </button>
-                  <Show when={activeRun(run)}><button class="btn" data-size="sm" type="button" onClick={() => void cancelRun(run)}>Cancel task</button></Show>
-                  <button
-                    class="btn"
-                    data-variant="danger"
-                    data-size="sm"
+                  </Button>
+                  <Show when={activeRun(run)}><Button size="sm" type="button" onClick={() => void cancelRun(run)}>Cancel task</Button></Show>
+                  <Button
+                    variant="danger"
+                    size="sm"
                     type="button"
                     title={activeRun(run) ? "Active executions cannot be deleted" : "Delete run"}
                     aria-label="Delete run"
@@ -254,7 +253,7 @@ export function RunHistoryPanel(props: {
                     onClick={() => setDeleteTarget(run)}
                   >
                     <Trash2 size={13} /> Delete
-                  </button>
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -263,9 +262,9 @@ export function RunHistoryPanel(props: {
       </DashboardTable>
       <Show when={runs().length < total()}>
         <div class="panel-body row-wrap">
-          <button class="btn" data-size="sm" type="button" disabled={loading()} onClick={() => void load("more")}>
+          <Button size="sm" type="button" disabled={loading()} onClick={() => void load("more")}>
             Load more ({total() - runs().length} remaining)
-          </button>
+          </Button>
         </div>
       </Show>
 
@@ -284,9 +283,9 @@ export function RunHistoryPanel(props: {
                 </A>
               )}
             </Show>
-            <button class="btn" type="button" onClick={() => setSelected(null)}>
+            <Button type="button" onClick={() => setSelected(null)}>
               Close
-            </button>
+            </Button>
           </>
         }
       >

@@ -1,7 +1,9 @@
+import { SelectControl } from "@/components/SelectControl";
 import { createMemo, createSignal, createEffect, For, Show } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { ArrowLeft, Check, Plus, RefreshCw, Save, Search, Star, Trash2, Sparkles } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { InfoTooltip } from "@/components/InfoTooltip";
@@ -337,10 +339,10 @@ export function ProvidersPage() {
                       { label: currentProviderName() || "Unknown" },
                     ]}
                     actions={
-                      <button class="btn" type="button" onClick={() => navigate("/settings/providers?tab=llm")}>
+                      <Button type="button" onClick={() => navigate("/settings/providers?tab=llm")}>
                         <ArrowLeft size={14} />
                         Back to Providers
-                      </button>
+                      </Button>
                     }
                   >
                     <div class="panel empty provider-empty-panel">
@@ -586,12 +588,11 @@ function ProviderDetailPage(props: {
       contentWidth="wide"
       actions={
         <div class="row-wrap items-center">
-          <button class="btn" type="button" onClick={props.onBack}>
+          <Button type="button" onClick={props.onBack}>
             <ArrowLeft size={14} />
             Back to Providers
-          </button>
-          <button
-            class="btn"
+          </Button>
+          <Button
             type="button"
             disabled={testingConnection()}
             onClick={handleTestConnection}
@@ -601,7 +602,7 @@ function ProviderDetailPage(props: {
               <RefreshCw size={13} class="spin" />
             </Show>
             {testingConnection() ? "Testing..." : "Test Connection"}
-          </button>
+          </Button>
           <Show when={testResult()}>
             <Show
               when={testResult()!.ok}
@@ -625,13 +626,12 @@ function ProviderDetailPage(props: {
             </Show>
           </Show>
           <Show when={props.provider.canDelete}>
-            <button class="btn" data-variant="danger" type="button" onClick={props.onDelete}>
+            <Button variant="danger" type="button" onClick={props.onDelete}>
               <Trash2 size={13} />
               Delete Provider
-            </button>
+            </Button>
           </Show>
-          <button
-            class="btn"
+          <Button
             type="button"
             disabled={!props.provider.canSetDefault || props.savingDefault}
             title={props.provider.defaultBlockReason}
@@ -639,7 +639,7 @@ function ProviderDetailPage(props: {
           >
             <Star size={13} />
             Set Default
-          </button>
+          </Button>
 
         </div>
       }
@@ -734,10 +734,10 @@ function ProviderDetailPage(props: {
                       trimProviderPrefix
                       actions={
                         entry.key.endsWith(".models") ? (
-                          <button class="btn" data-size="sm" type="button" onClick={props.onLoadModels}>
+                          <Button size="sm" type="button" onClick={props.onLoadModels}>
                             <RefreshCw size={13} />
                             Fetch Active Models
-                          </button>
+                          </Button>
                         ) : undefined
                       }
                       onChange={(value) => props.onChange(entry.key, value)}
@@ -838,10 +838,9 @@ function ProviderDetailPage(props: {
                             </Show>
 
                             <div class="model-spec-actions">
-                              <button
-                                class="btn"
-                                data-variant={!isDefault() ? "primary" : "default"}
-                                data-size="sm"
+                              <Button
+                                variant={!isDefault() ? "primary" : "default"}
+                                size="sm"
                                 type="button"
                                 disabled={isDefault()}
                                 title={isDefault() ? "Current default model" : "Set as provider default model"}
@@ -849,11 +848,10 @@ function ProviderDetailPage(props: {
                               >
                                 <Star size={12} fill={isDefault() ? "currentColor" : "none"} />
                                 {isDefault() ? "Default" : "Set Default"}
-                              </button>
+                              </Button>
 
-                              <button
-                                class="btn"
-                                data-size="sm"
+                              <Button
+                                size="sm"
                                 type="button"
                                 disabled={isConfigured()}
                                 title={isConfigured() ? "Model already in configured list" : "Add model to configured list"}
@@ -863,7 +861,7 @@ function ProviderDetailPage(props: {
                                   <Check size={12} />
                                 </Show>
                                 {isConfigured() ? "Added" : "Add to Models"}
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         );
@@ -876,7 +874,7 @@ function ProviderDetailPage(props: {
           </div>
         )}</For>
         <Show when={props.provider.dirtyCount > 0}>
-          <div class="provider-save-bar"><span class="hint">{invalidProfiles() ? "Fix invalid model context limits before saving." : `${props.provider.dirtyCount} unsaved change(s)`}</span><button class="btn" type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</button><button class="btn" data-variant="primary" type="button" disabled={props.savingProvider || invalidProfiles()} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</button></div>
+          <div class="provider-save-bar"><span class="hint">{invalidProfiles() ? "Fix invalid model context limits before saving." : `${props.provider.dirtyCount} unsaved change(s)`}</span><Button type="button" disabled={props.savingProvider} onClick={props.onDiscard}>Discard draft</Button><Button variant="primary" type="button" disabled={props.savingProvider || invalidProfiles()} onClick={props.onSave}><Save size={14} />{props.savingProvider ? "Saving..." : "Save changes"}</Button></div>
         </Show>
       </div>
     </SettingsLayout>
@@ -1009,11 +1007,11 @@ function AIProviderCreatePage(props: {
       ]}
       contentWidth="wide"
     >
-      <Show when={isCustom() || entry()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><button class="btn" type="button" onClick={() => navigate("/settings/providers?tab=catalog&kind=llm")}>Back to Providers</button></div>}>
+      <Show when={isCustom() || entry()} fallback={<div class="panel panel-body stack"><h3>Provider not found</h3><Button type="button" onClick={() => navigate("/settings/providers?tab=catalog&kind=llm")}>Back to Providers</Button></div>}>
         <ProviderFormPanel title={`Add ${entry()?.name || "Custom Provider"}`} busy={busy()} onSubmit={save} onBack={() => navigate("/settings/providers?tab=catalog&kind=llm")}>
           <label class="stack">Configuration name<input class="input" required pattern="[A-Za-z0-9_-]+" value={form().name} onInput={(event) => patch({ name: event.currentTarget.value })} /></label>
           <Show when={isCustom()}>
-            <label class="stack">Provider type<select class="input" value={form().type} onChange={(event) => patch({ type: event.currentTarget.value, base_url: "" })}><For each={props.typeOptions}>{(option) => <option value={option.value}>{option.label}</option>}</For></select></label>
+            <label class="stack">Provider type<SelectControl ariaLabel="Provider type" value={form().type} options={props.typeOptions} onChange={(type) => patch({ type, base_url: "" })} /></label>
           </Show>
           <Show when={form().type === "chatgpt"}>
             <p class="hint">Save this configuration, then Continue with ChatGPT to connect your plan and discover models.</p>
@@ -1027,9 +1025,8 @@ function AIProviderCreatePage(props: {
             <label class="stack">Base URL<input class="input" type="url" required={form().type === "openai_compatible"} value={form().base_url} onInput={(event) => patch({ base_url: event.currentTarget.value })} /></label>
           </Show>
           <div class="connection-verify-bar">
-            <button
-              class="btn"
-              data-variant="secondary"
+            <Button
+              variant="secondary"
               type="button"
               disabled={verifying() || !form().api_key.trim()}
               onClick={verifyConnection}
@@ -1038,7 +1035,7 @@ function AIProviderCreatePage(props: {
                 <RefreshCw size={14} class="spin" />
               </Show>
               {verifying() ? "Testing & Discovering..." : "Test Connection & Discover Models"}
-            </button>
+            </Button>
             <Show when={verificationResult()?.ok}>
               <span class="badge connection-latency-badge" data-variant="success">
                 ⚡ {verificationResult()?.latency_ms ?? 0}ms
@@ -1067,15 +1064,9 @@ function AIProviderCreatePage(props: {
                     Default Model
                     <InfoTooltip text="Recommended default model automatically pre-selected." label="About Default Model" />
                   </span>
-                  <select
-                    class="input model-discovery-dropdown"
-                    value={selectedDefaultModel()}
-                    onChange={(event) => setSelectedDefaultModel(event.currentTarget.value)}
-                  >
-                    <For each={discoveredModels()}>
-                      {(modelId) => <option value={modelId}>{modelId}</option>}
-                    </For>
-                  </select>
+                  <SelectControl class="model-discovery-dropdown" ariaLabel="Default model" value={selectedDefaultModel()}
+                    onChange={setSelectedDefaultModel}
+                    options={discoveredModels().map((modelId) => ({ value: modelId, label: modelId }))} />
                 </label>
               </Show>
               <Show when={discoveredModels().length === 0}>

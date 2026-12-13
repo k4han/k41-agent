@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { DashboardTable } from "@/components/DashboardTable";
 import { EmptyState } from "@/components/EmptyState";
 import { MetricGrid } from "@/components/Metrics";
@@ -311,16 +312,15 @@ export function UsagePage() {
                     />
                   </div>
                 </Show>
-                <button
-                  class="btn"
-                  data-size="sm"
+                <Button
+                  size="sm"
                   type="button"
                   onClick={() => load()}
                   disabled={busy()}
                 >
                   <RefreshCw size={13} class={busy() ? "spinner-animate" : ""} />
                   Refresh
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -348,19 +348,18 @@ export function UsagePage() {
                   </Show>
                 </div>
                 <div class="row-wrap">
-                  <button class="btn" data-size="sm" type="button" disabled={busy()} onClick={clearFilters}>
+                  <Button size="sm" type="button" disabled={busy()} onClick={clearFilters}>
                     Clear
-                  </button>
-                  <button
-                    class="btn"
-                    data-variant={filtersDirty() ? "primary" : "default"}
-                    data-size="sm"
+                  </Button>
+                  <Button
+                    variant={filtersDirty() ? "primary" : "default"}
+                    size="sm"
                     type="button"
                     disabled={busy() || !filtersDirty()}
                     onClick={() => load()}
                   >
                     Apply Filters
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div class="panel-body usage-filter-grid">
@@ -521,12 +520,12 @@ export function UsagePage() {
                   Showing {paginationStart(payload())}-{paginationEnd(payload())} of {payload().pagination.total}
                 </span>
                 <div class="row-wrap">
-                  <button class="btn" data-size="sm" type="button" disabled={payload().pagination.offset === 0} onClick={previousPage}>
+                  <Button size="sm" type="button" disabled={payload().pagination.offset === 0} onClick={previousPage}>
                     Previous
-                  </button>
-                  <button class="btn" data-size="sm" type="button" disabled={!payload().pagination.has_more} onClick={nextPage}>
+                  </Button>
+                  <Button size="sm" type="button" disabled={!payload().pagination.has_more} onClick={nextPage}>
                     Next
-                  </button>
+                  </Button>
                 </div>
               </div>
             </Show>

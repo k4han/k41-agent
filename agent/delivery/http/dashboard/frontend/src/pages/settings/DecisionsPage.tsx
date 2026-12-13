@@ -1,5 +1,6 @@
+import { useSettingsList } from "@/lib/useSettingsList";
 import { A } from "@solidjs/router";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, For, onMount, Show } from "solid-js";
 import {
   ArrowRight,
   Layers,
@@ -10,6 +11,7 @@ import {
   Wrench,
 } from "lucide-solid";
 
+import { Button } from "@/components/Button";
 import { SettingsResourceToolbar } from "@/components/SettingsResourceToolbar";
 import { DataGate } from "@/components/State";
 import { FormSelect } from "@/components/forms";
@@ -25,7 +27,6 @@ import {
   SettingsEmptyState,
   SettingsPendingBar,
   SettingsSection,
-  useSettingsData,
 } from "./shared";
 
 const DOMAIN_EVALUATORS = [
@@ -66,12 +67,9 @@ export function DecisionsPage() {
     setDraft,
     restoreDraft,
     discardAll,
-    saveChanges,
-  } = useSettingsData<DecisionsPayload>("/dashboard-api/decisions", { saveEndpoint: "/dashboard-api/decisions" });
+    search, setSearch, matchesSearch, confirmOpen, setConfirmOpen, saving, handleSave,
+  } = useSettingsList<DecisionsPayload>("/dashboard-api/decisions", { saveEndpoint: "/dashboard-api/decisions" });
 
-  const [search, setSearch] = createSignal("");
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
 
   onMount(() => {
     load();
@@ -95,25 +93,14 @@ export function DecisionsPage() {
   const routingSettings = createMemo(() => {
     const payload = data();
     if (!payload?.settings) return [];
-    const needle = search().trim().toLowerCase();
     const keys = ["decision.router.mode", "decision.default_provider", "decision.router.llm_model",
       "decision.router.threshold", "decision.router.log_telemetry"];
     return keys.filter((key) => payload.settings[key]).map((key): [string, SettingInfo] => [key, payload.settings[key]]).filter(([key, info]) => {
       if (key === "decision.default_provider" && mode() === "llm_only") return false;
       if (key === "decision.router.llm_model" && mode() === "clef_only") return false;
-      const haystack = [key, info.label, info.description].join(" ").toLowerCase();
-      return !needle || haystack.includes(needle);
+      return matchesSearch(key, info.label, info.description);
     });
   });
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await saveChanges(() => setConfirmOpen(false));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <SettingsLayout
@@ -150,9 +137,9 @@ export function DecisionsPage() {
                     title="No decision settings match your search"
                     hint="Try a different term or clear the search."
                     action={
-                      <button class="btn" data-size="sm" type="button" onClick={() => setSearch("")}>
+                      <Button size="sm" type="button" onClick={() => setSearch("")}>
                         <RotateCcw size={13} /> Clear search
-                      </button>
+                      </Button>
                     }
                   />
                 }
