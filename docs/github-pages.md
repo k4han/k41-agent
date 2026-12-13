@@ -59,6 +59,9 @@ original root `install.ps1`, `install.sh`, `uninstall.ps1`, and `CNAME` into the
 This publishes the installer endpoints on the custom domain and keeps published
 scripts in sync with the repository. Do not maintain separate installer copies in `website/`.
 
+For live previews, usage examples, and the props API of shared dashboard components,
+see the [internal component gallery](components/README.md).
+
 ## Deployment
 
 The repository publishes the combined website through GitHub Actions.

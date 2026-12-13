@@ -9,7 +9,11 @@
     "site:build": "node scripts/site.mjs build",
     "docs:dev": "vitepress dev docs --host 127.0.0.1 --port 5174",
     "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 4174"
+    "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 4174",
+    "components:dev": "pnpm --dir docs/components dev",
+    "components:check": "pnpm --dir docs/components check",
+    "components:build": "pnpm --dir docs/components build",
+    "components:preview": "pnpm --dir docs/components preview"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

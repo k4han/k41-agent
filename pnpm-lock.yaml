@@ -76,6 +76,31 @@ importers:
         specifier: ^2.11.17
         version: 2.11.17(solid-js@1.9.20)(vite@8.4.0(esbuild@0.28.2)(jiti@2.7.0))
 
+  docs/components:
+    dependencies:
+      lucide-solid:
+        specifier: 1.85.0
+        version: 1.85.0(solid-js@1.9.20)
+      solid-js:
+        specifier: 1.9.20
+        version: 1.9.20
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.4.0(esbuild@0.28.2)(jiti@2.7.0))
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
+      vite:
+        specifier: 8.4.0
+        version: 8.4.0(esbuild@0.28.2)(jiti@2.7.0)
+      vite-plugin-solid:
+        specifier: 2.11.17
+        version: 2.11.17(solid-js@1.9.20)(vite@8.4.0(esbuild@0.28.2)(jiti@2.7.0))
+
 packages:
 
   '@algolia/abtesting@1.27.0':

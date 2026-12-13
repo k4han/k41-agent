@@ -1,0 +1,7 @@
+{
+  "extends": "../../agent/delivery/http/dashboard/frontend/tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client"]
+  },
+  "include": ["src", "examples"]
+}

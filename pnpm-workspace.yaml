@@ -1,5 +1,6 @@
 packages:
   - agent/delivery/http/dashboard/frontend
+  - docs/components
 
 onlyBuiltDependencies:
   - esbuild
